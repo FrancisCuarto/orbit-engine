@@ -135,7 +135,7 @@ impl McpServer {
                     "protocolVersion": negotiate_protocol(&req.params),
                     "capabilities": { "tools": {} },
                     "serverInfo": {
-                        "name": "mackerel-motor",
+                        "name": "aifengine",
                         "version": env!("CARGO_PKG_VERSION")
                     }
                 }),
@@ -513,7 +513,7 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "get_feedback",
-            "description": "Read human feedback from Mackerel Studio: viewport pins (PIN <entity> (pos): note) and Intent Board cards (CARD/LINK lines). Looks next to the last loaded/saved scene unless 'dir' is given.",
+            "description": "Read human feedback from AIFENGINE Studio: viewport pins (PIN <entity> (pos): note) and Intent Board cards (CARD/LINK lines). Looks next to the last loaded/saved scene unless 'dir' is given.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

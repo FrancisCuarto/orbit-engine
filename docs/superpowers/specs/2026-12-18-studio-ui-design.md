@@ -1,10 +1,10 @@
-# Mackerel Studio: interfaz renovada, agentes, tablero de ideas y tutorial
+# AIFENGINE Studio: interfaz renovada, agentes, tablero de ideas y tutorial
 
 Fecha: 2026-12-18 · Estado: aprobado ("metele")
 
 ## Intención
 
-Que Mackerel Studio lo pueda usar alguien que **no programa**: diseña ideas en un tablero,
+Que AIFENGINE Studio lo pueda usar alguien que **no programa**: diseña ideas en un tablero,
 le pide cambios a un agente de IA (el que elija, con el modelo que elija, como en Orca),
 ve el resultado en vivo y aprende la herramienta con un tutorial paso a paso, sin tocar el DSL.
 La documentación es parte del producto, no un extra.
@@ -46,7 +46,7 @@ La documentación de usuario (`docs/studio.md`) se actualiza en cada proyecto.
 
 | Enfoque | Ventajas | Costos | Decisión |
 | --- | --- | --- | --- |
-| **A. Studio maneja las CLIs instaladas** (`claude`, `gemini`, `opencode`, …) en modo sin terminal, con el MCP de Mackerel conectado | Usa la suscripción de cada persona, sin claves; igual que Orca | Hay que adaptar el formato de salida de cada CLI | **Elegido** |
+| **A. Studio maneja las CLIs instaladas** (`claude`, `gemini`, `opencode`, …) en modo sin terminal, con el MCP de AIFENGINE conectado | Usa la suscripción de cada persona, sin claves; igual que Orca | Hay que adaptar el formato de salida de cada CLI | **Elegido** |
 | B. Llamar a las APIs de modelos directamente | Control total del chat | Claves de API, facturación aparte, un cliente por proveedor | Descartado |
 | C. Terminal embebida | Experiencia idéntica a la CLI | Difícil en egui; no se puede integrar deshacer ni estado | Descartado |
 
@@ -59,7 +59,7 @@ mismo camino.
 ### Lo que se ve
 
 ```
-┌ Mackerel Studio ─────────────────────────────────────────────────────┐
+┌ AIFENGINE Studio ────────────────────────────────────────────────────┐
 │ [Escena] [Ideas] [Ayuda]   ▶ Play ⏭ Paso ⟲ Reset  ↶ ↷  💾 Guardar*   │
 ├──────────────────┬────────────────────────────────────────────────────┤
 │ Entidades  [+ ▾] │                                                    │

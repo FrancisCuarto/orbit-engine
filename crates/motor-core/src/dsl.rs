@@ -11,7 +11,7 @@ use crate::types::{
 /// Default entity albedo color (`#cccccc`).
 pub(crate) const DEFAULT_ENTITY_COLOR: [f32; 4] = [0.8, 0.8, 0.8, 1.0];
 
-/// Parses a Mackerel DSL v0.1 string into a `World`.
+/// Parses a AIFENGINE DSL v0.1 string into a `World`.
 pub fn parse_dsl(input: &str) -> Result<World, MotorError> {
     let mut world = World::new();
     let mut ids: HashSet<String> = HashSet::new();
@@ -74,12 +74,12 @@ pub fn parse_dsl(input: &str) -> Result<World, MotorError> {
     Ok(world)
 }
 
-/// Serializes the entire `World` to Mackerel DSL v0.1 format.
+/// Serializes the entire `World` to AIFENGINE DSL v0.1 format.
 pub fn serialize_dsl(world: &World) -> String {
     serialize_dsl_filtered(world, None)
 }
 
-/// Serializes the `World` to Mackerel DSL v0.1 format, optionally filtering entities
+/// Serializes the `World` to AIFENGINE DSL v0.1 format, optionally filtering entities
 /// whose `id` or `tags` contain `filter`. Always includes the `scene` header.
 pub fn serialize_dsl_filtered(world: &World, filter: Option<&str>) -> String {
     let mut lines = Vec::new();

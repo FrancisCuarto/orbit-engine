@@ -65,5 +65,5 @@ jobs:
       - name: Upload release binaries
         uses: actions/upload-artifact@v4
         with:
-          name: mackerel-${{ matrix.target_name }}
+          name: aifengine-${{ matrix.target_name }}
           path: dist/*

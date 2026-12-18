@@ -1,6 +1,6 @@
-# Guía de Mackerel Studio
+# Guía de AIFENGINE Studio
 
-Mackerel Studio es la aplicación de escritorio para crear y probar juegos con Mackerel.
+AIFENGINE Studio es la aplicación de escritorio para crear y probar juegos con AIFENGINE.
 Puedes armar una escena con el ratón, probarla al instante y dejar notas para que un
 agente de IA haga los cambios por ti. No hace falta saber programar.
 

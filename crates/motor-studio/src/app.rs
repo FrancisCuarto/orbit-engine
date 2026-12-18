@@ -766,7 +766,7 @@ impl ApplicationHandler for StudioApp {
         }
 
         let attrs = Window::default_attributes()
-            .with_title("Mackerel Motor Studio")
+            .with_title("AIFENGINE Studio")
             .with_inner_size(LogicalSize::new(1280.0, 760.0));
         let window = Arc::new(event_loop.create_window(attrs).expect("create window"));
 

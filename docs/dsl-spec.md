@@ -1,6 +1,6 @@
-# Mackerel DSL v0.1 Specification
+# AIFENGINE DSL v0.1 Specification
 
-Mackerel's DSL is an ultra-compact, line-oriented declarative format designed for **minimum token consumption** by AI agents and instant human readability.
+AIFENGINE's DSL is an ultra-compact, line-oriented declarative format designed for **minimum token consumption** by AI agents and instant human readability.
 
 ## 1. General Rules
 - Lines starting with `#` or empty lines are ignored.

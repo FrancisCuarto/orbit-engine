@@ -1,4 +1,4 @@
-# Mackerel — AI-First 2D/3D Native Engine (MVP v0.1)
+# AIFENGINE — AI-First 2D/3D Native Engine (MVP v0.1)
 
 A native Rust 2D/3D engine built from scratch for **Linux** (Vulkan + Wayland/X11) and **Windows** (DX12/Vulkan + Win32), designed for **minimum AI token consumption** and human direction via an **Intent Board** and **Play & Pin Viewport**.
 
@@ -44,14 +44,14 @@ cargo build --release -p motor-cli
 
 Register the MCP server with Claude Code:
 ```bash
-claude mcp add mackerel-motor -- /absolute/path/to/target/release/motor-cli mcp
+claude mcp add aifengine -- /absolute/path/to/target/release/motor-cli mcp
 ```
 
 Or add to `.mcp.json`:
 ```json
 {
   "mcpServers": {
-    "mackerel-motor": {
+    "aifengine": {
       "command": "/absolute/path/to/target/release/motor-cli",
       "args": ["mcp"]
     }

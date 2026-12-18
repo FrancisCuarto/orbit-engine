@@ -15,7 +15,7 @@ const DEFAULT_DT: f32 = 1.0 / 60.0;
 #[command(
     name = "motor-cli",
     version,
-    about = "Mackerel AI-First Engine CLI & MCP server"
+    about = "AIFENGINE AI-First Engine CLI & MCP server"
 )]
 struct Cli {
     #[command(subcommand)]

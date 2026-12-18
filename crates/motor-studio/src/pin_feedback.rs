@@ -89,7 +89,7 @@ mod tests {
 
     #[test]
     fn append_accumulates_pins_and_upgrades_legacy_file() {
-        let dir = std::env::temp_dir().join(format!("mackerel_pins_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("aifengine_pins_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("pin_feedback.json");
         let first = PinFeedback::new("a", [0.0, 1.0, 0.0], "uno");

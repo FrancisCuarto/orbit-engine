@@ -4,7 +4,7 @@ use motor_core::{
 };
 
 const DEMO_SCENE: &str = r#"
-# Mackerel demo scene
+# AIFENGINE demo scene
 scene demo mode=3d bg=#121218
 e floor @box(20,1,20) at(0,-0.5,0) col(#2a2a35) +static +col
 e player @box(1,2,1) at(0,2,0) col(#4cc9f0) +dyn +col +ctrl_basic
