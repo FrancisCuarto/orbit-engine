@@ -25,7 +25,9 @@ diseño; no fue confirmada explícitamente.)
 
 - Edición simultánea en tiempo real entre varias personas (requiere servidor; otro proyecto).
 - Terminal embebida para los agentes.
-- Pedir claves de API: se usan las CLIs de agentes ya instaladas y su suscripción.
+- ~~Pedir claves de API: se usan las CLIs de agentes ya instaladas y su suscripción.~~
+  Revertido el 2026-12-18: el asistente usa la clave de cada cliente (ver
+  `2026-12-18-agents-design.md`).
 
 ## Anti-objetivos (fracaso aunque "funcione")
 
@@ -40,6 +42,7 @@ diseño; no fue confirmada explícitamente.)
    (ver `2026-12-18-elements-assets-design.md`). Agregado después; va antes de Agentes porque
    cambia el formato de escena con el que trabaja el agente.
 3. **Agentes**: pestaña de estado + chat con selector de agente/modelo + escena compartida.
+   Diseño detallado: `2026-12-18-agents-design.md`.
 4. **Ideas**: kanban + pizarra guardados como texto en el proyecto (se comparte con git).
 5. **Tutorial y documentación** final (con la interfaz ya estable).
 
@@ -49,7 +52,7 @@ La documentación de usuario (`docs/studio.md`) se actualiza en cada proyecto.
 
 | Enfoque | Ventajas | Costos | Decisión |
 | --- | --- | --- | --- |
-| **A. Studio maneja las CLIs instaladas** (`claude`, `gemini`, `opencode`, …) en modo sin terminal, con el MCP de AIFENGINE conectado | Usa la suscripción de cada persona, sin claves; igual que Orca | Hay que adaptar el formato de salida de cada CLI | **Elegido** |
+| **A. Studio maneja las CLIs instaladas** (`claude`, `gemini`, `opencode`, …) en modo sin terminal, con el MCP de AIFENGINE conectado | Usa la suscripción de cada persona, sin claves; igual que Orca | Hay que adaptar el formato de salida de cada CLI | ~~Elegido~~ **Reemplazado el 2026-12-18** por la IA integrada con clave de cada cliente (`2026-12-18-agents-design.md`): AIFENGINE es comercial, no puede depender de lo instalado, y Anthropic no permite usar la suscripción de claude.ai en productos de terceros |
 | B. Llamar a las APIs de modelos directamente | Control total del chat | Claves de API, facturación aparte, un cliente por proveedor | Descartado |
 | C. Terminal embebida | Experiencia idéntica a la CLI | Difícil en egui; no se puede integrar deshacer ni estado | Descartado |
 
