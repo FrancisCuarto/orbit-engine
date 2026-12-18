@@ -1,23 +1,11 @@
 use glam::{Vec2, Vec3};
-use motor_core::{Entity, PhysicsBody, SceneConfig, SceneMode, Shape, Transform, World};
+use motor_core::{Entity, SceneConfig, SceneMode, Shape, World};
 use motor_render::{Camera, MotorRenderer, RenderError};
 
 fn make_entity(id: &str, pos: Vec3, shape: Shape, color: [f32; 4]) -> Entity {
-    Entity {
-        id: id.to_string(),
-        transform: Transform {
-            pos,
-            rot: Vec3::ZERO,
-            scale: Vec3::ONE,
-        },
-        shape,
-        color,
-        spawn: pos,
-        physics: PhysicsBody::default(),
-        patrol: None,
-        controller: None,
-        tags: Vec::new(),
-    }
+    let mut e = Entity::new(id, shape, pos);
+    e.color = color;
+    e
 }
 
 #[test]

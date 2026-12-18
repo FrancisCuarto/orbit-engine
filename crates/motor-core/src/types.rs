@@ -95,6 +95,30 @@ impl Default for BasicController {
     }
 }
 
+/// A PNG image from the scene's `assets/` folder, optionally a horizontal sprite-sheet strip.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Sprite {
+    /// Path relative to `assets/` (validated by [`crate::assets::validate_asset_path`]).
+    pub file: String,
+    /// Number of equal-width frames in the strip (>= 1).
+    pub frames: u32,
+    /// Animation speed in frames per second (> 0).
+    pub fps: f32,
+}
+
+impl Sprite {
+    pub const DEFAULT_FPS: f32 = 8.0;
+
+    /// A single-frame image.
+    pub fn still(file: impl Into<String>) -> Self {
+        Self {
+            file: file.into(),
+            frames: 1,
+            fps: Self::DEFAULT_FPS,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Entity {
     pub id: String,
@@ -108,6 +132,15 @@ pub struct Entity {
     pub patrol: Option<Patrol>,
     pub controller: Option<BasicController>,
     pub tags: Vec<String>,
+    /// Image drawn instead of the flat-colored shape (`img(...)`).
+    #[serde(default)]
+    pub sprite: Option<Sprite>,
+    /// Element this entity is a copy of (`e <id> :<name>`).
+    #[serde(default)]
+    pub element: Option<String>,
+    /// Runtime: the sprite is mirrored because the entity last moved left. Not in the DSL.
+    #[serde(default)]
+    pub facing_left: bool,
 }
 
 impl Entity {
@@ -126,6 +159,9 @@ impl Entity {
             patrol: None,
             controller: None,
             tags: Vec::new(),
+            sprite: None,
+            element: None,
+            facing_left: false,
         }
     }
 

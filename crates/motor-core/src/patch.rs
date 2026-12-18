@@ -1,8 +1,6 @@
-use glam::Vec3;
-
 use crate::dsl::{
-    apply_add_component, parse_entity_tokens, parse_f32, parse_hex_color, parse_pos,
-    parse_rule_tokens, parse_scene_tokens, parse_shape, parse_vec3, strip_func, tokenize_line,
+    apply_look_token, parse_entity_tokens, parse_f32, parse_hex_color, parse_pos,
+    parse_rule_tokens, parse_scene_tokens, parse_vec3, strip_func, tokenize_line,
 };
 use crate::error::MotorError;
 use crate::types::{Rule, World};
@@ -147,12 +145,7 @@ fn apply_entity_patch(
         .ok_or_else(|| MotorError::EntityNotFound(id.clone()))?;
 
     for tok in &tokens[1..] {
-        if tok.starts_with('@') {
-            entity.shape = parse_shape(tok).map_err(|msg| MotorError::InvalidPatch {
-                line: line_num,
-                msg,
-            })?;
-        } else if let Some(inner) = strip_func(tok, "at") {
+        if let Some(inner) = strip_func(tok, "at") {
             entity.transform.pos = parse_pos(inner).map_err(|msg| MotorError::InvalidPatch {
                 line: line_num,
                 msg,
@@ -185,37 +178,10 @@ fn apply_entity_patch(
                     msg: format!("entity '{id}' has no patrol or controller for 'v={v_str}'"),
                 });
             }
-        } else if let Some(comp) = tok.strip_prefix('+') {
-            apply_add_component(
-                comp,
-                &mut entity.physics,
-                &mut entity.patrol,
-                &mut entity.controller,
-                &mut entity.tags,
-            )
-            .map_err(|msg| MotorError::InvalidPatch {
-                line: line_num,
-                msg,
-            })?;
-        } else if let Some(comp) = tok.strip_prefix('-') {
-            if comp.is_empty() {
-                return Err(MotorError::InvalidPatch {
-                    line: line_num,
-                    msg: "empty '-' component".to_string(),
-                });
-            }
-            match comp {
-                "static" => entity.physics.is_static = false,
-                "dyn" => {
-                    entity.physics.is_dynamic = false;
-                    entity.physics.velocity = Vec3::ZERO;
-                    entity.physics.grounded = false;
-                }
-                "col" => entity.physics.has_collider = false,
-                "ctrl_basic" => entity.controller = None,
-                "patrol" => entity.patrol = None,
-                tag => entity.tags.retain(|t| t != tag),
-            }
+        } else if apply_look_token(entity, tok).map_err(|msg| MotorError::InvalidPatch {
+            line: line_num,
+            msg,
+        })? {
         } else {
             return Err(MotorError::InvalidPatch {
                 line: line_num,
