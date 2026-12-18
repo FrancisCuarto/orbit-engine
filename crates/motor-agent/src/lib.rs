@@ -5,6 +5,7 @@
 pub mod anthropic;
 mod error;
 mod http;
+pub mod openai;
 mod retry;
 mod sse;
 #[cfg(feature = "test-support")]
