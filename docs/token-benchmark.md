@@ -1,4 +1,4 @@
-# Token Benchmark: AIFENGINE DSL vs. JSON
+# Token Benchmark: Orbit Engine DSL vs. JSON
 
 Measured with `cargo run -p motor-core --example token_bench` on a synthetic level of
 platforms, coins and a player (see [the example](../crates/motor-core/examples/token_bench.rs)).

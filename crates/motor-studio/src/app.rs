@@ -13,7 +13,12 @@ use winit::event::WindowEvent;
 use winit::event_loop::ActiveEventLoop;
 use winit::window::{Window, WindowId};
 
-use crate::asset_library::AssetLibrary;
+use crate::agents_tab::AgentsTab;
+use crate::asset_library::{AssetLibrary, FilePicker};
+use crate::assistant::controller::Assistant;
+use crate::assistant::host::StudioTools;
+use crate::assistant::panel::{ui_panel, PanelAction, PanelState};
+use crate::assistant::settings::{AssistantSettings, SystemKeys};
 use crate::edit::{reload_action, valid_selection, EditSession, ReloadAction};
 use crate::elements_tab::{import_into_library, ElementsAction, ElementsTab};
 use crate::intent_board::IntentBoard;
@@ -21,23 +26,32 @@ use crate::intent_board::IntentBoard;
 const FIXED_DT: f32 = 1.0 / 60.0;
 const HOT_RELOAD_INTERVAL: Duration = Duration::from_millis(250);
 const DEFAULT_SAVE_NAME: &str = "escena.dsl";
+const ASSISTANT_BUSY: &str = "Espera a que el asistente termine (o pulsa Detener).";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Tab {
     Escena,
     Elementos,
     Ideas,
+    Agentes,
     Ayuda,
 }
 
 impl Tab {
-    const ALL: [Tab; 4] = [Tab::Escena, Tab::Elementos, Tab::Ideas, Tab::Ayuda];
+    const ALL: [Tab; 5] = [
+        Tab::Escena,
+        Tab::Elementos,
+        Tab::Ideas,
+        Tab::Agentes,
+        Tab::Ayuda,
+    ];
 
     fn label(self) -> &'static str {
         match self {
             Tab::Escena => "Escena",
             Tab::Elementos => "Elementos",
             Tab::Ideas => "Ideas",
+            Tab::Agentes => "Agentes",
             Tab::Ayuda => "Ayuda",
         }
     }
@@ -76,6 +90,8 @@ pub struct StudioState {
     input: InputState,
     /// Path typed in the "Guardar como" window, when it is open.
     save_dialog: Option<String>,
+    /// The "Abrir escena" window, when it is open.
+    open_dialog: Option<OpenDialog>,
     /// The scene file changed on disk while there were unsaved edits.
     reload_prompt: bool,
     /// The window was asked to close while there were unsaved edits.
@@ -87,6 +103,46 @@ pub struct StudioState {
     /// Sprite files the renderer could not draw in the last frame.
     missing_assets: Vec<String>,
     last_asset_refresh: Instant,
+    assistant: Assistant,
+    /// The side panel in Escena is open.
+    assistant_open: bool,
+    assistant_panel: PanelState,
+    agents_tab: AgentsTab,
+    ai_settings: AssistantSettings,
+    /// Where the AI connections are saved; `None` in tests.
+    ai_settings_path: Option<PathBuf>,
+    keys: SystemKeys,
+}
+
+struct OpenDialog {
+    path: String,
+    picker: FilePicker,
+}
+
+/// The assistant's view of Studio: captures use the Studio camera and renderer.
+struct GpuTools<'a> {
+    renderer: &'a mut MotorRenderer,
+    camera: &'a Camera,
+    assets_dir: Option<PathBuf>,
+    feedback_dir: Option<PathBuf>,
+}
+
+impl StudioTools for GpuTools<'_> {
+    fn capture(&mut self, world: &World) -> Result<Vec<u8>, String> {
+        self.renderer.set_assets_dir(self.assets_dir.clone());
+        self.renderer.set_highlight(None);
+        self.renderer
+            .render_offscreen_png(world, self.camera, 800, 600)
+            .map_err(|e| e.to_string())
+    }
+
+    fn assets_dir(&self) -> Option<PathBuf> {
+        self.assets_dir.clone()
+    }
+
+    fn feedback_dir(&self) -> Option<PathBuf> {
+        self.feedback_dir.clone()
+    }
 }
 
 pub struct StudioApp {
@@ -129,6 +185,17 @@ impl StudioApp {
         let mut assets = AssetLibrary::default();
         assets.set_dir(scene_assets_dir(resolved_path.as_deref()));
 
+        // Tests never read or write the person's real settings.
+        let ai_settings_path = if cfg!(test) {
+            None
+        } else {
+            AssistantSettings::default_path()
+        };
+        let ai_settings = ai_settings_path
+            .as_deref()
+            .map(AssistantSettings::load)
+            .unwrap_or_default();
+
         Self {
             gpu: None,
             state: StudioState {
@@ -147,6 +214,7 @@ impl StudioApp {
                 desired_viewport_px: [800, 600],
                 input: InputState::default(),
                 save_dialog: None,
+                open_dialog: None,
                 reload_prompt: false,
                 confirm_exit: false,
                 exit_requested: false,
@@ -154,12 +222,22 @@ impl StudioApp {
                 elements_tab: ElementsTab::default(),
                 missing_assets: Vec::new(),
                 last_asset_refresh: Instant::now(),
+                assistant: Assistant::new(),
+                assistant_open: false,
+                assistant_panel: PanelState::default(),
+                agents_tab: AgentsTab::default(),
+                ai_settings,
+                ai_settings_path,
+                keys: SystemKeys::new(),
             },
         }
     }
 
     fn render_frame(&mut self) {
-        self.state.poll_hot_reload();
+        // Edits made by the running reply must not be replaced from disk under its feet.
+        if !self.state.assistant.is_busy() {
+            self.state.poll_hot_reload();
+        }
 
         let now = Instant::now();
         let dt = now
@@ -181,6 +259,20 @@ impl StudioApp {
         let Some(gpu) = self.gpu.as_mut() else {
             return;
         };
+
+        let mut tools = GpuTools {
+            renderer: &mut gpu.motor_renderer,
+            camera: &self.state.camera,
+            assets_dir: self.state.assets.dir().map(Path::to_path_buf),
+            feedback_dir: self
+                .state
+                .scene_path
+                .as_deref()
+                .map(|path| feedback_dir(Some(path))),
+        };
+        self.state
+            .assistant
+            .pump(&mut self.state.session, &mut tools);
 
         if gpu.surface_config.width == 0 || gpu.surface_config.height == 0 {
             return;
@@ -308,6 +400,23 @@ impl StudioApp {
 }
 
 impl StudioState {
+    /// True (with a message saying why) while the assistant is writing a reply.
+    fn blocked_by_assistant(&mut self) -> bool {
+        let busy = self.assistant.is_busy();
+        if busy {
+            self.scene_status = ASSISTANT_BUSY.to_string();
+        }
+        busy
+    }
+
+    fn save_ai_settings(&mut self) {
+        if let Some(path) = &self.ai_settings_path {
+            if let Err(err) = self.ai_settings.save(path) {
+                self.scene_status = format!("No se pudo guardar la configuración de IA: {err}");
+            }
+        }
+    }
+
     fn feedback_path(&self, file: &str) -> PathBuf {
         feedback_dir(self.scene_path.as_deref()).join(file)
     }
@@ -351,18 +460,27 @@ impl StudioState {
     }
 
     fn undo(&mut self) {
+        if self.blocked_by_assistant() {
+            return;
+        }
         if self.session.undo() {
             self.scene_status = "Deshecho".to_string();
         }
     }
 
     fn redo(&mut self) {
+        if self.blocked_by_assistant() {
+            return;
+        }
         if self.session.redo() {
             self.scene_status = "Rehecho".to_string();
         }
     }
 
     fn play_pause(&mut self) {
+        if self.blocked_by_assistant() {
+            return;
+        }
         if self.playing {
             self.playing = false;
         } else {
@@ -372,6 +490,9 @@ impl StudioState {
     }
 
     fn step_once(&mut self) {
+        if self.blocked_by_assistant() {
+            return;
+        }
         self.session.start_play();
         self.playing = false;
         let world = self.session.world_mut();
@@ -380,6 +501,9 @@ impl StudioState {
     }
 
     fn reset(&mut self) {
+        if self.blocked_by_assistant() {
+            return;
+        }
         self.playing = false;
         self.accumulator = 0.0;
         self.session.reset_play();
@@ -411,7 +535,39 @@ impl StudioState {
         }
     }
 
+    /// Opens another scene file. On failure the current scene (and its unsaved edits) stays.
+    fn open_scene(&mut self, path: PathBuf) -> bool {
+        if self.blocked_by_assistant() {
+            return false;
+        }
+        match load_world_from_file(&path) {
+            Ok((loaded, mtime)) => {
+                self.camera = Camera::for_mode(loaded.config.mode);
+                self.session.replace_world(loaded);
+                self.last_mtime = mtime;
+                self.playing = false;
+                self.accumulator = 0.0;
+                self.reload_prompt = false;
+                self.selected = None;
+                self.elements_tab = ElementsTab::default();
+                self.missing_assets.clear();
+                self.assets.set_dir(scene_assets_dir(Some(&path)));
+                self.scene_status = format!("Cargado: {}", path.display());
+                self.scene_path = Some(path);
+                self.assistant.new_conversation(&mut self.session);
+                true
+            }
+            Err(err) => {
+                self.scene_status = format!("No se pudo abrir {}: {err}", path.display());
+                false
+            }
+        }
+    }
+
     fn reload_scene_from_disk(&mut self) {
+        if self.blocked_by_assistant() {
+            return;
+        }
         let Some(path) = self.scene_path.clone() else {
             return;
         };
@@ -427,6 +583,7 @@ impl StudioState {
                     self.camera = Camera::for_mode(self.session.world().config.mode);
                 }
                 self.scene_status = format!("Recargado: {}", path.display());
+                self.assistant.new_conversation(&mut self.session);
             }
             Err(err) => {
                 self.scene_status = format!("Error en el archivo: {err}");
@@ -467,6 +624,9 @@ impl StudioState {
     }
 
     fn toggle_mode(&mut self) {
+        if self.blocked_by_assistant() {
+            return;
+        }
         let world = self.session.world();
         let next = match world.config.mode {
             SceneMode::D2 => "3d",
@@ -487,8 +647,12 @@ impl StudioState {
         self.handle_shortcuts(ctx);
         self.selected = valid_selection(self.session.world(), self.selected.as_deref());
 
+        if self.agents_tab.poll(&mut self.ai_settings, &mut self.keys) {
+            self.save_ai_settings();
+        }
+
         self.toolbar(ctx);
-        if self.reload_prompt {
+        if self.reload_prompt && !self.assistant.is_busy() {
             self.reload_banner(ctx);
         }
         self.status_bar(ctx);
@@ -501,10 +665,14 @@ impl StudioState {
         match self.tab {
             Tab::Escena => {
                 let pin_path = self.feedback_path(PIN_FEEDBACK_FILE);
+                let idle = !self.assistant.is_busy();
                 egui::SidePanel::left("scene_panel")
                     .default_width(320.0)
                     .min_width(260.0)
                     .show(ctx, |ui| {
+                        if !idle {
+                            ui.disable();
+                        }
                         if let Some(element) = crate::scene_panel::ui(
                             ui,
                             &mut self.session,
@@ -518,11 +686,17 @@ impl StudioState {
                             self.tab = Tab::Elementos;
                         }
                     });
+                if self.assistant_open {
+                    self.assistant_side_panel(ctx);
+                }
                 self.viewport(ctx, viewport_tex_id);
             }
             Tab::Elementos => {
                 let action = egui::CentralPanel::default()
                     .show(ctx, |ui| {
+                        if self.assistant.is_busy() {
+                            ui.disable();
+                        }
                         self.elements_tab.ui(
                             ui,
                             &mut self.session,
@@ -549,6 +723,22 @@ impl StudioState {
                     self.intent_board.ui(ui, &ir_path);
                 });
             }
+            Tab::Agentes => {
+                let changed = egui::CentralPanel::default()
+                    .show(ctx, |ui| {
+                        let notice = self.keys.notice().map(str::to_string);
+                        self.agents_tab.ui(
+                            ui,
+                            &mut self.ai_settings,
+                            &mut self.keys,
+                            notice.as_deref(),
+                        )
+                    })
+                    .inner;
+                if changed {
+                    self.save_ai_settings();
+                }
+            }
             Tab::Ayuda => {
                 egui::CentralPanel::default().show(ctx, |ui| {
                     egui::ScrollArea::vertical().show(ui, crate::help_tab::ui);
@@ -557,7 +747,31 @@ impl StudioState {
         }
 
         self.save_window(ctx);
+        self.open_window(ctx);
         self.exit_window(ctx);
+    }
+
+    fn assistant_side_panel(&mut self, ctx: &egui::Context) {
+        let action = egui::SidePanel::right("assistant_panel")
+            .default_width(320.0)
+            .min_width(260.0)
+            .show(ctx, |ui| {
+                ui_panel(
+                    ui,
+                    &mut self.assistant_panel,
+                    &mut self.assistant,
+                    &mut self.session,
+                    &mut self.ai_settings,
+                    &self.keys,
+                    &self.agents_tab.models,
+                )
+            })
+            .inner;
+        match action {
+            PanelAction::None => {}
+            PanelAction::OpenAgents => self.tab = Tab::Agentes,
+            PanelAction::SettingsChanged => self.save_ai_settings(),
+        }
     }
 
     /// PNG files dropped on the window go to `assets/` (where the platform supports it).
@@ -578,7 +792,8 @@ impl StudioState {
 
     fn toolbar(&mut self, ctx: &egui::Context) {
         egui::TopBottomPanel::top("top_bar").show(ctx, |ui| {
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
+                let idle = !self.assistant.is_busy();
                 for tab in Tab::ALL {
                     if ui.selectable_label(self.tab == tab, tab.label()).clicked() {
                         self.tab = tab;
@@ -592,21 +807,26 @@ impl StudioState {
                     "▶ Play"
                 };
                 if ui
-                    .button(play_label)
+                    .add_enabled(idle, egui::Button::new(play_label))
                     .on_hover_text("Probar el juego")
+                    .on_disabled_hover_text(ASSISTANT_BUSY)
                     .clicked()
                 {
                     self.play_pause();
                 }
                 if ui
-                    .button("⏭ Paso")
+                    .add_enabled(idle, egui::Button::new("⏭ Paso"))
                     .on_hover_text("Avanzar un instante")
+                    .on_disabled_hover_text(ASSISTANT_BUSY)
                     .clicked()
                 {
                     self.step_once();
                 }
                 if ui
-                    .add_enabled(self.session.is_play_session(), egui::Button::new("⟲ Reset"))
+                    .add_enabled(
+                        idle && self.session.is_play_session(),
+                        egui::Button::new("⟲ Reset"),
+                    )
                     .on_hover_text("Volver a la escena de antes de Play")
                     .clicked()
                 {
@@ -615,18 +835,32 @@ impl StudioState {
                 ui.separator();
 
                 if ui
-                    .add_enabled(self.session.can_undo(), egui::Button::new("↩ Deshacer"))
+                    .add_enabled(
+                        idle && self.session.can_undo(),
+                        egui::Button::new("↩ Deshacer"),
+                    )
                     .on_hover_text("Deshacer (Ctrl+Z)")
                     .clicked()
                 {
                     self.undo();
                 }
                 if ui
-                    .add_enabled(self.session.can_redo(), egui::Button::new("↪ Rehacer"))
+                    .add_enabled(
+                        idle && self.session.can_redo(),
+                        egui::Button::new("↪ Rehacer"),
+                    )
                     .on_hover_text("Rehacer (Ctrl+Shift+Z)")
                     .clicked()
                 {
                     self.redo();
+                }
+                if ui
+                    .add_enabled(idle, egui::Button::new("📂 Abrir…"))
+                    .on_hover_text("Abrir otra escena (.dsl)")
+                    .on_disabled_hover_text(ASSISTANT_BUSY)
+                    .clicked()
+                {
+                    self.show_open_dialog();
                 }
                 let save_label = if self.session.is_dirty() {
                     "💾 Guardar*"
@@ -647,11 +881,24 @@ impl StudioState {
                     SceneMode::D3 => "Vista: 3D",
                 };
                 if ui
-                    .add_enabled(self.session.can_edit(), egui::Button::new(mode_label))
+                    .add_enabled(
+                        idle && self.session.can_edit(),
+                        egui::Button::new(mode_label),
+                    )
                     .on_hover_text("Cambiar entre 2D y 3D")
                     .clicked()
                 {
                     self.toggle_mode();
+                }
+
+                if ui
+                    .selectable_label(self.assistant_open, "Asistente")
+                    .on_hover_text("Pedirle cambios a una IA")
+                    .clicked()
+                {
+                    // From another tab the button always shows the panel.
+                    self.assistant_open = self.tab != Tab::Escena || !self.assistant_open;
+                    self.tab = Tab::Escena;
                 }
 
                 match self.session.world().status {
@@ -802,6 +1049,87 @@ impl StudioState {
         }
     }
 
+    fn show_open_dialog(&mut self) {
+        if self.blocked_by_assistant() {
+            return;
+        }
+        if self.open_dialog.is_some() {
+            return;
+        }
+        let folder = self
+            .scene_path
+            .as_deref()
+            .and_then(Path::parent)
+            .filter(|dir| !dir.as_os_str().is_empty())
+            .map(|dir| format!("{}{}", dir.display(), std::path::MAIN_SEPARATOR))
+            .unwrap_or_default();
+        self.open_dialog = Some(OpenDialog {
+            path: folder,
+            picker: FilePicker::default(),
+        });
+    }
+
+    fn open_window(&mut self, ctx: &egui::Context) {
+        let dirty = self.session.is_dirty();
+        let start_dir = self.scene_path.as_deref().and_then(Path::parent);
+        let start_dir = start_dir
+            .filter(|dir| !dir.as_os_str().is_empty())
+            .map(Path::to_path_buf);
+        let Some(dialog) = &mut self.open_dialog else {
+            return;
+        };
+        let mut open = false;
+        let mut cancel = false;
+        if let Some(files) = dialog.picker.poll() {
+            if let Some(file) = files.into_iter().next() {
+                dialog.path = file.display().to_string();
+                // Picking a file is the choice; ask again only when edits would be lost.
+                open = !dirty;
+            }
+        }
+        egui::Window::new("Abrir escena")
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .show(ctx, |ui| {
+                ui.label("Archivo de escena (.dsl):");
+                ui.horizontal(|ui| {
+                    let resp =
+                        ui.add(egui::TextEdit::singleline(&mut dialog.path).desired_width(320.0));
+                    if resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+                        open = true;
+                    }
+                    if ui
+                        .add_enabled(!dialog.picker.is_open(), egui::Button::new("Buscar…"))
+                        .clicked()
+                    {
+                        dialog.picker.open_scene_file(start_dir.clone());
+                    }
+                });
+                if dirty {
+                    ui.colored_label(
+                        Color32::from_rgb(240, 180, 80),
+                        "Tienes cambios sin guardar: se perderán si abres otra escena.",
+                    );
+                }
+                ui.horizontal(|ui| {
+                    let label = if dirty { "Abrir sin guardar" } else { "Abrir" };
+                    open |= ui.button(label).clicked();
+                    cancel = ui.button("Cancelar").clicked();
+                });
+            });
+        if cancel {
+            self.open_dialog = None;
+        } else if open {
+            let text = dialog.path.trim().to_string();
+            if text.is_empty() {
+                self.scene_status = "Escribe la ruta de la escena o pulsa Buscar…".to_string();
+            } else if self.open_scene(PathBuf::from(text)) {
+                self.open_dialog = None;
+            }
+        }
+    }
+
     fn exit_window(&mut self, ctx: &egui::Context) {
         if !self.confirm_exit {
             return;
@@ -838,7 +1166,7 @@ impl ApplicationHandler for StudioApp {
         }
 
         let attrs = Window::default_attributes()
-            .with_title("AIFENGINE Studio")
+            .with_title("Orbit Engine Studio")
             .with_inner_size(LogicalSize::new(1280.0, 760.0));
         let window = Arc::new(event_loop.create_window(attrs).expect("create window"));
 
@@ -864,6 +1192,8 @@ impl ApplicationHandler for StudioApp {
 
         match event {
             WindowEvent::CloseRequested => {
+                // Closes the reply's undo step first, so its edits count as unsaved changes.
+                self.state.assistant.stop(&mut self.state.session);
                 if self.state.session.is_dirty() {
                     self.state.confirm_exit = true;
                 } else {
@@ -1113,10 +1443,127 @@ mod tests {
         (clicked, down)
     }
 
+    fn scene_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("aif-open-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn opening_a_scene_replaces_the_current_one() {
+        let dir = scene_dir("ok");
+        let first = dir.join("primera.dsl");
+        let second_dir = dir.join("otra");
+        std::fs::create_dir_all(&second_dir).unwrap();
+        let second = second_dir.join("segunda.dsl");
+        std::fs::write(&first, "scene a mode=2d\ne uno @rect(1,1) at(0,0)\n").unwrap();
+        std::fs::write(&second, "scene b mode=3d\ne dos @box(1,1,1) at(1,2,3)\n").unwrap();
+
+        let mut state = StudioApp::new(Some(first)).state;
+        state.session.apply("e extra @rect(1,1) at(2,0)").unwrap();
+        state.selected = Some("extra".to_string());
+
+        assert!(state.open_scene(second.clone()));
+
+        let world = state.session.world();
+        assert!(world.entities.iter().any(|e| e.id == "dos"));
+        assert!(!world.entities.iter().any(|e| e.id == "uno"));
+        assert_eq!(world.config.mode, SceneMode::D3);
+        assert_eq!(state.scene_path.as_deref(), Some(second.as_path()));
+        assert!(
+            !state.session.can_undo(),
+            "history belongs to the previous scene"
+        );
+        assert!(!state.session.is_dirty());
+        assert_eq!(state.selected, None);
+        assert_eq!(
+            state.assets.dir(),
+            Some(second_dir.join("assets").as_path())
+        );
+        assert!(state.scene_status.contains("segunda.dsl"));
+    }
+
+    #[test]
+    fn opening_a_broken_scene_keeps_the_current_one() {
+        let dir = scene_dir("bad");
+        let good = dir.join("buena.dsl");
+        let bad = dir.join("rota.dsl");
+        std::fs::write(&good, "scene a mode=2d\ne uno @rect(1,1) at(0,0)\n").unwrap();
+        std::fs::write(&bad, "esto no es una escena\n").unwrap();
+
+        let mut state = StudioApp::new(Some(good.clone())).state;
+        state.session.apply("e extra @rect(1,1) at(2,0)").unwrap();
+
+        assert!(!state.open_scene(bad));
+        assert!(!state.open_scene(dir.join("no-existe.dsl")));
+
+        assert_eq!(state.scene_path.as_deref(), Some(good.as_path()));
+        assert!(state
+            .session
+            .world()
+            .entities
+            .iter()
+            .any(|e| e.id == "extra"));
+        assert!(
+            state.session.is_dirty(),
+            "unsaved edits survive a failed open"
+        );
+        assert!(state.scene_status.starts_with("No se pudo abrir"));
+    }
+
     #[test]
     fn tabs_in_order() {
         let labels: Vec<&str> = Tab::ALL.iter().map(|t| t.label()).collect();
-        assert_eq!(labels, ["Escena", "Elementos", "Ideas", "Ayuda"]);
+        assert_eq!(labels, ["Escena", "Elementos", "Ideas", "Agentes", "Ayuda"]);
+    }
+
+    #[test]
+    fn toolbar_actions_wait_for_the_assistant() {
+        let dir = scene_dir("busy");
+        let first = dir.join("primera.dsl");
+        let second = dir.join("segunda.dsl");
+        std::fs::write(&first, "scene a mode=2d\ne uno @rect(1,1) at(0,0)\n").unwrap();
+        std::fs::write(&second, "scene b mode=2d\ne dos @rect(1,1) at(0,0)\n").unwrap();
+        let mut state = StudioApp::new(Some(first.clone())).state;
+        state.session.apply("e extra @rect(1,1) at(2,0)").unwrap();
+
+        let (server, conn) = crate::assistant::panel::tests::slow_connection("a");
+        state
+            .assistant
+            .send("hola", &conn, None, &mut state.session)
+            .unwrap();
+        assert!(state.assistant.is_busy());
+
+        state.play_pause();
+        state.step_once();
+        assert!(!state.playing && !state.session.is_play_session());
+        assert!(state.scene_status.contains("asistente"));
+
+        state.scene_status.clear();
+        assert!(!state.open_scene(second.clone()));
+        state.reload_scene_from_disk();
+        state.undo();
+        state.toggle_mode();
+        state.show_open_dialog();
+        assert_eq!(state.scene_path.as_deref(), Some(first.as_path()));
+        assert!(state.open_dialog.is_none());
+        assert_eq!(state.session.world().config.mode, SceneMode::D2);
+        assert!(state
+            .session
+            .world()
+            .entities
+            .iter()
+            .any(|e| e.id == "extra"));
+        assert!(state.scene_status.contains("asistente"));
+
+        state.assistant.stop(&mut state.session);
+        assert!(state.open_scene(second));
+        assert!(
+            state.assistant.chat().is_empty(),
+            "another scene starts a new conversation"
+        );
+        drop(server);
     }
 
     #[test]

@@ -15,7 +15,7 @@ const DEFAULT_DT: f32 = 1.0 / 60.0;
 #[command(
     name = "motor-cli",
     version,
-    about = "AIFENGINE AI-First Engine CLI & MCP server"
+    about = "Orbit Engine — AI-First 2D/3D Engine CLI & MCP server"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -88,7 +88,7 @@ fn run_scene(file: &PathBuf, ticks: u32, inputs: Option<&str>) -> ExitCode {
     println!("{}", inspect_world_summary(&world));
     println!(
         "{}",
-        mcp::format_sim_summary(&world, ticks, DEFAULT_DT, &events)
+        motor_tools::format_sim_summary(&world, ticks, DEFAULT_DT, &events)
     );
     println!("{}", probe_spatial(&world));
     ExitCode::SUCCESS

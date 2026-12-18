@@ -63,7 +63,8 @@ impl Drop for Session {
 
 #[test]
 fn play_test_feedback_and_inline_frame_via_mcp() {
-    let dir = std::env::temp_dir().join(format!("aifengine_mcp_gameplay_{}", std::process::id()));
+    let dir =
+        std::env::temp_dir().join(format!("orbit_engine_mcp_gameplay_{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let scene = dir.join("level.dsl");
     std::fs::copy(

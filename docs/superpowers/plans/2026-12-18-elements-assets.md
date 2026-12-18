@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Let AIFENGINE users define each game element once (shape, behavior, PNG sprite with sprite-sheet animation), place linked copies in the scene, and manage it all from a new Studio tab "Elementos".
+**Goal:** Let Orbit Engine users define each game element once (shape, behavior, PNG sprite with sprite-sheet animation), place linked copies in the scene, and manage it all from a new Studio tab "Elementos".
 
 **Architecture:** Elements are `def` lines inside the scene DSL; copies are `e <id> :<name>` plus only their differences. All edits still go through `apply_patch` + `EditSession`. The renderer draws sprite entities as textured quads (one texture per PNG in `assets/` next to the scene, nearest filtering, alpha test). Studio gets an asset library (scan, thumbnails, import via native dialog) and an Elementos tab.
 
@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- The engine is called **AIFENGINE** everywhere (code, UI, docs). Never "Mackerel".
+- The engine is called **Orbit Engine** everywhere (code, UI, docs). Never "Mackerel".
 - Studio UI copy is Spanish, `tú` form like the existing UI ("Haz clic", "Guarda la escena primero").
 - `docs/dsl-spec.md` and `README.md` stay in English; `docs/studio.md` and the Ayuda tab in Spanish.
 - Every scene/element edit goes through `EditSession::apply`/`preview` → `apply_patch` (undoable). Asset import (file copy) is the only non-undoable action.
