@@ -222,7 +222,7 @@ impl AssetLibrary {
     }
 }
 
-/// Native "open files" dialog for PNGs. Runs off the UI thread (except on macOS, which
+/// Native file dialogs (PNG import, scene open). Runs off the UI thread (except on macOS, which
 /// requires the main thread) so the window keeps responding while it is open.
 #[derive(Default)]
 pub struct FilePicker {
@@ -235,17 +235,35 @@ impl FilePicker {
     }
 
     pub fn open(&mut self) {
+        self.spawn(|| {
+            rfd::FileDialog::new()
+                .set_title("Importar imágenes PNG")
+                .add_filter("Imágenes PNG", &["png", "PNG"])
+                .pick_files()
+                .unwrap_or_default()
+        });
+    }
+
+    /// Native "open file" dialog for one scene file, starting in `start_dir` when given.
+    pub fn open_scene_file(&mut self, start_dir: Option<PathBuf>) {
+        self.spawn(move || {
+            let mut dialog = rfd::FileDialog::new()
+                .set_title("Abrir escena")
+                .add_filter("Escenas de AIFENGINE", &["dsl", "DSL"]);
+            if let Some(dir) = start_dir {
+                dialog = dialog.set_directory(dir);
+            }
+            dialog.pick_file().into_iter().collect()
+        });
+    }
+
+    fn spawn(&mut self, choose: impl FnOnce() -> Vec<PathBuf> + Send + 'static) {
         if self.rx.is_some() {
             return;
         }
         let (tx, rx) = mpsc::channel();
         let pick = move || {
-            let files = rfd::FileDialog::new()
-                .set_title("Importar imágenes PNG")
-                .add_filter("Imágenes PNG", &["png", "PNG"])
-                .pick_files()
-                .unwrap_or_default();
-            let _ = tx.send(files);
+            let _ = tx.send(choose());
         };
         if cfg!(target_os = "macos") {
             pick();

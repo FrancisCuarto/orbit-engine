@@ -13,7 +13,7 @@ use winit::event::WindowEvent;
 use winit::event_loop::ActiveEventLoop;
 use winit::window::{Window, WindowId};
 
-use crate::asset_library::AssetLibrary;
+use crate::asset_library::{AssetLibrary, FilePicker};
 use crate::edit::{reload_action, valid_selection, EditSession, ReloadAction};
 use crate::elements_tab::{import_into_library, ElementsAction, ElementsTab};
 use crate::intent_board::IntentBoard;
@@ -76,6 +76,8 @@ pub struct StudioState {
     input: InputState,
     /// Path typed in the "Guardar como" window, when it is open.
     save_dialog: Option<String>,
+    /// The "Abrir escena" window, when it is open.
+    open_dialog: Option<OpenDialog>,
     /// The scene file changed on disk while there were unsaved edits.
     reload_prompt: bool,
     /// The window was asked to close while there were unsaved edits.
@@ -87,6 +89,11 @@ pub struct StudioState {
     /// Sprite files the renderer could not draw in the last frame.
     missing_assets: Vec<String>,
     last_asset_refresh: Instant,
+}
+
+struct OpenDialog {
+    path: String,
+    picker: FilePicker,
 }
 
 pub struct StudioApp {
@@ -147,6 +154,7 @@ impl StudioApp {
                 desired_viewport_px: [800, 600],
                 input: InputState::default(),
                 save_dialog: None,
+                open_dialog: None,
                 reload_prompt: false,
                 confirm_exit: false,
                 exit_requested: false,
@@ -411,6 +419,31 @@ impl StudioState {
         }
     }
 
+    /// Opens another scene file. On failure the current scene (and its unsaved edits) stays.
+    fn open_scene(&mut self, path: PathBuf) -> bool {
+        match load_world_from_file(&path) {
+            Ok((loaded, mtime)) => {
+                self.camera = Camera::for_mode(loaded.config.mode);
+                self.session.replace_world(loaded);
+                self.last_mtime = mtime;
+                self.playing = false;
+                self.accumulator = 0.0;
+                self.reload_prompt = false;
+                self.selected = None;
+                self.elements_tab = ElementsTab::default();
+                self.missing_assets.clear();
+                self.assets.set_dir(scene_assets_dir(Some(&path)));
+                self.scene_status = format!("Cargado: {}", path.display());
+                self.scene_path = Some(path);
+                true
+            }
+            Err(err) => {
+                self.scene_status = format!("No se pudo abrir {}: {err}", path.display());
+                false
+            }
+        }
+    }
+
     fn reload_scene_from_disk(&mut self) {
         let Some(path) = self.scene_path.clone() else {
             return;
@@ -557,6 +590,7 @@ impl StudioState {
         }
 
         self.save_window(ctx);
+        self.open_window(ctx);
         self.exit_window(ctx);
     }
 
@@ -627,6 +661,13 @@ impl StudioState {
                     .clicked()
                 {
                     self.redo();
+                }
+                if ui
+                    .button("📂 Abrir…")
+                    .on_hover_text("Abrir otra escena (.dsl)")
+                    .clicked()
+                {
+                    self.show_open_dialog();
                 }
                 let save_label = if self.session.is_dirty() {
                     "💾 Guardar*"
@@ -798,6 +839,84 @@ impl StudioState {
             } else {
                 self.save_dialog = None;
                 self.save_to(PathBuf::from(text));
+            }
+        }
+    }
+
+    fn show_open_dialog(&mut self) {
+        if self.open_dialog.is_some() {
+            return;
+        }
+        let folder = self
+            .scene_path
+            .as_deref()
+            .and_then(Path::parent)
+            .filter(|dir| !dir.as_os_str().is_empty())
+            .map(|dir| format!("{}{}", dir.display(), std::path::MAIN_SEPARATOR))
+            .unwrap_or_default();
+        self.open_dialog = Some(OpenDialog {
+            path: folder,
+            picker: FilePicker::default(),
+        });
+    }
+
+    fn open_window(&mut self, ctx: &egui::Context) {
+        let dirty = self.session.is_dirty();
+        let start_dir = self.scene_path.as_deref().and_then(Path::parent);
+        let start_dir = start_dir
+            .filter(|dir| !dir.as_os_str().is_empty())
+            .map(Path::to_path_buf);
+        let Some(dialog) = &mut self.open_dialog else {
+            return;
+        };
+        let mut open = false;
+        let mut cancel = false;
+        if let Some(files) = dialog.picker.poll() {
+            if let Some(file) = files.into_iter().next() {
+                dialog.path = file.display().to_string();
+                // Picking a file is the choice; ask again only when edits would be lost.
+                open = !dirty;
+            }
+        }
+        egui::Window::new("Abrir escena")
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .show(ctx, |ui| {
+                ui.label("Archivo de escena (.dsl):");
+                ui.horizontal(|ui| {
+                    let resp =
+                        ui.add(egui::TextEdit::singleline(&mut dialog.path).desired_width(320.0));
+                    if resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+                        open = true;
+                    }
+                    if ui
+                        .add_enabled(!dialog.picker.is_open(), egui::Button::new("Buscar…"))
+                        .clicked()
+                    {
+                        dialog.picker.open_scene_file(start_dir.clone());
+                    }
+                });
+                if dirty {
+                    ui.colored_label(
+                        Color32::from_rgb(240, 180, 80),
+                        "Tienes cambios sin guardar: se perderán si abres otra escena.",
+                    );
+                }
+                ui.horizontal(|ui| {
+                    let label = if dirty { "Abrir sin guardar" } else { "Abrir" };
+                    open |= ui.button(label).clicked();
+                    cancel = ui.button("Cancelar").clicked();
+                });
+            });
+        if cancel {
+            self.open_dialog = None;
+        } else if open {
+            let text = dialog.path.trim().to_string();
+            if text.is_empty() {
+                self.scene_status = "Escribe la ruta de la escena o pulsa Buscar…".to_string();
+            } else if self.open_scene(PathBuf::from(text)) {
+                self.open_dialog = None;
             }
         }
     }
@@ -1111,6 +1230,75 @@ mod tests {
             });
         });
         (clicked, down)
+    }
+
+    fn scene_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("aif-open-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn opening_a_scene_replaces_the_current_one() {
+        let dir = scene_dir("ok");
+        let first = dir.join("primera.dsl");
+        let second_dir = dir.join("otra");
+        std::fs::create_dir_all(&second_dir).unwrap();
+        let second = second_dir.join("segunda.dsl");
+        std::fs::write(&first, "scene a mode=2d\ne uno @rect(1,1) at(0,0)\n").unwrap();
+        std::fs::write(&second, "scene b mode=3d\ne dos @box(1,1,1) at(1,2,3)\n").unwrap();
+
+        let mut state = StudioApp::new(Some(first)).state;
+        state.session.apply("e extra @rect(1,1) at(2,0)").unwrap();
+        state.selected = Some("extra".to_string());
+
+        assert!(state.open_scene(second.clone()));
+
+        let world = state.session.world();
+        assert!(world.entities.iter().any(|e| e.id == "dos"));
+        assert!(!world.entities.iter().any(|e| e.id == "uno"));
+        assert_eq!(world.config.mode, SceneMode::D3);
+        assert_eq!(state.scene_path.as_deref(), Some(second.as_path()));
+        assert!(
+            !state.session.can_undo(),
+            "history belongs to the previous scene"
+        );
+        assert!(!state.session.is_dirty());
+        assert_eq!(state.selected, None);
+        assert_eq!(
+            state.assets.dir(),
+            Some(second_dir.join("assets").as_path())
+        );
+        assert!(state.scene_status.contains("segunda.dsl"));
+    }
+
+    #[test]
+    fn opening_a_broken_scene_keeps_the_current_one() {
+        let dir = scene_dir("bad");
+        let good = dir.join("buena.dsl");
+        let bad = dir.join("rota.dsl");
+        std::fs::write(&good, "scene a mode=2d\ne uno @rect(1,1) at(0,0)\n").unwrap();
+        std::fs::write(&bad, "esto no es una escena\n").unwrap();
+
+        let mut state = StudioApp::new(Some(good.clone())).state;
+        state.session.apply("e extra @rect(1,1) at(2,0)").unwrap();
+
+        assert!(!state.open_scene(bad));
+        assert!(!state.open_scene(dir.join("no-existe.dsl")));
+
+        assert_eq!(state.scene_path.as_deref(), Some(good.as_path()));
+        assert!(state
+            .session
+            .world()
+            .entities
+            .iter()
+            .any(|e| e.id == "extra"));
+        assert!(
+            state.session.is_dirty(),
+            "unsaved edits survive a failed open"
+        );
+        assert!(state.scene_status.starts_with("No se pudo abrir"));
     }
 
     #[test]

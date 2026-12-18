@@ -65,8 +65,9 @@ pub fn ui(ui: &mut egui::Ui) {
     );
     section(
         ui,
-        "Guardar",
+        "Abrir y guardar",
         &[
+            "📂 Abrir… abre otra escena (.dsl). Si tienes cambios sin guardar, te avisa antes.",
             "💾 Guardar (o Ctrl+S) escribe el archivo .dsl. El * indica cambios sin guardar.",
             "Si alguien (por ejemplo un agente de IA) cambia el archivo, Studio lo recarga solo. \
              Si tienes cambios sin guardar, te pregunta antes.",
