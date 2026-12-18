@@ -302,7 +302,7 @@ impl ElementsTab {
         let uses = world.element_use_count(&name);
 
         ui.horizontal(|ui| {
-            ui.heading(format!("🧩 {name}"));
+            ui.heading(&name);
             ui.weak(match uses {
                 1 => "Usado 1 vez".to_string(),
                 n => format!("Usado {n} veces"),
@@ -503,6 +503,7 @@ fn element_icon(ui: &mut egui::Ui, library: &mut AssetLibrary, def: &ElementDef,
             ui.add(
                 egui::Image::new(&tex)
                     .uv(frame_uv(0, sprite.frames))
+                    .maintain_aspect_ratio(false)
                     .fit_to_exact_size(egui::vec2(size, size)),
             );
             return;
@@ -531,6 +532,7 @@ fn preview(ui: &mut egui::Ui, library: &mut AssetLibrary, def: &ElementDef) {
             ui.add(
                 egui::Image::new(&tex)
                     .uv(frame_uv(frame, sprite.frames))
+                    .maintain_aspect_ratio(false)
                     .fit_to_exact_size(egui::vec2(width, HEIGHT)),
             );
             if sprite.frames > 1 {

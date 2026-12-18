@@ -167,7 +167,7 @@ pub fn behavior_editor(
     changed
 }
 
-/// Tag chips with ✕ plus a field to add one. Returns `(tag, true)` to add or
+/// Tag chips with × plus a field to add one. Returns `(tag, true)` to add or
 /// `(tag, false)` to remove; invalid input is reported in `status`.
 pub fn tag_list_editor(
     ui: &mut egui::Ui,
@@ -180,7 +180,7 @@ pub fn tag_list_editor(
     ui.horizontal_wrapped(|ui| {
         for tag in tags {
             if ui
-                .button(format!("{tag} ✕"))
+                .button(format!("{tag} ×"))
                 .on_hover_text("Quitar etiqueta")
                 .clicked()
             {
