@@ -1,0 +1,135 @@
+use std::io::{BufRead, BufReader, Write};
+use std::process::{Command, Stdio};
+
+use serde_json::{json, Value};
+
+struct Session {
+    child: std::process::Child,
+    stdin: std::process::ChildStdin,
+    reader: BufReader<std::process::ChildStdout>,
+    next_id: u64,
+}
+
+impl Session {
+    fn start() -> Self {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_motor-cli"))
+            .arg("mcp")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .expect("spawn motor-cli mcp");
+        let stdin = child.stdin.take().unwrap();
+        let reader = BufReader::new(child.stdout.take().unwrap());
+        Self {
+            child,
+            stdin,
+            reader,
+            next_id: 1,
+        }
+    }
+
+    fn rpc(&mut self, method: &str, params: Value) -> Value {
+        let id = self.next_id;
+        self.next_id += 1;
+        let req = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
+        writeln!(self.stdin, "{req}").unwrap();
+        self.stdin.flush().unwrap();
+        let mut line = String::new();
+        self.reader.read_line(&mut line).unwrap();
+        serde_json::from_str(&line).unwrap()
+    }
+
+    fn call(&mut self, name: &str, arguments: Value) -> Value {
+        self.rpc(
+            "tools/call",
+            json!({ "name": name, "arguments": arguments }),
+        )["result"]
+            .clone()
+    }
+
+    fn call_text(&mut self, name: &str, arguments: Value) -> String {
+        let result = self.call(name, arguments);
+        assert_ne!(result["isError"], json!(true), "{name} failed: {result}");
+        result["content"][0]["text"].as_str().unwrap().to_string()
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+#[test]
+fn play_test_feedback_and_inline_frame_via_mcp() {
+    let dir = std::env::temp_dir().join(format!("aifengine_mcp_gameplay_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let scene = dir.join("level.dsl");
+    std::fs::copy(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/minigame.dsl"),
+        &scene,
+    )
+    .unwrap();
+
+    let mut s = Session::start();
+
+    let init = s.rpc(
+        "initialize",
+        json!({ "protocolVersion": "2025-06-18", "capabilities": {} }),
+    );
+    assert_eq!(init["result"]["protocolVersion"], "2025-06-18");
+
+    s.call_text("load_scene", json!({ "path": scene.to_str().unwrap() }));
+
+    // Patch errors are atomic: the valid first line must not be applied.
+    let bad = s.call(
+        "apply_patch",
+        json!({ "patch_str": "e tmp @box(1,1,1) at(0,0,0)\nd nope" }),
+    );
+    assert_eq!(bad["isError"], json!(true));
+    assert!(s.call("get_entity", json!({ "id": "tmp" }))["isError"] == json!(true));
+
+    // Scripted play-test reaches the goal.
+    let sim = s.call_text(
+        "simulate",
+        json!({ "ticks": 600, "inputs": "0-500:right,60-70:jump" }),
+    );
+    assert!(sim.contains("status=won"), "{sim}");
+    assert!(sim.contains("gameover(won)"), "{sim}");
+
+    let player = s.call_text("get_entity", json!({ "id": "player" }));
+    assert!(player.starts_with("player shape=box"), "{player}");
+
+    // Feedback written by Studio next to the scene is readable and clearable.
+    std::fs::write(
+        dir.join("pin_feedback.json"),
+        r#"[{"entity_id":"plat1","pos":[0.0,1.5,0.0],"note":"mas rapida"}]"#,
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("intent.ir.txt"),
+        "CARD c1 [Entidad] \"Player\": salto doble\n",
+    )
+    .unwrap();
+    let fb = s.call_text("get_feedback", json!({ "clear": true }));
+    assert!(fb.contains("PIN plat1 (0,1.5,0): mas rapida"), "{fb}");
+    assert!(fb.contains("CARD c1"), "{fb}");
+    assert!(!dir.join("pin_feedback.json").exists());
+    assert_eq!(s.call_text("get_feedback", json!({})), "feedback: none");
+
+    // capture_frame returns the PNG inline (skipped when no GPU adapter is available).
+    let frame = s.call("capture_frame", json!({ "width": 64, "height": 48 }));
+    if frame["isError"] != json!(true) {
+        assert_eq!(frame["content"][0]["type"], "image");
+        assert_eq!(frame["content"][0]["mimeType"], "image/png");
+        assert!(frame["content"][0]["data"]
+            .as_str()
+            .unwrap()
+            .starts_with("iVBORw0KGgo"));
+    } else {
+        eprintln!("capture_frame skipped: {frame}");
+    }
+
+    std::fs::remove_dir_all(&dir).ok();
+}

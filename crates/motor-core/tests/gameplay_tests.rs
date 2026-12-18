@@ -1,0 +1,193 @@
+use glam::Vec3;
+use motor_core::{
+    apply_patch, check_overlaps, format_shape, parse_dsl, serialize_dsl, simulate,
+    simulate_with_inputs, step, GameStatus, InputScript, InputState, Shape, SimEvent,
+};
+
+const MINIGAME: &str = include_str!("../../../examples/minigame.dsl");
+
+#[test]
+fn failed_patch_leaves_world_untouched() {
+    let mut world = parse_dsl(MINIGAME).unwrap();
+    let before = world.clone();
+
+    let err = apply_patch(
+        &mut world,
+        "e extra @box(1,1,1) at(0,0,0)\np plat1 v=9\np missing at(0,0,0)",
+    );
+    assert!(err.is_err());
+    assert_eq!(world, before, "partial patch must not leak into the world");
+
+    // Same within a single `p` line: first token valid, second invalid.
+    assert!(apply_patch(&mut world, "p player at(9,9,9) col(nope)").is_err());
+    assert_eq!(world, before);
+}
+
+#[test]
+fn minigame_is_winnable_with_scripted_input() {
+    let mut world = parse_dsl(MINIGAME).unwrap();
+    let script = InputScript::parse("0-500:right,60-70:jump").unwrap();
+    let events = simulate_with_inputs(&mut world, 600, 1.0 / 60.0, &script);
+
+    assert_eq!(world.status, GameStatus::Won);
+    assert!(events.contains(&SimEvent::GameOver {
+        status: GameStatus::Won
+    }));
+    assert!(
+        world.tick < 600,
+        "simulation should stop once the game is won"
+    );
+    assert!(
+        world.input.is_idle(),
+        "scripted input is cleared afterwards"
+    );
+}
+
+#[test]
+fn without_input_the_player_stays_put() {
+    let mut world = parse_dsl(MINIGAME).unwrap();
+    simulate(&mut world, 300, 1.0 / 60.0);
+    assert_eq!(world.status, GameStatus::Playing);
+    let player = world.get_entity("player").unwrap();
+    assert!((player.transform.pos.x - -4.0).abs() < 1e-3);
+}
+
+#[test]
+fn jump_only_when_grounded() {
+    let mut world = parse_dsl(
+        "scene j\ne floor @box(10,1,10) at(0,-0.5,0) +static +col\ne p @box(1,1,1) at(0,0.5,0) +dyn +col +ctrl_basic",
+    )
+    .unwrap();
+    simulate(&mut world, 5, 1.0 / 60.0);
+    assert!(world.get_entity("p").unwrap().physics.grounded);
+
+    world.input = InputState {
+        jump: true,
+        ..Default::default()
+    };
+    step(&mut world, 1.0 / 60.0);
+    let vy = world.get_entity("p").unwrap().physics.velocity.y;
+    assert!(vy > 6.0, "jump should launch upwards, got vy={vy}");
+
+    // Still holding jump mid-air must not re-launch.
+    step(&mut world, 1.0 / 60.0);
+    let vy2 = world.get_entity("p").unwrap().physics.velocity.y;
+    assert!(vy2 < vy);
+}
+
+#[test]
+fn hazard_respawns_and_oob_loses() {
+    let src = "scene r
+e floor @box(20,1,4) at(0,-0.5,0) +static +col
+e p @box(1,1,1) at(-3,0.5,0) +dyn +col +ctrl_basic
+e spikes @box(1,1,4) at(0,0.5,0) +hazard
+on hazard -> respawn
+on oob -> lose";
+    let mut world = parse_dsl(src).unwrap();
+    let script = InputScript::parse("0-120:right").unwrap();
+    let events = simulate_with_inputs(&mut world, 60, 1.0 / 60.0, &script);
+    assert!(events.contains(&SimEvent::Respawned { entity: "p".into() }));
+    assert_eq!(world.status, GameStatus::Playing);
+
+    apply_patch(&mut world, "d floor").unwrap();
+    simulate(&mut world, 600, 1.0 / 60.0);
+    assert_eq!(world.status, GameStatus::Lost);
+}
+
+#[test]
+fn rules_roundtrip_and_can_be_removed_by_patch() {
+    let mut world = parse_dsl(MINIGAME).unwrap();
+    let dsl = serialize_dsl(&world);
+    assert!(dsl.contains("on goal -> win"));
+    assert_eq!(parse_dsl(&dsl).unwrap().rules, world.rules);
+
+    assert_eq!(
+        apply_patch(&mut world, "on goal -> none").unwrap(),
+        "ok: rules:1"
+    );
+    assert!(!serialize_dsl(&world).contains("on goal"));
+    assert!(apply_patch(&mut world, "on goal -> explode").is_err());
+}
+
+#[test]
+fn rider_is_carried_by_moving_platform() {
+    let src = "scene c
+e plat @box(4,0.5,2) at(0,0,0) +col +patrol(0,0,0..10,0,0 v=2)
+e rider @box(1,1,1) at(0,0.75,0) +dyn +col";
+    let mut world = parse_dsl(src).unwrap();
+    simulate(&mut world, 60, 1.0 / 60.0);
+    let plat_x = world.get_entity("plat").unwrap().transform.pos.x;
+    let rider = world.get_entity("rider").unwrap();
+    assert!(plat_x > 1.5);
+    assert!(
+        (rider.transform.pos.x - plat_x).abs() < 0.1,
+        "rider x={} should follow platform x={plat_x}",
+        rider.transform.pos.x
+    );
+    assert!(rider.physics.grounded);
+}
+
+#[test]
+fn rotated_box_aabb_encloses_rotation() {
+    let world = parse_dsl("scene r\ne bar @box(4,0.5,1) at(0,0,0) rot(0,0,90)").unwrap();
+    let (min, max) = world.get_entity("bar").unwrap().aabb();
+    let size = max - min;
+    assert!(
+        (size.x - 0.5).abs() < 1e-4 && (size.y - 4.0).abs() < 1e-4,
+        "{size:?}"
+    );
+}
+
+#[test]
+fn broadphase_matches_brute_force() {
+    let mut src = String::from("scene b mode=3d\n");
+    for i in 0..60 {
+        let x = (i * 37 % 23) as f32 * 0.7;
+        let y = (i * 11 % 7) as f32 * 0.9;
+        let z = (i % 3) as f32;
+        src.push_str(&format!("e n{i} @box(1.5,1,1.2) at({x},{y},{z})\n"));
+    }
+    let world = parse_dsl(&src).unwrap();
+
+    let mut brute = Vec::new();
+    for i in 0..world.entities.len() {
+        for j in (i + 1)..world.entities.len() {
+            let (amin, amax) = world.entities[i].aabb();
+            let (bmin, bmax) = world.entities[j].aabb();
+            let o: Vec3 = amax.min(bmax) - amin.max(bmin);
+            if o.x > 0.0 && o.y > 0.0 && o.z > 0.0 {
+                brute.push((world.entities[i].id.clone(), world.entities[j].id.clone()));
+            }
+        }
+    }
+    assert!(!brute.is_empty());
+    assert_eq!(check_overlaps(&world), brute);
+}
+
+#[test]
+fn input_script_parsing() {
+    let s = InputScript::parse("0-2:right, 1:jump+left").unwrap();
+    assert!(s.at(0).right && !s.at(0).jump);
+    let t1 = s.at(1);
+    assert!(t1.right && t1.jump && t1.left);
+    assert!(s.at(3).is_idle());
+    assert!(InputScript::parse("0-2:fly").is_err());
+    assert!(InputScript::parse("5-2:left").is_err());
+    assert!(InputScript::parse("abc").is_err());
+}
+
+#[test]
+fn patch_can_change_shape() {
+    let mut world = parse_dsl(MINIGAME).unwrap();
+    apply_patch(&mut world, "p goal @box(1,1,1)").unwrap();
+    assert_eq!(
+        world.get_entity("goal").unwrap().shape,
+        Shape::Box { size: Vec3::ONE }
+    );
+
+    let before = world.clone();
+    assert!(apply_patch(&mut world, "p goal @cone(1)").is_err());
+    assert_eq!(world, before);
+
+    assert_eq!(format_shape(&Shape::Sphere { radius: 0.5 }), "@sphere(0.5)");
+}

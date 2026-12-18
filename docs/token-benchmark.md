@@ -1,0 +1,38 @@
+# Token Benchmark: AIFENGINE DSL vs. JSON
+
+Measured with `cargo run -p motor-core --example token_bench` on a synthetic level of
+platforms, coins and a player (see [the example](../crates/motor-core/examples/token_bench.rs)).
+
+**Methodology & caveats**
+- Sizes are **measured bytes**. Token counts are **estimates** (~4 bytes/token); real BPE counts
+  vary by model. For exact figures, send the printed payloads to your model's token-counting API.
+- "JSON" is `serde_json` of the in-memory `World`, which includes runtime fields (velocity,
+  patrol progress, …). A hand-written JSON scene would be smaller, so treat the ratio as an
+  upper bound. A tight hand-written JSON format usually lands around 4–6× the DSL.
+
+## 1. Full scene
+
+| Entities | DSL | JSON compact | JSON pretty | pretty / DSL | `probe_spatial` |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 | 312 B (~78 tok) | 1,752 B (~438 tok) | 4,070 B (~1,018 tok) | 13.0× | 133 B (~34 tok) |
+| 100 | 6,830 B (~1.7k tok) | 37,862 B (~9.5k tok) | 91,380 B (~23k tok) | 13.4× | 2,199 B (~550 tok) |
+| 1000 | 70,525 B (~17.6k tok) | 379,955 B (~95k tok) | 913,473 B (~228k tok) | 13.0× | 23,496 B (~5.9k tok) |
+
+The DSL ratio stays constant as scenes grow; the absolute cost does not. On big scenes,
+read only what you need with `get_dsl_slice(filter)` and `get_entity(id)`.
+
+## 2. Incremental change
+
+`p plat0 v=4 at(4,2,0)` is **21 bytes**. Rewriting the 100-entity scene as pretty JSON is
+91,380 bytes (~4,350× larger). Patches are atomic: a failing line leaves the world untouched.
+
+## 3. Checking the result
+
+- `probe_spatial` grows linearly (~6 tokens/entity) because it lists every position.
+  `get_entity(id)` costs ~20–30 tokens.
+- `simulate(ticks, inputs)` returns one deduplicated line, e.g.
+  `status=won events(123): gameover(won), goal(player->goal), …`, so the agent can play-test
+  a level without screenshots.
+- `capture_frame` returns an inline PNG. Image tokens scale with resolution
+  (~width×height/750 for Claude), so a 320×240 frame is ~100 tokens and 1280×720 is ~1,200.
+  Use it only when spatial text isn't enough.
