@@ -84,7 +84,6 @@ pub fn vec2_editor(ui: &mut egui::Ui, v: &mut Vec2) -> Change {
 
 /// Image picker: "(ninguna)" or one of the PNGs in `assets/`, plus frames and speed.
 /// Picking another file applies at once; dragging frames/speed is a preview.
-#[allow(dead_code)] // TEMP: first used by the Elementos/Escena tabs (Tasks 9-10)
 pub fn sprite_editor(
     ui: &mut egui::Ui,
     id_salt: &str,

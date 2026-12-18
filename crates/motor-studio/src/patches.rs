@@ -90,13 +90,11 @@ pub fn validate_tag(tag: &str) -> Result<&str, String> {
 }
 
 /// Creates or replaces an element (`def ...`); its copies keep their own adjustments.
-#[allow(dead_code)] // TEMP: first used by the Elementos/Escena tabs (Tasks 9-10)
 pub fn def_patch(def: &ElementDef) -> String {
     format_def(def)
 }
 
 /// A new copy of `element` at `at`.
-#[allow(dead_code)] // TEMP: first used by the Elementos/Escena tabs (Tasks 9-10)
 pub fn instance_patch(id: &str, element: &str, at: Vec3) -> String {
     format!("e {id} :{element} at({})", vec3_args(at))
 }
@@ -108,7 +106,6 @@ pub fn link_patch(id: &str, element: &str) -> String {
 }
 
 /// Deletes an element; its copies stay in the scene as plain entities.
-#[allow(dead_code)] // TEMP: first used by the Elementos/Escena tabs (Tasks 9-10)
 pub fn delete_element_patch(name: &str) -> String {
     format!("d :{name}")
 }
@@ -123,7 +120,6 @@ pub fn sprite_patch(id: &str, sprite: Option<&Sprite>) -> String {
 }
 
 /// Why `name` can't be used for a new element, in Spanish, or `None` if it can.
-#[allow(dead_code)] // TEMP: first used by the Elementos/Escena tabs (Tasks 9-10)
 pub fn new_element_name_error(name: &str, world: &World) -> Option<String> {
     if name.is_empty() {
         return Some("Escribe un nombre".to_string());

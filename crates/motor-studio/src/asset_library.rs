@@ -1,9 +1,6 @@
 //! The scene's `assets/` folder in Studio: listing, thumbnails, PNG import, and helpers to
 //! turn an image into a new element.
 
-// The Elementos tab (next task) is the first user of the UI-facing half of this module.
-#![allow(dead_code)]
-
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
