@@ -1,6 +1,8 @@
 # AIFENGINE Studio: asistente de IA (chat dentro de Studio)
 
-Fecha: 2026-12-18 · Estado: borrador para aprobar · Rama: `feature/agents`
+Fecha: 2026-12-18 · Estado: aprobado ("si hace todo y arranca con el asistente") · Rama: `feature/agents`
+
+Plan: `docs/superpowers/plans/2026-12-18-agents-assistant.md`
 
 ## Intención
 
