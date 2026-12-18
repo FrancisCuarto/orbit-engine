@@ -111,7 +111,7 @@ impl FakeServer {
                 let response = script.next().unwrap_or_else(|| {
                     FakeResponse::json(418, "{\"error\":\"FakeServer: no scripted response left\"}")
                 });
-                serve(stream, &response, &log);
+                serve(stream, &response, &log, &halt);
             }
         });
         FakeServer {
@@ -144,7 +144,12 @@ impl Drop for FakeServer {
     }
 }
 
-fn serve(stream: TcpStream, response: &FakeResponse, log: &Mutex<Vec<RecordedRequest>>) {
+fn serve(
+    stream: TcpStream,
+    response: &FakeResponse,
+    log: &Mutex<Vec<RecordedRequest>>,
+    halt: &AtomicBool,
+) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
     let mut reader = BufReader::new(match stream.try_clone() {
         Ok(s) => s,
@@ -154,7 +159,7 @@ fn serve(stream: TcpStream, response: &FakeResponse, log: &Mutex<Vec<RecordedReq
         return;
     };
     log.lock().unwrap().push(request);
-    let _ = write_response(stream, response);
+    let _ = write_response(stream, response, halt);
 }
 
 fn read_request(reader: &mut BufReader<TcpStream>) -> Option<RecordedRequest> {
@@ -214,7 +219,11 @@ fn read_chunked(reader: &mut BufReader<TcpStream>) -> Option<Vec<u8>> {
     }
 }
 
-fn write_response(mut stream: TcpStream, r: &FakeResponse) -> std::io::Result<()> {
+fn write_response(
+    mut stream: TcpStream,
+    r: &FakeResponse,
+    halt: &AtomicBool,
+) -> std::io::Result<()> {
     let fixed_length = r
         .headers
         .iter()
@@ -230,8 +239,9 @@ fn write_response(mut stream: TcpStream, r: &FakeResponse) -> std::io::Result<()
     stream.write_all(head.as_bytes())?;
     stream.flush()?;
     for chunk in &r.chunks {
-        if !r.chunk_delay.is_zero() {
-            thread::sleep(r.chunk_delay);
+        if !pause(r.chunk_delay, halt) {
+            // The server is being dropped: cut the connection instead of finishing.
+            return stream.shutdown(Shutdown::Both);
         }
         if fixed_length {
             stream.write_all(chunk)?;
@@ -249,4 +259,16 @@ fn write_response(mut stream: TcpStream, r: &FakeResponse) -> std::io::Result<()
         stream.write_all(b"0\r\n\r\n")?;
     }
     stream.flush()
+}
+
+/// Sleeps in short slices; `false` when the server is shutting down.
+fn pause(wait: Duration, halt: &AtomicBool) -> bool {
+    let end = std::time::Instant::now() + wait;
+    while std::time::Instant::now() < end {
+        if halt.load(Ordering::SeqCst) {
+            return false;
+        }
+        thread::sleep(Duration::from_millis(10).min(wait));
+    }
+    !halt.load(Ordering::SeqCst)
 }
