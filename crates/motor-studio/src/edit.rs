@@ -54,12 +54,19 @@ impl EditSession {
 
     /// Applies `patch` without creating a history step; consecutive previews collapse into
     /// one step when [`EditSession::commit_preview`] is called (e.g. while dragging a value).
+    /// Each preview starts from the scene as it was before the drag, so intermediate values
+    /// never leak into the result (an element dragged through a copy's own size must not
+    /// swallow that copy's difference).
     pub fn preview(&mut self, patch: &str) -> Result<String, String> {
         if !self.can_edit() {
             return Err(PLAYING_MSG.to_string());
         }
-        let before = self.world.clone();
-        let summary = apply_patch(&mut self.world, patch).map_err(|e| e.to_string())?;
+        let mut next = self
+            .preview_base
+            .clone()
+            .unwrap_or_else(|| self.world.clone());
+        let summary = apply_patch(&mut next, patch).map_err(|e| e.to_string())?;
+        let before = std::mem::replace(&mut self.world, next);
         if self.preview_base.is_none() {
             self.preview_base = Some(before);
         }
@@ -181,7 +188,7 @@ pub fn reload_action(disk_changed: bool, dirty: bool) -> ReloadAction {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use motor_core::{parse_dsl, World};
+    use motor_core::{format_shape, parse_dsl, World};
 
     fn base() -> World {
         parse_dsl("scene t\ne a @box(1,1,1) at(0,0,0)").unwrap()
@@ -245,6 +252,29 @@ mod tests {
         assert!(s.undo());
         assert_eq!(x(&s), 0.0);
         assert!(!s.undo());
+    }
+
+    #[test]
+    fn dragging_an_element_keeps_a_copy_with_its_own_size() {
+        let mut s = EditSession::new(
+            parse_dsl("scene t mode=2d\ndef bat @rect(1,1)\ne b1 :bat at(0,0)\ne b2 :bat at(2,0) @rect(2,1)")
+                .unwrap(),
+        );
+        // Dragging the element's width from 1 to 3 passes through b2's own width (2).
+        for w in ["1.5", "2", "2.5", "3"] {
+            s.preview(&format!("def bat @rect({w},1)")).unwrap();
+        }
+        s.commit_preview();
+        let shape =
+            |s: &EditSession, id: &str| format_shape(&s.world().get_entity(id).unwrap().shape);
+        assert_eq!(
+            shape(&s, "b1"),
+            "@rect(3,1)",
+            "plain copy follows the element"
+        );
+        assert_eq!(shape(&s, "b2"), "@rect(2,1)", "b2 keeps its own size");
+        assert!(s.undo());
+        assert_eq!(shape(&s, "b1"), "@rect(1,1)", "the whole drag is one step");
     }
 
     #[test]
