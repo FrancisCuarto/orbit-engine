@@ -45,11 +45,12 @@ fn apply_patch_in_place(world: &mut World, patch: &str) -> Result<String, MotorE
 
         match tokens[0].as_str() {
             "e" => {
-                let entity =
-                    parse_entity_tokens(&tokens[1..]).map_err(|msg| MotorError::InvalidPatch {
+                let entity = parse_entity_tokens(&tokens[1..], &world.elements).map_err(|msg| {
+                    MotorError::InvalidPatch {
                         line: line_num,
                         msg,
-                    })?;
+                    }
+                })?;
                 if world.get_entity(&entity.id).is_some() {
                     return Err(MotorError::DuplicateEntity(entity.id));
                 }

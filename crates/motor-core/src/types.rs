@@ -192,6 +192,21 @@ impl Entity {
     }
 }
 
+/// A reusable game element (`def <name> ...`): the look and behavior its copies start from.
+/// Position, rotation and patrol always belong to each copy.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ElementDef {
+    pub name: String,
+    pub shape: Shape,
+    pub color: [f32; 4],
+    pub sprite: Option<Sprite>,
+    pub is_static: bool,
+    pub is_dynamic: bool,
+    pub has_collider: bool,
+    pub controller: bool,
+    pub tags: Vec<String>,
+}
+
 /// Player input sampled once per tick. Not part of the DSL; set by Studio or `simulate`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct InputState {
@@ -253,6 +268,9 @@ pub enum SimEvent {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct World {
     pub config: SceneConfig,
+    /// Reusable elements (`def` lines), in definition order.
+    #[serde(default)]
+    pub elements: Vec<ElementDef>,
     pub entities: Vec<Entity>,
     pub tick: u64,
     pub events: Vec<SimEvent>,
@@ -286,6 +304,18 @@ impl World {
             .iter()
             .find(|r| r.event == event)
             .map(|r| r.action)
+    }
+
+    pub fn element(&self, name: &str) -> Option<&ElementDef> {
+        self.elements.iter().find(|d| d.name == name)
+    }
+
+    /// How many entities are copies of element `name`.
+    pub fn element_use_count(&self, name: &str) -> usize {
+        self.entities
+            .iter()
+            .filter(|e| e.element.as_deref() == Some(name))
+            .count()
     }
 
     pub fn get_entity_mut(&mut self, id: &str) -> Option<&mut Entity> {
