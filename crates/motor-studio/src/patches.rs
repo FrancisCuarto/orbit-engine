@@ -100,7 +100,6 @@ pub fn instance_patch(id: &str, element: &str, at: Vec3) -> String {
 }
 
 /// Links `id` to `element` and makes it identical to it (keeps position and patrol).
-#[allow(dead_code)] // TEMP: first used by the Elementos/Escena tabs (Tasks 9-10)
 pub fn link_patch(id: &str, element: &str) -> String {
     format!("p {id} :{element}")
 }
@@ -111,7 +110,6 @@ pub fn delete_element_patch(name: &str) -> String {
 }
 
 /// Sets (`Some`) or removes (`None`) the image of an entity.
-#[allow(dead_code)] // TEMP: first used by the Elementos/Escena tabs (Tasks 9-10)
 pub fn sprite_patch(id: &str, sprite: Option<&Sprite>) -> String {
     match sprite {
         Some(s) => format!("p {id} {}", format_sprite(s)),

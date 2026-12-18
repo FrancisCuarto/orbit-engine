@@ -505,14 +505,18 @@ impl StudioState {
                     .default_width(320.0)
                     .min_width(260.0)
                     .show(ctx, |ui| {
-                        crate::scene_panel::ui(
+                        if let Some(element) = crate::scene_panel::ui(
                             ui,
                             &mut self.session,
                             &mut self.selected,
                             &mut self.scene_status,
                             &pin_path,
                             spawn_at,
-                        );
+                            self.assets.files(),
+                        ) {
+                            self.elements_tab.selected = Some(element);
+                            self.tab = Tab::Elementos;
+                        }
                     });
                 self.viewport(ctx, viewport_tex_id);
             }
