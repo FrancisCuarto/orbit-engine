@@ -2,6 +2,7 @@
 //!
 //! Nothing here touches the GPU or egui. Studio drives it from a background thread.
 
+mod agent;
 pub mod anthropic;
 mod error;
 mod http;
@@ -13,6 +14,10 @@ pub mod testing;
 
 use serde_json::Value;
 
+pub use agent::{
+    run_turn, AgentEvent, Endpoint, ProviderKind, ToolHost, Turn, TurnEnd, CANCELLED_TEXT,
+    MAX_TOOL_CALLS, STEP_LIMIT_TEXT,
+};
 pub use error::{AgentError, ErrorKind};
 pub use http::{check_url, http_agent, is_local_url, transport_error};
 pub use retry::{retry_delay, RetryPolicy, MAX_RETRY_AFTER};

@@ -18,3 +18,4 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 [dev-dependencies]
 # Turns on `test-support` for this crate's own integration tests.
 motor-agent = { path = ".", features = ["test-support"] }
+motor-core.workspace = true
