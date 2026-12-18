@@ -224,7 +224,7 @@ impl Assistant {
             .unwrap_or(Profile::Full);
         let flag = cancel.clone();
         let spawned = thread::Builder::new()
-            .name("aifengine-assistant".into())
+            .name("orbit-engine-assistant".into())
             .spawn(move || {
                 let mut host = ChannelHost { tx: tx.clone() };
                 let turn = Turn {
@@ -483,7 +483,7 @@ mod tests {
     impl FakeTools {
         fn new(name: &str) -> Self {
             let dir = std::env::temp_dir()
-                .join(format!("aif-assistant-ctl-{name}-{}", std::process::id()));
+                .join(format!("orbit-assistant-ctl-{name}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(dir.join("assets")).unwrap();
             Self { dir, captures: 0 }
@@ -902,7 +902,7 @@ mod tests {
     #[test]
     fn system_prompt_contains_the_dsl_reference_and_rules() {
         let prompt = system_prompt();
-        assert!(prompt.contains("AIFENGINE"));
+        assert!(prompt.contains("Orbit Engine"));
         assert!(prompt.contains(include_str!("../../../../docs/dsl-spec.md")));
         for rule in ["get_dsl_slice", "apply_patch", "simulate", "language"] {
             assert!(prompt.contains(rule), "missing {rule}");

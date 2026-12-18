@@ -1,4 +1,4 @@
-//! The AIFENGINE assistant without a UI: provider formats, streaming, retries and errors.
+//! The Orbit Engine assistant without a UI: provider formats, streaming, retries and errors.
 //!
 //! Nothing here touches the GPU or egui. Studio drives it from a background thread.
 

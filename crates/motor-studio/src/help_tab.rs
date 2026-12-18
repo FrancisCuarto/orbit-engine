@@ -16,7 +16,7 @@ const SHORTCUTS: [(&str, &str); 7] = [
 ];
 
 pub fn ui(ui: &mut egui::Ui) {
-    ui.heading("Cómo usar AIFENGINE Studio");
+    ui.heading("Cómo usar Orbit Engine Studio");
     ui.add_space(6.0);
 
     section(

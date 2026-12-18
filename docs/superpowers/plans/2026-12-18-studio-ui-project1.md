@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Reorganizar AIFENGINE Studio en pestañas (Escena, Ideas, Ayuda) y permitir editar la escena a mano —lista de entidades, inspector, reglas— con deshacer/rehacer y guardar, pasando toda edición por `apply_patch`.
+**Goal:** Reorganizar Orbit Engine Studio en pestañas (Escena, Ideas, Ayuda) y permitir editar la escena a mano —lista de entidades, inspector, reglas— con deshacer/rehacer y guardar, pasando toda edición por `apply_patch`.
 
 **Architecture:** La lógica sin GPU vive en módulos puros y testeables de `motor-studio` (`edit.rs`: sesión de edición con historial y foto de Play; `patches.rs`: generación de líneas DSL; `templates.rs`: plantillas de entidades). La UI egui (`app.rs`, `scene_panel.rs`, `help_tab.rs`) solo llama a esos módulos. El núcleo gana `p <id> @shape(...)` y helpers públicos de formato.
 

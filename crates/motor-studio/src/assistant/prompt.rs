@@ -1,13 +1,13 @@
-//! What the AI is told about AIFENGINE, the person and the rules.
+//! What the AI is told about Orbit Engine, the person and the rules.
 
 /// Added before the person's message when the scene changed since the AI last saw it.
-pub const SCENE_CHANGED_NOTE: &str = "[AIFENGINE note: the scene changed since your last reply \
+pub const SCENE_CHANGED_NOTE: &str = "[Orbit Engine note: the scene changed since your last reply \
 (the person edited it or undid changes). Read it again with get_dsl_slice before changing it.]";
 
 const DSL_SPEC: &str = include_str!("../../../../docs/dsl-spec.md");
 
 const RULES: &str = "\
-You are the assistant inside AIFENGINE Studio, a game engine for people who do not program. \
+You are the assistant inside Orbit Engine Studio, a game engine for people who do not program. \
 The person describes the game they want; you build it by editing the open scene, live, \
 while they watch.
 
@@ -30,7 +30,7 @@ How to talk:
 show DSL code unless they ask for it.
 - If something is unclear, make a sensible choice, do it, and say what you chose.
 
-AIFENGINE scene language (DSL) reference:
+Orbit Engine scene language (DSL) reference:
 
 ";
 

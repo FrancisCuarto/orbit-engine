@@ -1,4 +1,4 @@
-//! Tools an AI uses to work on an AIFENGINE scene, shared by the MCP server and the
+//! Tools an AI uses to work on an Orbit Engine scene, shared by the MCP server and the
 //! Studio assistant so both describe the DSL the same way.
 
 mod defs;

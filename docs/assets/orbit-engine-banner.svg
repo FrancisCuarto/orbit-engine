@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 320" width="1200" height="320" fill="none">
+  <defs>
+    <pattern id="dot-grid" width="28" height="28" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.15" fill="#09090b" fill-opacity="0.08"/>
+    </pattern>
+    <radialGradient id="cobalt-glow" cx="82%" cy="48%" r="44%">
+      <stop offset="0%" stop-color="#2171cc" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#2171cc" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="accent-bar" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#2171cc"/>
+      <stop offset="100%" stop-color="#3b82f6"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Canvas Card -->
+  <rect x="1" y="1" width="1198" height="318" rx="18" fill="#fbfbfb" stroke="#e6e6e9" stroke-width="2"/>
+  <rect x="2" y="2" width="1196" height="316" rx="17" fill="url(#dot-grid)"/>
+  <rect x="2" y="2" width="1196" height="316" rx="17" fill="url(#cobalt-glow)"/>
+
+  <!-- Top-left Status Pill -->
+  <g transform="translate(64, 48)">
+    <rect x="0" y="0" width="332" height="32" rx="16" fill="#ffffff" stroke="#d4d4d8" stroke-width="1"/>
+    <circle cx="18" cy="16" r="4" fill="#1c882d"/>
+    <circle cx="18" cy="16" r="7.5" fill="#1c882d" fill-opacity="0.16"/>
+    <rect x="34" y="6" width="108" height="20" rx="10" fill="#2171cc" fill-opacity="0.10" stroke="#2171cc" stroke-opacity="0.28" stroke-width="1"/>
+    <text x="88" y="20" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10.5" font-weight="700" fill="#2171cc" letter-spacing="0.6">AI-FIRST · RUST</text>
+    <text x="154" y="20" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="12.5" font-weight="500" fill="#3f3f46">Linux &amp; Windows Native</text>
+  </g>
+
+  <!-- Title & Subtitle -->
+  <text x="64" y="156" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="68" font-weight="800" fill="#09090b" letter-spacing="-2.4">Orbit Engine</text>
+  <rect x="64" y="174" width="168" height="4" rx="2" fill="url(#accent-bar)"/>
+
+  <text x="64" y="216" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="21" font-weight="500" fill="#3f3f46" letter-spacing="-0.3">Native 2D/3D Engine built for AI agents &amp; non-programmers.</text>
+  <text x="64" y="248" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13.5" font-weight="500" fill="#64636e">Compact DSL · Atomic Patches · MCP stdio · wgpu 24 · Zero WebView</text>
+
+  <!-- Bottom-left IV Orbit Attribution -->
+  <text x="64" y="286" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="600" fill="#81818b" letter-spacing="0.8">IV ORBIT  ·  IVORBITGAMES.ONLINE</text>
+
+  <!-- Right Orbital Emblem -->
+  <g transform="translate(972, 160)">
+    <circle cx="0" cy="0" r="118" stroke="#09090b" stroke-opacity="0.08" stroke-width="1.5" stroke-dasharray="6 6"/>
+    <ellipse cx="0" cy="0" rx="134" ry="48" transform="rotate(-24)" stroke="#2171cc" stroke-opacity="0.32" stroke-width="2"/>
+    <ellipse cx="0" cy="0" rx="108" ry="38" transform="rotate(28)" stroke="#09090b" stroke-opacity="0.16" stroke-width="1.5"/>
+    <circle cx="0" cy="0" r="64" fill="#ffffff" stroke="#d4d4d8" stroke-width="1.5"/>
+    <circle cx="0" cy="0" r="46" stroke="#09090b" stroke-width="3.2"/>
+    <ellipse cx="0" cy="0" rx="46" ry="18" transform="rotate(-24)" stroke="#2171cc" stroke-width="3.2"/>
+    <circle cx="0" cy="0" r="9" fill="#09090b"/>
+    <!-- Orbiting satellites -->
+    <circle cx="114" cy="-50" r="6.5" fill="#2171cc"/>
+    <circle cx="114" cy="-50" r="12" fill="#2171cc" fill-opacity="0.18"/>
+    <circle cx="-94" cy="48" r="5" fill="#1c882d"/>
+    <circle cx="-94" cy="48" r="10" fill="#1c882d" fill-opacity="0.18"/>
+  </g>
+</svg>

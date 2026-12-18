@@ -13,7 +13,7 @@ use motor_agent::{Endpoint, ProviderKind};
 use serde::{Deserialize, Serialize};
 
 /// Keychain service name; the account is the connection id.
-const KEYRING_SERVICE: &str = "AIFENGINE";
+const KEYRING_SERVICE: &str = "OrbitEngine";
 const NO_KEYCHAIN_NOTICE: &str =
     "Tu sistema no tiene un llavero seguro: la clave se usará solo mientras Studio esté abierto.";
 
@@ -153,9 +153,9 @@ pub struct AssistantSettings {
 }
 
 impl AssistantSettings {
-    /// `<settings folder>/AIFENGINE/asistente.json`.
+    /// `<settings folder>/OrbitEngine/asistente.json`.
     pub fn default_path() -> Option<PathBuf> {
-        dirs::config_dir().map(|dir| dir.join("AIFENGINE").join("asistente.json"))
+        dirs::config_dir().map(|dir| dir.join("OrbitEngine").join("asistente.json"))
     }
 
     /// Missing or unreadable settings mean "no connections yet"; never fails.
@@ -350,7 +350,8 @@ mod tests {
     use std::path::PathBuf;
 
     fn temp_dir(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("aif-assistant-{name}-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("orbit-assistant-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
@@ -370,7 +371,7 @@ mod tests {
     #[test]
     fn settings_round_trip_and_never_contain_keys() {
         let dir = temp_dir("round-trip");
-        let path = dir.join("AIFENGINE").join("asistente.json");
+        let path = dir.join("OrbitEngine").join("asistente.json");
         let mut keys = MemoryKeys::default();
         keys.set("claude-1", "sk-secreta-123").unwrap();
         let settings = AssistantSettings {

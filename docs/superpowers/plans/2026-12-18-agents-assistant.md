@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** A chat panel in AIFENGINE Studio where the person talks to an AI (Claude, ChatGPT, Gemini, OpenRouter, Ollama, LM Studio or any OpenAI-compatible service, with their own key) that edits only the open game, live, with one undo step per reply.
+**Goal:** A chat panel in Orbit Engine Studio where the person talks to an AI (Claude, ChatGPT, Gemini, OpenRouter, Ollama, LM Studio or any OpenAI-compatible service, with their own key) that edits only the open game, live, with one undo step per reply.
 
 **Architecture:** Tool definitions and their world logic move from `motor-cli/src/mcp.rs` into a new crate `motor-tools`, shared by MCP and the assistant. A new crate `motor-agent` holds the providers (Anthropic Messages and OpenAI Chat Completions over streaming HTTP), the tool loop, retries and error translation, with no GPU or egui. Studio runs each reply on a background thread; tool calls come back to the UI thread over a channel and run through a new undo *group* in `EditSession`.
 
@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- The engine is **AIFENGINE** in code, UI, docs and commits; crates keep `motor-*` names.
+- The engine is **Orbit Engine** in code, UI, docs and commits; crates keep `motor-*` names.
 - Studio UI text, `docs/studio.md` and the Ayuda tab: Spanish, `tú` form. README, code and comments: English.
 - The assistant only ever receives `ToolSet::Assistant`: `get_dsl_slice`, `apply_patch`, `simulate`, `get_entity`, `probe_spatial`, `list_assets`, `get_feedback`, `capture_frame` (last one only when the connection "ve imágenes"). No paths, no `load_scene`/`save_scene`, no clearing notes.
 - Every scene change from the assistant goes through `EditSession::group_apply`; one group = one undo step, only if the scene changed.
@@ -177,8 +177,8 @@
 - Produces:
   - `pub enum Preset { Claude, ChatGpt, Gemini, OpenRouter, Ollama, LmStudio, Custom }` with `label()`, `kind()`, `base_url()`, `key_url()`, `needs_key()`, `images_default()`, `suggested_model()`. Values: Claude — Anthropic, `https://api.anthropic.com`, `https://platform.claude.com/settings/keys`, images, `claude-opus-5-5`; ChatGPT (OpenAI) — `https://api.openai.com/v1`, `https://platform.openai.com/api-keys`, images; Gemini (Google) — `https://generativelanguage.googleapis.com/v1beta/openai`, `https://aistudio.google.com/apikey`, images; OpenRouter — `https://openrouter.ai/api/v1`, `https://openrouter.ai/settings/keys`, images; Ollama (en tu computadora) — `http://localhost:11434/v1`, no key; LM Studio (en tu computadora) — `http://localhost:1234/v1`, no key; Otro compatible con OpenAI — URL typed by the person, optional key.
   - `pub struct Connection { pub id: String, pub preset: Preset, pub label: String, pub base_url: String, pub model: String, pub images: bool }`
-  - `pub struct AssistantSettings { pub connections: Vec<Connection>, pub active: Option<String> }` with `load(path) -> Self` (missing or invalid file → empty, never panics), `save(&self, path) -> io::Result<()>` (temp file + rename), `default_path() -> Option<PathBuf>` = `dirs::config_dir()/AIFENGINE/asistente.json`.
-  - `pub trait KeyStore { fn get(&self, id: &str) -> Result<Option<String>, String>; fn set(&mut self, id: &str, key: &str) -> Result<(), String>; fn delete(&mut self, id: &str) -> Result<(), String>; fn is_persistent(&self) -> bool; }`; `MemoryKeys`; `SystemKeys` (keyring service `AIFENGINE`, user = connection id; if the system store fails, keeps the key in memory and exposes `notice()` = "Tu sistema no tiene un llavero seguro: la clave se usará solo mientras Studio esté abierto.").
+  - `pub struct AssistantSettings { pub connections: Vec<Connection>, pub active: Option<String> }` with `load(path) -> Self` (missing or invalid file → empty, never panics), `save(&self, path) -> io::Result<()>` (temp file + rename), `default_path() -> Option<PathBuf>` = `dirs::config_dir()/OrbitEngine/asistente.json`.
+  - `pub trait KeyStore { fn get(&self, id: &str) -> Result<Option<String>, String>; fn set(&mut self, id: &str, key: &str) -> Result<(), String>; fn delete(&mut self, id: &str) -> Result<(), String>; fn is_persistent(&self) -> bool; }`; `MemoryKeys`; `SystemKeys` (keyring service `OrbitEngine`, user = connection id; if the system store fails, keeps the key in memory and exposes `notice()` = "Tu sistema no tiene un llavero seguro: la clave se usará solo mientras Studio esté abierto.").
   - `pub fn clean_key(raw: &str) -> String` (trims whitespace and newlines, surrounding quotes, a leading `Bearer `).
 
 - [ ] **Step 1: Write the failing tests**: `settings_round_trip_and_never_contain_keys` (save a connection whose key `sk-secreta-123` is in a `MemoryKeys`; the file text lacks it; load returns the connection); `missing_or_corrupt_settings_load_as_empty`; `clean_key_trims_paste_noise`; `preset_urls_are_allowed` (every preset's `base_url` passes `check_url`); `system_keys_fall_back_to_memory_when_the_store_fails` (inject a failing backend → `set` ok, `get` returns the key, `is_persistent()` false, `notice()` set).
@@ -234,7 +234,7 @@
 - Create: `crates/motor-agent/tests/live_tests.rs`
 - Modify: `.github/workflows/build.yml`, `docs/studio.md`, `crates/motor-studio/src/help_tab.rs`, `README.md`, `CLAUDE.md`
 
-- [ ] **Step 1: Live tests** (`#[ignore]`): `live_anthropic_turn_edits_a_scene` (env `AIFENGINE_LIVE_ANTHROPIC_KEY`, optional `AIFENGINE_LIVE_ANTHROPIC_MODEL`, default `claude-opus-5-5`) asserts the returned profile is `Full` and the world gained an entity; `live_openai_turn_edits_a_scene` (env `AIFENGINE_LIVE_OPENAI_KEY`, `AIFENGINE_LIVE_OPENAI_BASE_URL`, `AIFENGINE_LIVE_OPENAI_MODEL`). Without the env vars each test returns early with a message.
+- [ ] **Step 1: Live tests** (`#[ignore]`): `live_anthropic_turn_edits_a_scene` (env `ORBIT_ENGINE_LIVE_ANTHROPIC_KEY`, optional `ORBIT_ENGINE_LIVE_ANTHROPIC_MODEL`, default `claude-opus-5-5`) asserts the returned profile is `Full` and the world gained an entity; `live_openai_turn_edits_a_scene` (env `ORBIT_ENGINE_LIVE_OPENAI_KEY`, `ORBIT_ENGINE_LIVE_OPENAI_BASE_URL`, `ORBIT_ENGINE_LIVE_OPENAI_MODEL`). Without the env vars each test returns early with a message.
 - [ ] **Step 2: CI**: matrix gains `macos-latest` (`target_name: macos-arm64`, `ext: ""`); workflow name "Build & Test (Linux + Windows + macOS)".
 - [ ] **Step 3: Docs**: `docs/studio.md` — tabs table gains Agentes; "Hablar con la IA" becomes "Asistente de IA" (connect each provider step by step, the provider charges usage, what data is sent, Deshacer estos cambios, Detener, the error table from the spec; notes 📌 and Ideas export still feed it); "Próximamente" drops Agentes. Ayuda tab: Asistente and Agentes lines. README: architecture lists `motor-tools` and `motor-agent`, Studio paragraph mentions the assistant, "Live provider tests" section with the command `cargo test -p motor-agent --features test-support --test live_tests -- --ignored`. `CLAUDE.md`: workspace rows for the new crates; rules "tool definitions live only in `motor-tools`", "the assistant only gets `ToolSet::Assistant`", "keys only through `KeyStore`, never logged".
 - [ ] **Step 4: Run** fmt, clippy, `cargo test --workspace` → pass.

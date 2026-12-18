@@ -1,6 +1,6 @@
-# Guía de AIFENGINE Studio
+# Guía de Orbit Engine Studio
 
-AIFENGINE Studio es la aplicación de escritorio para crear y probar juegos con AIFENGINE.
+Orbit Engine Studio es la aplicación de escritorio para crear y probar juegos con Orbit Engine.
 Puedes armar una escena con el ratón, probarla al instante y dejar notas para que un
 agente de IA haga los cambios por ti. No hace falta saber programar.
 
@@ -192,7 +192,7 @@ editas un PNG con otro programa, Studio lo recarga solo.
 ### 6. Guardar en git
 
 La escena (con sus elementos) es texto y las imágenes están en `assets/`: sube las dos
-cosas a git. El `.gitignore` de AIFENGINE ignora los PNG sueltos (capturas), pero **no**
+cosas a git. El `.gitignore` de Orbit Engine ignora los PNG sueltos (capturas), pero **no**
 los que están dentro de una carpeta `assets/`.
 
 ## Hablar con la IA

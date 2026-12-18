@@ -1,60 +1,173 @@
-# AIFENGINE — AI-First 2D/3D Native Engine (MVP v0.1)
+<div align="center">
+  <img src="docs/assets/orbit-engine-banner.svg" alt="Orbit Engine — AI-First 2D/3D Native Engine" width="100%" />
 
-A native Rust 2D/3D engine built from scratch for **Linux** (Vulkan + Wayland/X11) and **Windows** (DX12/Vulkan + Win32), designed for **minimum AI token consumption** and human direction via an **Intent Board** and **Play & Pin Viewport**.
+  <br /><br />
+
+  <p>
+    <a href="https://www.rust-lang.org/"><img src="https://img.shields.io/badge/Rust-100%25_Native-09090b?style=flat-square&logo=rust&logoColor=white" alt="Rust" /></a>
+    <a href="https://wgpu.rs/"><img src="https://img.shields.io/badge/Renderer-wgpu_24_(Vulkan_%2F_DX12)-2171cc?style=flat-square" alt="wgpu 24" /></a>
+    <a href="https://modelcontextprotocol.io/"><img src="https://img.shields.io/badge/Protocol-MCP_stdio-1c882d?style=flat-square" alt="MCP Native" /></a>
+    <a href=".github/workflows/build.yml"><img src="https://img.shields.io/badge/Platforms-Linux_%7C_Windows-3f3f46?style=flat-square" alt="Linux & Windows" /></a>
+    <a href="https://ivorbitgames.online"><img src="https://img.shields.io/badge/Studio-IV_Orbit-2171cc?style=flat-square" alt="IV Orbit" /></a>
+  </p>
+
+  <p>
+    <strong><a href="#why-orbit-engine">Why Orbit Engine</a></strong> &middot;
+    <strong><a href="#scene-dsl--token-efficiency">DSL &amp; Tokens</a></strong> &middot;
+    <strong><a href="#architecture">Architecture</a></strong> &middot;
+    <strong><a href="#quickstart">Quickstart</a></strong> &middot;
+    <strong><a href="#orbit-engine-studio">Studio</a></strong> &middot;
+    <strong><a href="#connecting-ai-agents-mcp">MCP Setup</a></strong> &middot;
+    <strong><a href="#documentation">Docs</a></strong>
+  </p>
+</div>
+
+---
+
+**Orbit Engine** is a 100% native Rust 2D/3D game engine (zero WebView, zero browser runtime) engineered from first principles for two users working side by side:
+
+- **AI Agents** — operating on an ultra-compact declarative DSL, **atomic patches**, deterministic headless play-testing, and symbolic spatial probes that cut token usage by **10×–100×**.
+- **Creators & Non-Programmers** — building and iterating visually inside **Orbit Engine Studio**, a fast native desktop editor with live `.dsl` hot-reload, reusable animated elements, an Intent Board, and direct viewport pinning.
+
+---
+
+## Why Orbit Engine?
+
+| Traditional Engines | Orbit Engine (AI-First) |
+| :--- | :--- |
+| Verbose JSON/YAML/`.tscn` scenes rewritten in full on every edit | **Ultra-compact DSL v0.1** edited via single-line **atomic patches** (`apply_patch`) |
+| Agents rely on expensive screenshots (`~1,200+` tokens) to verify geometry | **Symbolic spatial probes** (`probe_spatial`) & scripted headless `simulate` runs (`~34–110` tokens) |
+| Heavy editor UIs designed around manual scripting and deep inspector trees | **Orbit Engine Studio** — Spanish-first visual workflow (*Escena, Elementos, Ideas, Ayuda*) with full `Ctrl+Z` undo |
+| Electron / WebView wrappers with high memory overhead | **Pure Rust** (`wgpu 24` + `winit 0.30` + `egui 0.31`) targeting Vulkan (Linux) and DX12/Vulkan (Windows) |
+
+---
+
+## Scene DSL & Token Efficiency
+
+### Compact, Canonical, Human-Readable
+
+```text
+# Reusable elements (define once, place linked copies)
+scene sprites mode=2d bg=#161622
+def heroe @rect(1,1) img(assets/heroe.png, frames=4, fps=8) +dyn +col +ctrl_basic
+def moneda @rect(0.7,0.7) img(assets/moneda.png, frames=4, fps=6) +static +col +goal
+
+e suelo @rect(18,1) at(0,-2) col(#2a2a35) +static +col
+e p1 #heroe at(-5,0)
+e m1 #moneda at(4,-0.8)
+on goal -> win
+```
+
+Instead of rewriting the file, an AI agent sends an **atomic patch** (all lines succeed or the world stays untouched):
+
+```text
+p p1 at(-3,1)
+e plat1 @rect(4,0.5) at(0,0.5) col(#f72585) +col +patrol(0,0.5,0..3,0.5,0 v=2.5)
+```
+
+### Measured Size & Token Benchmark
+
+Measured via `cargo run -p motor-core --example token_bench` (see full methodology in [`docs/token-benchmark.md`](docs/token-benchmark.md)):
+
+| Scene Size | Orbit Engine DSL | JSON (compact) | JSON (pretty) | Pretty / DSL | `probe_spatial` |
+| :---: | :---: | :---: | :---: | :---: | :---: |
+| **4 entities** | **312 B** *(~78 tok)* | 1,752 B *(~438 tok)* | 4,070 B *(~1,018 tok)* | **13.0×** | 133 B *(~34 tok)* |
+| **100 entities** | **6,830 B** *(~1.7k tok)* | 37,862 B *(~9.5k tok)* | 91,380 B *(~23k tok)* | **13.4×** | 2,199 B *(~550 tok)* |
+| **1,000 entities** | **70,525 B** *(~17.6k tok)* | 379,955 B *(~95k tok)* | 913,473 B *(~228k tok)* | **13.0×** | 23,496 B *(~5.9k tok)* |
+
+> An incremental patch like `p plat0 v=4 at(4,2,0)` is **21 bytes (~6 tokens)** — over **4,300× smaller** than rewriting a 100-entity pretty JSON scene.
+
+---
 
 ## Architecture
 
-- **`motor-core`** ([crates/motor-core](crates/motor-core)): Deterministic ECS, DSL v0.1 parser/serializer (with reusable **elements** — `def` + linked copies), atomic patch engine (`apply_patch`), AABB physics + patrol simulation, and symbolic spatial probes (`probe_spatial`).
-- **`motor-render`** ([crates/motor-render](crates/motor-render)): Native `wgpu` 2D/3D renderer with WGSL shaders, PNG sprites with sprite-sheet animation (hot-reloaded from `assets/`), 2D/3D camera switching, ray-AABB entity picking, render-to-texture for `motor-studio`, and on-demand headless PNG export.
-- **`motor-cli`** ([crates/motor-cli](crates/motor-cli)): Headless CLI runner (`motor-cli run`) and **MCP (Model Context Protocol)** server over `stdio` (`motor-cli mcp`).
-- **`motor-studio`** ([crates/motor-studio](crates/motor-studio)): Native desktop app (`winit` + `wgpu` + `egui`, zero WebView) featuring the **Intent Board** (`intent.ir.txt`), **Play & Pin Viewport** (`pin_feedback.json`), and live `.dsl` **Hot-Reload**.
+Orbit Engine is organized as a modular 6-crate Cargo workspace (internal crates keep the `motor-*` prefix):
 
-## Build & Test
-
-```bash
-# Check entire workspace
-cargo check --workspace --all-targets
-
-# Run all unit & integration tests
-cargo test --workspace
-
-# Run a DSL scene headless for 600 ticks
-cargo run -p motor-cli -- run examples/minigame.dsl --ticks 600
-
-# Play-test it with scripted input (wins at tick ~127)
-cargo run -p motor-cli -- run examples/minigame.dsl --ticks 600 --inputs "0-500:right,60-70:jump"
-
-# Play-test the sprites example (elements + PNG animations; wins at tick ~98)
-cargo run -p motor-cli -- run examples/sprites/escena.dsl --ticks 600 --inputs "0-300:right,15:jump"
-
-# Measure DSL vs JSON sizes
-cargo run -p motor-core --example token_bench
-
-# Launch the native desktop Studio (with optional hot-reloaded .dsl file)
-cargo run -p motor-studio -- examples/minigame.dsl
+```text
+  AI Agent (Claude / GPT / Local) ──stdio MCP──▶ motor-cli ──┐
+                                                             ├──▶ motor-tools ──▶ motor-core (ECS, DSL, Physics, Probes)
+  Human Creator (Desktop UI) ─────────────────▶ motor-studio ┤                        ▲
+       └─ Built-in AI Assistant ──▶ motor-agent ─────────────┘                        │
+                                                             └──▶ motor-render (wgpu 24, WGSL, Sprites, Picking)
 ```
 
-Studio has four tabs: **Escena** (viewport, entity list, inspector, game rules), **Elementos** (game elements and their PNG images: import, sprite-sheet animation, place linked copies), **Ideas** (Intent Board) and **Ayuda** (in-app help). Images live in an `assets/` folder next to the scene file and are tracked by git. **📂 Abrir…** opens another scene file. Every edit is undoable (Ctrl+Z) and saved with Ctrl+S; **Play** tests the game (WASD/arrows + Space) and **Reset** restores the scene as it was before Play. Notes for the AI (`pin_feedback.json`) and the Intent Board export (`intent.ir.txt`) are written next to the open scene file. See the **[Studio user guide (Spanish)](docs/studio.md)**.
+| Crate | Responsibility |
+| :--- | :--- |
+| **[`motor-core`](crates/motor-core)** | Deterministic ECS, DSL v0.1 parser/serializer, reusable `def` elements & linked copies, atomic patches, AABB physics + patrol, symbolic probes, asset paths. Zero GPU dependencies. |
+| **[`motor-render`](crates/motor-render)** | Native `wgpu 24` 2D/3D renderer, WGSL shaders, hot-reloaded PNG sprite-sheet animations (`assets/`), 2D/3D camera switching, ray-AABB picking, render-to-texture, and offscreen PNG capture. |
+| **[`motor-tools`](crates/motor-tools)** | Shared AI tool definitions and execution layer used identically by both the MCP server and Studio's integrated assistant. |
+| **[`motor-agent`](crates/motor-agent)** | Headless multi-provider AI runtime (Anthropic + OpenAI-compatible APIs), SSE streaming, retries, and tool-execution loop (no GPU/UI dependency). |
+| **[`motor-cli`](crates/motor-cli)** | Headless CLI runner (`motor-cli run`) with deterministic `--inputs` play-testing and native **MCP** server over `stdio` (`motor-cli mcp`). |
+| **[`motor-studio`](crates/motor-studio)** | Native desktop app (`winit 0.30` + `egui 0.31` + `wgpu 24`) with visual scene editing, reusable elements, Intent Board, viewport pinning, undo/redo, and `.dsl` hot-reload. |
 
-> **Linux system dependencies:** `libxkbcommon-dev`, `libwayland-dev`, `libx11-dev`, `libvulkan-dev` (plus a Vulkan driver or `mesa-vulkan-drivers`).
+---
 
-## Connecting Claude Code / MCP Clients
+## Quickstart
 
-Build the release binary:
+### Prerequisites
+- **Rust** stable toolchain (`rustup`)
+- **Linux system libraries:** `libxkbcommon-dev`, `libwayland-dev`, `libx11-dev`, `libvulkan-dev` (plus a Vulkan driver or `mesa-vulkan-drivers`)
+
+### Build, Test & Run
+
+```bash
+# Verify formatting, lints, and full workspace test suite
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+
+# Launch Orbit Engine Studio (native desktop app)
+cargo run -p motor-studio -- examples/minigame.dsl
+
+# Try the animated 2D sprites & reusable elements demo
+cargo run -p motor-studio -- examples/sprites/escena.dsl
+
+# Run a headless deterministic play-test with scripted inputs (wins at tick ~127)
+cargo run -p motor-cli -- run examples/minigame.dsl --ticks 600 --inputs "0-500:right,60-70:jump"
+
+# Play-test the sprites example headless (wins at tick ~98)
+cargo run -p motor-cli -- run examples/sprites/escena.dsl --ticks 600 --inputs "0-300:right,15:jump"
+
+# Run the DSL vs. JSON token benchmark
+cargo run -p motor-core --example token_bench
+```
+
+---
+
+## Orbit Engine Studio
+
+**Orbit Engine Studio** is a zero-WebView native editor designed for non-programmers (UI in Spanish):
+
+- **Escena** — Live 2D/3D viewport, entity list, inspector (transform, color, physics, patrol, tags), game rules (`goal` / `hazard` / `fall`), **Play / Pause / Step / Reset**, and viewport **Pin notes** (`pin_feedback.json`).
+- **Elementos** — Define reusable game elements once with PNG sprites and horizontal sprite-sheet animations (`assets/`), preview animations live, and place linked copies that preserve per-instance overrides.
+- **Ideas** — Interactive pan/zoom **Intent Board** to organize entities, rules, and aesthetics as connected cards and export compact `intent.ir.txt` files for AI agents.
+- **Ayuda** — Built-in quick guide and keyboard shortcuts (`Ctrl+Z` / `Ctrl+Shift+Z`, `Ctrl+S`, `WASD` + `Space`).
+- **Live Hot-Reload** — External edits to `.dsl` files or `assets/*.png` images (e.g., by an AI agent via MCP) automatically refresh in the viewport.
+
+> Read the complete user guide in Spanish: **[`docs/studio.md`](docs/studio.md)**.
+
+---
+
+## Connecting AI Agents (MCP)
+
+Build the release CLI binary:
+
 ```bash
 cargo build --release -p motor-cli
 ```
 
-Register the MCP server with Claude Code:
+Register **Orbit Engine** with **Claude Code**:
+
 ```bash
-claude mcp add aifengine -- /absolute/path/to/target/release/motor-cli mcp
+claude mcp add orbit-engine -- /absolute/path/to/target/release/motor-cli mcp
 ```
 
-Or add to `.mcp.json`:
+Or add it to your project's `.mcp.json`:
+
 ```json
 {
   "mcpServers": {
-    "aifengine": {
+    "orbit-engine": {
       "command": "/absolute/path/to/target/release/motor-cli",
       "args": ["mcp"]
     }
@@ -62,22 +175,34 @@ Or add to `.mcp.json`:
 }
 ```
 
-### Available MCP Tools
-- `load_scene(path)` / `save_scene(path)`
-- `get_dsl_slice(filter?)`
-- `apply_patch(patch_str)`: atomic, all lines or none (scene/def/e/p/d/on)
-- `simulate(ticks, dt?, inputs?)`: scripted input for headless play-testing; stops on win/lose
-- `probe_spatial()` / `get_entity(id)`
-- `get_feedback(dir?, clear?)`: reads Studio pins + Intent Board
-- `list_assets(dir?)`: PNG files in the scene's `assets/` folder with their sizes (for `img(...)`)
-- `capture_frame(width?, height?, out_path?)`: returns the PNG inline as MCP image content and lists missing images
+### Exposed MCP Tools
 
-The server negotiates MCP protocol revisions `2025-11-25`, `2025-06-18`, `2025-03-26` and `2024-11-05`.
+| Tool | Description |
+| :--- | :--- |
+| `load_scene(path)` / `save_scene(path)` | Load or serialize a `.dsl` scene file on disk |
+| `get_dsl_slice(filter?)` | Read only the relevant entities/elements from the scene |
+| `apply_patch(patch_str)` | Atomic multi-line patch (`scene` / `def` / `e` / `p` / `d` / `on`) — all or nothing |
+| `simulate(ticks, dt?, inputs?)` | Deterministic headless play-test with scripted input segments; stops on win/lose |
+| `probe_spatial()` / `get_entity(id)` | Low-token spatial state, AABB overlaps, bounds, and single-entity inspection |
+| `get_feedback(dir?, clear?)` | Read human viewport pins (`pin_feedback.json`) and Intent Board (`intent.ir.txt`) |
+| `list_assets(dir?)` | List PNG assets and dimensions inside the scene's `assets/` folder |
+| `capture_frame(width?, height?, out_path?)` | On-demand offscreen render returning an inline PNG as MCP image content |
+
+*Negotiates MCP protocol revisions `2025-11-25`, `2025-06-18`, `2025-03-26`, and `2024-11-05`.*
+
+---
 
 ## Documentation
-- [Notes for AI agents working on AIFENGINE](CLAUDE.md)
-- [Studio user guide (Spanish)](docs/studio.md)
-- [Branches & release workflow (Spanish)](CONTRIBUTING.md)
-- [DSL v0.1 Specification](docs/dsl-spec.md)
-- [Token Benchmark](docs/token-benchmark.md)
-- [Cross-Platform CI Workflow](.github/workflows/build.yml)
+
+- **[Notes for AI Agents (`CLAUDE.md`)](CLAUDE.md)** — Architectural invariants, code style, and test rules
+- **[Studio User Guide (`docs/studio.md`)](docs/studio.md)** — Complete walkthrough of Orbit Engine Studio (Spanish)
+- **[DSL v0.1 Specification (`docs/dsl-spec.md`)](docs/dsl-spec.md)** — Official scene language & atomic patch grammar
+- **[Token Benchmark (`docs/token-benchmark.md`)](docs/token-benchmark.md)** — Measured payload & token ratios vs. JSON
+- **[Contributing & Branch Workflow (`CONTRIBUTING.md`)](CONTRIBUTING.md)** — `feature/*` → `develop` → `stage` → `main`
+- **[Cross-Platform CI (`.github/workflows/build.yml`)](.github/workflows/build.yml)** — Automated format, clippy, tests & Linux/Windows release builds
+
+---
+
+<div align="center">
+  <sub>Built with precision by <strong><a href="https://ivorbitgames.online">IV Orbit</a></strong> &middot; AI-First Engineering &middot; Open Source</sub>
+</div>

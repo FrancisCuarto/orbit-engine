@@ -26,7 +26,7 @@ pub fn http_agent() -> ureq::Agent {
         .max_redirects(0)
         .timeout_connect(Some(Duration::from_secs(15)))
         .timeout_recv_response(Some(Duration::from_secs(120)))
-        .user_agent(concat!("AIFENGINE/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("OrbitEngine/", env!("CARGO_PKG_VERSION")))
         .build()
         .new_agent()
 }

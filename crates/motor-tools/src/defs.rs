@@ -38,12 +38,12 @@ const SIMULATE_DESC: &str = "Advance the simulation by N ticks, optionally with 
 const PROBE_SPATIAL_DESC: &str = "Inspect spatial overlaps, out-of-bounds entities, and positions.";
 const GET_ENTITY_DESC: &str =
     "Compact state of one entity: shape, pos, vel, grounded, patrol, tags, element, img.";
-const GET_FEEDBACK_DESC: &str = "Read human feedback from AIFENGINE Studio: viewport pins (PIN <entity> (pos): note) and Intent Board cards (CARD/LINK lines). Looks next to the last loaded/saved scene unless 'dir' is given.";
+const GET_FEEDBACK_DESC: &str = "Read human feedback from Orbit Engine Studio: viewport pins (PIN <entity> (pos): note) and Intent Board cards (CARD/LINK lines). Looks next to the last loaded/saved scene unless 'dir' is given.";
 const LIST_ASSETS_DESC: &str = "List the PNG images in the scene's assets/ folder with their pixel size (use it to pick img(...) files and sprite-sheet frames).";
 const CAPTURE_FRAME_DESC: &str = "Render the active World offscreen and return it as a PNG image. Prefer probe_spatial when text is enough (far fewer tokens).";
 
 const ASSISTANT_SIMULATE_DESC: &str = "Play-test the open scene on a copy (the scene itself does not change): advance N ticks, optionally with scripted player input for +ctrl_basic entities. Stops early on win/lose.";
-const ASSISTANT_FEEDBACK_DESC: &str = "Read the person's notes from AIFENGINE Studio, saved next to the open scene: viewport pins (PIN <entity> (pos): note) and Intent Board cards (CARD/LINK lines). Reading never deletes them.";
+const ASSISTANT_FEEDBACK_DESC: &str = "Read the person's notes from Orbit Engine Studio, saved next to the open scene: viewport pins (PIN <entity> (pos): note) and Intent Board cards (CARD/LINK lines). Reading never deletes them.";
 const ASSISTANT_ASSETS_DESC: &str = "List the PNG images in the open scene's assets/ folder with their pixel size (use it to pick img(...) files and sprite-sheet frames).";
 const ASSISTANT_CAPTURE_DESC: &str = "See the scene as the person sees it in Studio, as a PNG image. Prefer probe_spatial or get_dsl_slice when text is enough (far fewer tokens).";
 

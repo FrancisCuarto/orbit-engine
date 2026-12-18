@@ -131,7 +131,7 @@ impl McpServer {
                     "protocolVersion": negotiate_protocol(&req.params),
                     "capabilities": { "tools": {} },
                     "serverInfo": {
-                        "name": "aifengine",
+                        "name": "orbit-engine",
                         "version": env!("CARGO_PKG_VERSION")
                     }
                 }),

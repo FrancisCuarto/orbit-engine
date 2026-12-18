@@ -2,7 +2,7 @@
 name = "motor-agent"
 version.workspace = true
 edition.workspace = true
-description = "AIFENGINE assistant: AI providers, streaming, retries and the tool loop (no GPU, no UI)"
+description = "Orbit Engine assistant: AI providers, streaming, retries and the tool loop (no GPU, no UI)"
 
 [features]
 # Exposes `testing::FakeServer`, a local HTTP server that plays a scripted provider.

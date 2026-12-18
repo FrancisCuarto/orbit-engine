@@ -1,4 +1,4 @@
-# AIFENGINE Studio: asistente de IA (chat dentro de Studio)
+# Orbit Engine Studio: asistente de IA (chat dentro de Studio)
 
 Fecha: 2026-12-18 · Estado: aprobado ("si hace todo y arranca con el asistente") · Rama: `feature/agents`
 
@@ -8,12 +8,12 @@ Plan: `docs/superpowers/plans/2026-12-18-agents-assistant.md`
 
 Que quien hace el juego **hable con una IA dentro de Studio**, como se hace en Orca: le pide
 "agrega tres monedas arriba de la plataforma", ve la escena cambiar en vivo y, si no le gusta,
-lo deshace. Es la pieza central del producto: AIFENGINE está pensado para que gente que no
+lo deshace. Es la pieza central del producto: Orbit Engine está pensado para que gente que no
 programa arme juegos conversando, sin tocar el DSL.
 
 Restricciones que puso el dueño del proyecto (2026-12-18):
 
-- **AIFENGINE es un producto comercial y tiene que funcionar perfecto** en la máquina de
+- **Orbit Engine es un producto comercial y tiene que funcionar perfecto** en la máquina de
   cualquier cliente (Windows, macOS, Linux), sin depender de lo que tenga instalado el
   equipo de desarrollo.
 - **La IA solo puede tocar el juego**: escena, elementos, imágenes ya importadas, probar el
@@ -38,7 +38,7 @@ decisión de ese documento de manejar las CLIs de agentes instaladas (ver "Enfoq
 
 ## No-objetivos (por ahora)
 
-- **Servicio propio de AIFENGINE** (el cliente no pone clave; paga una suscripción con IA
+- **Servicio propio de Orbit Engine** (el cliente no pone clave; paga una suscripción con IA
   incluida). Queda como un proveedor más que se puede sumar después sin rehacer nada.
 - Guardar el historial de conversaciones entre sesiones de Studio.
 - Mostrar cuánto dinero lleva gastado una conversación.
@@ -62,12 +62,12 @@ decisión de ese documento de manejar las CLIs de agentes instaladas (ver "Enfoq
 
 | Enfoque | Ventajas | Costos | Decisión |
 | --- | --- | --- | --- |
-| **A. IA integrada en AIFENGINE, con la clave de cada cliente** | No hay que instalar nada; mismo comportamiento en los tres sistemas; "solo el juego" garantizado porque la IA solo recibe herramientas del juego; dos formatos cubren casi todos los proveedores | El cliente saca una clave y paga el uso al proveedor; hay que mantener dos formatos de comunicación | **Elegido** (2026-12-18) |
-| B. Servicio propio de AIFENGINE (servidor con tu clave, suscripción) | Lo más simple para el cliente | Servidor, cuentas, cobros, control de abusos y costo de IA a cargo del negocio | Después, como un proveedor más sobre A |
+| **A. IA integrada en Orbit Engine, con la clave de cada cliente** | No hay que instalar nada; mismo comportamiento en los tres sistemas; "solo el juego" garantizado porque la IA solo recibe herramientas del juego; dos formatos cubren casi todos los proveedores | El cliente saca una clave y paga el uso al proveedor; hay que mantener dos formatos de comunicación | **Elegido** (2026-12-18) |
+| B. Servicio propio de Orbit Engine (servidor con tu clave, suscripción) | Lo más simple para el cliente | Servidor, cuentas, cobros, control de abusos y costo de IA a cargo del negocio | Después, como un proveedor más sobre A |
 | C. Manejar las CLIs instaladas (Claude Code, Gemini, OpenCode) | Sin claves; usa la suscripción | El cliente tiene que instalarlas e iniciar sesión; cambian seguido; la restricción depende de cada CLI; **Anthropic no permite que productos de terceros usen el login o la suscripción de claude.ai sin aprobación** ([fuente](https://code.claude.com/docs/en/agent-sdk/overview)) | Descartado (era la decisión anterior) |
 
 Consecuencia: el agente (la conversación con la IA, las llamadas a herramientas y los
-reintentos) vive dentro de AIFENGINE, en Rust, y el servidor MCP (`motor-cli mcp`) sigue
+reintentos) vive dentro de Orbit Engine, en Rust, y el servidor MCP (`motor-cli mcp`) sigue
 existiendo para agentes externos que trabajan sobre archivos.
 
 ## Diseño
@@ -77,7 +77,7 @@ existiendo para agentes externos que trabajan sobre archivos.
 Pestaña **Escena** con el panel abierto (botón **Asistente** en la barra; se abre y cierra):
 
 ```
-┌ AIFENGINE Studio ──────────────────────────────────────────────────────────────────┐
+┌ Orbit Engine Studio ──────────────────────────────────────────────────────────────────┐
 │ [Escena] [Elementos] [Ideas] [Agentes] [Ayuda]  ▶ Play … ↶ ↷  Guardar*  Asistente │
 ├────────────────┬──────────────────────────────────────┬───────────────────────────┤
 │ Entidades      │                                      │ IA: Claude ▾  Modelo: … ▾ │
@@ -215,7 +215,7 @@ descripción del DSL no se desincronice entre ambos.
 
 ### Lo que sabe la IA (instrucciones)
 
-- Qué es AIFENGINE y a quién ayuda (personas que no programan).
+- Qué es Orbit Engine y a quién ayuda (personas que no programan).
 - La referencia del DSL, tomada de `docs/dsl-spec.md` al compilar, para que nunca quede vieja.
 - Reglas: leer la escena antes de cambiarla; cambiarla solo con `apply_patch`; después de
   cambios que afectan cómo se juega, probar con `simulate`; explicar en palabras simples sin

@@ -249,7 +249,7 @@ impl FilePicker {
         self.spawn(move || {
             let mut dialog = rfd::FileDialog::new()
                 .set_title("Abrir escena")
-                .add_filter("Escenas de AIFENGINE", &["dsl", "DSL"]);
+                .add_filter("Escenas de Orbit Engine", &["dsl", "DSL"]);
             if let Some(dir) = start_dir {
                 dialog = dialog.set_directory(dir);
             }

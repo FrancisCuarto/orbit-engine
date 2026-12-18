@@ -1,9 +1,9 @@
-# AIFENGINE — notes for AI agents
+# Orbit Engine — notes for AI agents
 
-AIFENGINE is a native Rust 2D/3D game engine built for AI agents (compact scene DSL, MCP
-server) and for people who don't program (AIFENGINE Studio, a desktop editor in Spanish).
+Orbit Engine is a native Rust 2D/3D game engine built for AI agents (compact scene DSL, MCP
+server) and for people who don't program (Orbit Engine Studio, a desktop editor in Spanish).
 
-- The engine is called **AIFENGINE** everywhere: code, UI, docs, commits, PRs. The crates keep
+- The engine is called **Orbit Engine** everywhere: code, UI, docs, commits, PRs. The crates keep
   their `motor-*` names; don't rename them.
 - Read `README.md` (architecture, MCP setup), `docs/dsl-spec.md` (scene language) and
   `docs/studio.md` (Studio user guide) before larger changes.
@@ -14,6 +14,8 @@ server) and for people who don't program (AIFENGINE Studio, a desktop editor in 
 | --- | --- |
 | `crates/motor-core` | World types, DSL parser/serializer (`dsl.rs`), atomic patches (`patch.rs`), elements and copies (`element.rs`), deterministic simulation (`sim.rs`), probes, asset paths (`assets.rs`). No GPU, no image decoding. |
 | `crates/motor-render` | wgpu 24 renderer, WGSL shader, camera/picking, sprite textures (`textures.rs`), offscreen PNG capture. |
+| `crates/motor-tools` | Shared AI tool definitions and execution (`defs.rs`, `exec.rs`), used by both MCP and Studio's assistant. |
+| `crates/motor-agent` | Headless AI assistant runtime: Anthropic & OpenAI-compatible providers, SSE streaming, retries, tool loop. |
 | `crates/motor-cli` | `motor-cli run` (headless play-test) and `motor-cli mcp` (stdio MCP server, tools in `src/mcp.rs`). |
 | `crates/motor-studio` | Studio: winit 0.30 + egui 0.31. Tabs Escena / Elementos / Ideas / Ayuda. |
 

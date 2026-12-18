@@ -17,7 +17,7 @@ fn send_rpc(
 
 #[test]
 fn e2e_minigame_via_mcp_patches_and_probes() {
-    let tmp_dir = std::env::temp_dir().join("aifengine_e2e_test");
+    let tmp_dir = std::env::temp_dir().join("orbit_engine_e2e_test");
     std::fs::create_dir_all(&tmp_dir).unwrap();
     let dsl_path = tmp_dir.join("e2e_minigame.dsl");
     let png_path = tmp_dir.join("e2e_frame.png");
@@ -43,7 +43,7 @@ fn e2e_minigame_via_mcp_patches_and_probes() {
             "params": {}
         }),
     );
-    assert_eq!(init_resp["result"]["serverInfo"]["name"], "aifengine");
+    assert_eq!(init_resp["result"]["serverInfo"]["name"], "orbit-engine");
 
     // 2. Build mini-game scene using ONLY atomic patches
     let build_patch = "\

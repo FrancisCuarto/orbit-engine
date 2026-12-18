@@ -65,5 +65,5 @@ jobs:
       - name: Upload release binaries
         uses: actions/upload-artifact@v4
         with:
-          name: aifengine-${{ matrix.target_name }}
+          name: orbit-engine-${{ matrix.target_name }}
           path: dist/*
