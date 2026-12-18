@@ -16,7 +16,7 @@ const SHORTCUTS: [(&str, &str); 7] = [
 ];
 
 pub fn ui(ui: &mut egui::Ui) {
-    ui.heading("Cómo usar AIFENGINE Studio");
+    ui.heading("Cómo usar Orbit Engine Studio");
     ui.add_space(6.0);
 
     section(
@@ -26,6 +26,7 @@ pub fn ui(ui: &mut egui::Ui) {
             "Escena: la vista del juego, la lista de entidades y el inspector para editarlas.",
             "Elementos: los personajes y objetos de tu juego y sus imágenes.",
             "Ideas: el tablero donde anotas qué quieres que tenga el juego.",
+            "Agentes: las IA que puede usar el asistente.",
             "Ayuda: esta página.",
         ],
     );
@@ -65,8 +66,9 @@ pub fn ui(ui: &mut egui::Ui) {
     );
     section(
         ui,
-        "Guardar",
+        "Abrir y guardar",
         &[
+            "📂 Abrir… abre otra escena (.dsl). Si tienes cambios sin guardar, te avisa antes.",
             "💾 Guardar (o Ctrl+S) escribe el archivo .dsl. El * indica cambios sin guardar.",
             "Si alguien (por ejemplo un agente de IA) cambia el archivo, Studio lo recarga solo. \
              Si tienes cambios sin guardar, te pregunta antes.",
@@ -74,8 +76,13 @@ pub fn ui(ui: &mut egui::Ui) {
     );
     section(
         ui,
-        "Hablar con la IA",
+        "Asistente de IA",
         &[
+            "En Agentes, «Agregar conexión» conecta una IA con tu propia clave (el servicio \
+             cobra el uso) o una que corre en tu computadora.",
+            "El botón «Asistente» abre el panel: escribe tu pedido y pulsa Enviar.",
+            "La IA solo puede tocar tu juego. «Detener» la frena y «Deshacer estos cambios» \
+             quita lo que hizo. Guardar siempre lo haces tú.",
             "📌 Nota para la IA (en el inspector) deja un comentario sobre una entidad.",
             "En la pestaña Ideas, «Exportar» guarda el tablero para que la IA lo lea.",
             "Las notas se guardan junto al archivo de escena (pin_feedback.json, intent.ir.txt).",

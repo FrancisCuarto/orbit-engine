@@ -1,8 +1,8 @@
-# Guía de AIFENGINE Studio
+# Guía de Orbit Engine Studio
 
-AIFENGINE Studio es la aplicación de escritorio para crear y probar juegos con AIFENGINE.
-Puedes armar una escena con el ratón, probarla al instante y dejar notas para que un
-agente de IA haga los cambios por ti. No hace falta saber programar.
+Orbit Engine Studio es la aplicación de escritorio para crear y probar juegos con Orbit Engine.
+Puedes armar una escena con el ratón, probarla al instante y pedirle cambios a una
+IA para que los haga por ti. No hace falta saber programar.
 
 ```bash
 cargo run -p motor-studio -- examples/minigame.dsl
@@ -18,6 +18,7 @@ una escena de demostración.
 | **Escena** | Ver el juego, elegir entidades y editarlas. Es donde pasas la mayor parte del tiempo. |
 | **Elementos** | Los personajes y objetos de tu juego (héroe, enemigos, monedas…) y sus imágenes. |
 | **Ideas** | Tablero para anotar qué quieres que tenga el juego (personajes, reglas, estética). |
+| **Agentes** | Conectar las IA que puede usar el asistente. |
 | **Ayuda** | Resumen de cómo se usa Studio y lista de atajos. |
 
 Arriba está la barra de herramientas y abajo la barra de estado, que te dice si estás
@@ -53,7 +54,7 @@ Una escena está hecha de **entidades**: el suelo, el jugador, una plataforma, l
 
 ### Deshacer
 
-Todo cambio, hecho a mano o (pronto) por un agente, se puede deshacer:
+Todo cambio, hecho a mano o por la IA, se puede deshacer:
 
 - **↩ Deshacer** o **Ctrl+Z**.
 - **↪ Rehacer** o **Ctrl+Shift+Z** / **Ctrl+Y**.
@@ -74,8 +75,14 @@ Mientras juegas no se puede editar: el inspector se ve gris y dice "Pulsa ⟲ Re
 editar". Si ganas o pierdes según las reglas, la barra superior lo muestra y el juego se
 detiene hasta que hagas Reset.
 
-## Guardar
+## Abrir y guardar
 
+- **📂 Abrir…** abre otra escena. Escribe la ruta del archivo `.dsl` o pulsa **Buscar…** para
+  elegirlo en una ventana de archivos. Si la escena actual tiene cambios sin guardar, Studio
+  te avisa y el botón dice **Abrir sin guardar**: pulsa *Cancelar*, guarda, y vuelve a abrir
+  si no quieres perderlos. Si el archivo no se puede leer, la escena actual queda como estaba.
+- También puedes hacer doble clic en un archivo `.dsl` si tu sistema lo asocia con Studio,
+  o pasar la ruta al abrir Studio desde la terminal (`motor-studio mi-escena.dsl`).
 - **💾 Guardar** o **Ctrl+S** escribe la escena en su archivo `.dsl`. Si la escena no tiene
   archivo todavía, Studio te pide una ruta (por ejemplo `niveles/nivel1.dsl`).
 - Un **\*** en el botón (`Guardar*`) significa que hay cambios sin guardar.
@@ -186,21 +193,103 @@ editas un PNG con otro programa, Studio lo recarga solo.
 ### 6. Guardar en git
 
 La escena (con sus elementos) es texto y las imágenes están en `assets/`: sube las dos
-cosas a git. El `.gitignore` de AIFENGINE ignora los PNG sueltos (capturas), pero **no**
+cosas a git. El `.gitignore` de Orbit Engine ignora los PNG sueltos (capturas), pero **no**
 los que están dentro de una carpeta `assets/`.
 
-## Hablar con la IA
+## Asistente de IA
 
-Mientras el chat con agentes llega a Studio, puedes dejarle indicaciones a un agente
-conectado por MCP (ver el [README](../README.md)):
+Puedes pedirle cambios a una IA sin salir de Studio: "agrega tres monedas arriba de la
+plataforma", "haz que el murciélago patrulle", "¿se puede ganar este nivel?". La IA **solo
+puede tocar tu juego**: la escena abierta, sus elementos, sus imágenes (verlas, no crearlas),
+probar el nivel y mirar la vista. No puede abrir ni guardar archivos, ni usar tu computadora.
+**Guardar siempre lo haces tú.**
+
+### Conectar una IA
+
+Studio usa **tu propia cuenta** del servicio que elijas. El servicio cobra el uso según sus
+precios (Studio no cobra nada aparte); los modelos que corren en tu computadora no tienen
+costo.
+
+1. Abre la pestaña **Agentes** y pulsa **Agregar conexión**.
+2. Elige el **servicio**:
+
+   | Servicio | Qué necesitas |
+   | --- | --- |
+   | Claude (Anthropic) | Una clave: pulsa **Conseguir clave**. |
+   | ChatGPT (OpenAI) | Una clave: pulsa **Conseguir clave**. |
+   | Gemini (Google) | Una clave: pulsa **Conseguir clave**. |
+   | OpenRouter | Una clave: pulsa **Conseguir clave**. |
+   | Ollama (en tu computadora) | Tener Ollama abierto, con un modelo descargado. |
+   | LM Studio (en tu computadora) | Tener LM Studio abierto, con su servidor encendido. |
+   | Otro compatible con OpenAI | La dirección del servicio y, si la pide, su clave. |
+
+3. Pega la clave (se oculta al escribirla) y pulsa **Probar y guardar**.
+4. Si funciona, elige el **modelo** de la lista (tiene buscador) y pulsa **Listo**. Si el
+   servicio no da la lista, escribe el nombre del modelo y pulsa **Guardar conexión**.
+
+La casilla **Esta IA puede ver imágenes** permite enviarle capturas de la vista.
+
+En la misma pestaña puedes **Probar**, **Editar** o **Quitar** cada conexión. Al quitarla se
+borra su clave.
+
+**Tu clave** se guarda en el llavero de tu sistema (Llavero en macOS, Administrador de
+credenciales en Windows, el llavero del escritorio en Linux). No se escribe en tus archivos
+ni se vuelve a mostrar. Si tu sistema no tiene llavero, Studio te avisa y la clave dura solo
+mientras esté abierto.
+
+### Qué se envía
+
+Tus mensajes, el texto de la escena y las capturas de la vista van al proveedor que elijas.
+Nada más sale de tu computadora. Con Ollama o LM Studio en tu computadora, no sale nada.
+
+### Pedir cambios
+
+1. En la barra de arriba pulsa **Asistente**: el panel aparece a la derecha de la escena.
+2. Arriba del panel elige la **IA** y el **Modelo**.
+3. Escribe tu pedido y pulsa **Enviar** (o **Enter**). **Shift+Enter** hace un salto de línea.
+
+Mientras la IA trabaja ves la escena cambiar en vivo y una línea por cada cosa que hace
+("Leyó la escena", "Agregó moneda2"). Hasta que termine no puedes editar a mano, deshacer,
+jugar ni abrir otra escena; **Guardar** sí funciona.
+
+- **Detener** la frena en el acto. Lo que ya cambió queda.
+- **Deshacer estos cambios** quita todo lo que hizo esa respuesta de una vez. Si después
+  hiciste otros cambios, usa **Ctrl+Z** para volver atrás paso a paso.
+- **Nueva conversación** borra el chat (la escena no cambia). Cambiar de IA o de modelo,
+  abrir otra escena o recargarla desde el disco también empieza una conversación nueva.
+- Si estás jugando, pulsa **⟲ Reset** antes de pedir cambios.
+
+### Notas para la IA
 
 - **📌 Nota para la IA** (en el inspector): escribe qué quieres cambiar de esa entidad y
   pulsa *Guardar nota*. Funciona también durante el juego, que es cuando se notan los
   problemas.
-- **Ideas → Exportar Intención (IR):** guarda el tablero en un formato que el agente lee.
+- **Ideas → Exportar Intención (IR):** guarda el tablero en un formato que la IA lee.
 
-Ambas cosas se guardan junto al archivo de escena (`pin_feedback.json` e `intent.ir.txt`).
-El agente las lee con la herramienta `get_feedback`.
+Las dos se guardan junto al archivo de escena (`pin_feedback.json` e `intent.ir.txt`). El
+asistente las lee cuando se lo pides ("lee mis notas"), y no las borra.
+
+### Si algo falla
+
+| Qué dice Studio | Qué hacer |
+| --- | --- |
+| "La clave no funciona. Revísala en Agentes." | Copia la clave de nuevo en **Agentes → Editar**. |
+| "Tu cuenta de … no tiene saldo." | Recarga saldo en la página del servicio. |
+| "… está muy ocupado. Prueba en un rato." | Studio ya reintentó solo; espera unos minutos. |
+| "No hay conexión con …" | Revisa internet; en modelos locales, abre Ollama o LM Studio. |
+| "Ese modelo no está disponible para tu clave." | Elige otro modelo. |
+| "Ese modelo no puede editar la escena." | Elige otro modelo: ese no sabe usar herramientas. |
+| "La conversación es muy larga." | Pulsa **Nueva conversación**. |
+| "La IA no quiso hacer esto." | Pídelo de otra forma. |
+| "Hice muchos pasos seguidos y paré…" | Revisa lo hecho y dile que siga. |
+
+Ante cualquier otro error, **Copiar detalles** copia la información técnica (sin tu clave)
+para soporte.
+
+### Agentes externos (para programadores)
+
+También puedes usar un agente fuera de Studio por MCP (ver el [README](../README.md)):
+trabaja sobre el archivo `.dsl` y Studio lo recarga solo.
 
 ## Atajos
 
@@ -218,7 +307,5 @@ Los atajos no actúan mientras escribes en un campo de texto.
 
 ## Próximamente
 
-- **Agentes:** ver qué agentes de IA hay instalados, el estado del servidor MCP, y chatear
-  con el agente y modelo que elijas sin salir de Studio.
 - **Tablero de ideas** para equipos: kanban y pizarra guardados en el proyecto.
 - **Tutorial interactivo** paso a paso dentro de Studio.

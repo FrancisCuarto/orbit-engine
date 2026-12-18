@@ -3,6 +3,8 @@ resolver = "2"
 members = [
     "crates/motor-core",
     "crates/motor-render",
+    "crates/motor-tools",
+    "crates/motor-agent",
     "crates/motor-cli",
     "crates/motor-studio",
 ]
@@ -14,6 +16,8 @@ edition = "2021"
 [workspace.dependencies]
 motor-core = { path = "crates/motor-core" }
 motor-render = { path = "crates/motor-render" }
+motor-tools = { path = "crates/motor-tools" }
+motor-agent = { path = "crates/motor-agent" }
 
 wgpu = "24.0"
 winit = "0.30"

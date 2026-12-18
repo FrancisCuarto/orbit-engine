@@ -1,4 +1,4 @@
-# Ejemplo de AIFENGINE: elementos con imágenes animadas.
+# Ejemplo de Orbit Engine: elementos con imágenes animadas.
 # Las imágenes están en assets/, al lado de esta escena.
 scene sprites mode=2d bg=#1d2b3a
 def suelo @rect(1,1) col(#3a5a40) +static +col

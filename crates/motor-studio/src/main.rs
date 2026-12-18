@@ -1,5 +1,7 @@
+mod agents_tab;
 mod app;
 mod asset_library;
+mod assistant;
 mod edit;
 mod elements_tab;
 mod help_tab;
