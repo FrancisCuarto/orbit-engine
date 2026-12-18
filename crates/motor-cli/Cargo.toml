@@ -6,6 +6,7 @@ edition.workspace = true
 [dependencies]
 motor-core.workspace = true
 motor-render.workspace = true
+motor-tools.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 clap.workspace = true

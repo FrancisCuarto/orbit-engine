@@ -88,7 +88,7 @@ fn run_scene(file: &PathBuf, ticks: u32, inputs: Option<&str>) -> ExitCode {
     println!("{}", inspect_world_summary(&world));
     println!(
         "{}",
-        mcp::format_sim_summary(&world, ticks, DEFAULT_DT, &events)
+        motor_tools::format_sim_summary(&world, ticks, DEFAULT_DT, &events)
     );
     println!("{}", probe_spatial(&world));
     ExitCode::SUCCESS
