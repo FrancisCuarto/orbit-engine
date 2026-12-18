@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use glam::{Vec2, Vec3};
-use motor_core::assets::validate_asset_path;
+use motor_core::assets::{list_png_assets, png_dimensions, validate_asset_path};
 use motor_core::feedback::assets_dir;
 use motor_core::{
     apply_patch, format_hex_color, format_sprite, get_entity_state, has_overrides, override_tokens,
@@ -211,4 +211,44 @@ fn entity_probe_mentions_element_and_image() {
         s.contains("element=murcielago") && s.contains("img=bat.png"),
         "{s}"
     );
+}
+
+/// Just enough of a PNG for the header parser: signature + IHDR with width/height.
+fn png_header(w: u32, h: u32) -> Vec<u8> {
+    let mut b = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13];
+    b.extend_from_slice(b"IHDR");
+    b.extend_from_slice(&w.to_be_bytes());
+    b.extend_from_slice(&h.to_be_bytes());
+    b.extend_from_slice(&[8, 6, 0, 0, 0, 0, 0, 0, 0]);
+    b
+}
+
+#[test]
+fn png_dimensions_reads_the_header() {
+    assert_eq!(png_dimensions(&png_header(4, 2)), Some((4, 2)));
+    assert_eq!(png_dimensions(b"nope"), None);
+}
+
+#[test]
+fn list_png_assets_walks_subfolders_and_flags_invalid_files() {
+    let dir = std::env::temp_dir().join(format!("aif-assets-list-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("sub")).unwrap();
+    std::fs::write(dir.join("a.png"), png_header(4, 2)).unwrap();
+    std::fs::write(dir.join("sub/b.PNG"), png_header(2, 2)).unwrap();
+    std::fs::write(dir.join("c.txt"), "x").unwrap();
+    std::fs::write(dir.join("bad.png"), "garbage").unwrap();
+    let got: Vec<(String, u32, u32)> = list_png_assets(&dir)
+        .into_iter()
+        .map(|a| (a.file, a.width, a.height))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("a.png".to_string(), 4, 2),
+            ("bad.png".to_string(), 0, 0),
+            ("sub/b.PNG".to_string(), 2, 2)
+        ]
+    );
+    assert!(list_png_assets(&dir.join("missing")).is_empty());
 }

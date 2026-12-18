@@ -157,8 +157,17 @@ fn mcp_stdio_roundtrip_and_tools() {
         "simulate",
         "probe_spatial",
         "capture_frame",
+        "list_assets",
     ] {
         assert!(names.contains(&expected), "missing tool {expected}");
+    }
+    let patch_doc = tools
+        .iter()
+        .find(|t| t["name"] == "apply_patch")
+        .and_then(|t| t["description"].as_str())
+        .expect("apply_patch description");
+    for needle in ["def <name>", "e <id> :<name>", "img(", "d :<name>"] {
+        assert!(patch_doc.contains(needle), "apply_patch doc lacks {needle}");
     }
 
     // 4. apply_patch (valid)
