@@ -74,8 +74,14 @@ Mientras juegas no se puede editar: el inspector se ve gris y dice "Pulsa ⟲ Re
 editar". Si ganas o pierdes según las reglas, la barra superior lo muestra y el juego se
 detiene hasta que hagas Reset.
 
-## Guardar
+## Abrir y guardar
 
+- **📂 Abrir…** abre otra escena. Escribe la ruta del archivo `.dsl` o pulsa **Buscar…** para
+  elegirlo en una ventana de archivos. Si la escena actual tiene cambios sin guardar, Studio
+  te avisa y el botón dice **Abrir sin guardar**: pulsa *Cancelar*, guarda, y vuelve a abrir
+  si no quieres perderlos. Si el archivo no se puede leer, la escena actual queda como estaba.
+- También puedes hacer doble clic en un archivo `.dsl` si tu sistema lo asocia con Studio,
+  o pasar la ruta al abrir Studio desde la terminal (`motor-studio mi-escena.dsl`).
 - **💾 Guardar** o **Ctrl+S** escribe la escena en su archivo `.dsl`. Si la escena no tiene
   archivo todavía, Studio te pide una ruta (por ejemplo `niveles/nivel1.dsl`).
 - Un **\*** en el botón (`Guardar*`) significa que hay cambios sin guardar.

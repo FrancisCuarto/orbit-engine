@@ -34,7 +34,7 @@ cargo run -p motor-core --example token_bench
 cargo run -p motor-studio -- examples/minigame.dsl
 ```
 
-Studio has four tabs: **Escena** (viewport, entity list, inspector, game rules), **Elementos** (game elements and their PNG images: import, sprite-sheet animation, place linked copies), **Ideas** (Intent Board) and **Ayuda** (in-app help). Images live in an `assets/` folder next to the scene file and are tracked by git. Every edit is undoable (Ctrl+Z) and saved with Ctrl+S; **Play** tests the game (WASD/arrows + Space) and **Reset** restores the scene as it was before Play. Notes for the AI (`pin_feedback.json`) and the Intent Board export (`intent.ir.txt`) are written next to the open scene file. See the **[Studio user guide (Spanish)](docs/studio.md)**.
+Studio has four tabs: **Escena** (viewport, entity list, inspector, game rules), **Elementos** (game elements and their PNG images: import, sprite-sheet animation, place linked copies), **Ideas** (Intent Board) and **Ayuda** (in-app help). Images live in an `assets/` folder next to the scene file and are tracked by git. **📂 Abrir…** opens another scene file. Every edit is undoable (Ctrl+Z) and saved with Ctrl+S; **Play** tests the game (WASD/arrows + Space) and **Reset** restores the scene as it was before Play. Notes for the AI (`pin_feedback.json`) and the Intent Board export (`intent.ir.txt`) are written next to the open scene file. See the **[Studio user guide (Spanish)](docs/studio.md)**.
 
 > **Linux system dependencies:** `libxkbcommon-dev`, `libwayland-dev`, `libx11-dev`, `libvulkan-dev` (plus a Vulkan driver or `mesa-vulkan-drivers`).
 
