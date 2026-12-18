@@ -1,4 +1,5 @@
 mod app;
+mod asset_library;
 mod edit;
 mod help_tab;
 mod intent_board;
