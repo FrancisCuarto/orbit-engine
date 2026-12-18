@@ -202,6 +202,7 @@ pub trait KeyStore {
     fn set(&mut self, id: &str, key: &str) -> Result<(), String>;
     fn delete(&mut self, id: &str) -> Result<(), String>;
     /// Keys survive closing Studio.
+    #[allow(dead_code)] // Studio tells the person through `SystemKeys::notice`.
     fn is_persistent(&self) -> bool;
 }
 

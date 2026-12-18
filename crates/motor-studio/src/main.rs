@@ -1,7 +1,6 @@
+mod agents_tab;
 mod app;
 mod asset_library;
-// TODO(assistant, Task 9): drop this allow once the panel and Agentes tab use everything.
-#[allow(dead_code)]
 mod assistant;
 mod edit;
 mod elements_tab;

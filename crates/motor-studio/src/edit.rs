@@ -4,8 +4,6 @@ use motor_core::{apply_patch, World};
 
 const PLAYING_MSG: &str = "detén el juego (Reset) para editar";
 const GROUP_MSG: &str = "espera a que el asistente termine";
-// TODO(assistant, Task 8): drop these allow(dead_code) once the controller uses groups.
-#[allow(dead_code)]
 const NO_GROUP_MSG: &str = "no hay un cambio del asistente en curso";
 
 /// Marks the undo steps made by one assistant reply.
@@ -19,7 +17,6 @@ struct Step {
 }
 
 /// An assistant reply in progress: its edits become one undo step when it ends.
-#[allow(dead_code)]
 #[derive(Debug, Clone)]
 struct Group {
     tag: StepTag,
@@ -144,7 +141,6 @@ impl EditSession {
 
     /// Starts collecting an assistant reply's edits into one undo step. While a group is
     /// open, manual edits, undo and redo are refused so the two never mix.
-    #[allow(dead_code)]
     pub fn begin_group(&mut self, tag: StepTag) {
         if self.group.is_some() {
             return;
@@ -157,7 +153,6 @@ impl EditSession {
     }
 
     /// Applies an assistant patch inside the open group (atomic, like [`EditSession::apply`]).
-    #[allow(dead_code)]
     pub fn group_apply(&mut self, patch: &str) -> Result<String, String> {
         if self.group.is_none() {
             return Err(NO_GROUP_MSG.to_string());
@@ -169,7 +164,6 @@ impl EditSession {
     }
 
     /// Closes the group. Returns true if it changed the scene (one tagged undo step added).
-    #[allow(dead_code)]
     pub fn end_group(&mut self) -> bool {
         let Some(group) = self.group.take() else {
             return false;
@@ -186,13 +180,11 @@ impl EditSession {
     }
 
     /// The assistant reply that made the latest undo step, if any.
-    #[allow(dead_code)]
     pub fn last_step_tag(&self) -> Option<StepTag> {
         self.undo.last().and_then(|step| step.tag)
     }
 
     /// Undoes the latest step only if that assistant reply made it.
-    #[allow(dead_code)]
     pub fn undo_tagged(&mut self, tag: StepTag) -> bool {
         self.last_step_tag() == Some(tag) && self.undo()
     }
