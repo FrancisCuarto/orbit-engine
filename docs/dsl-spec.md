@@ -1,6 +1,6 @@
-# AIFENGINE DSL v0.1 Specification
+# Orbit Engine DSL v0.1 Specification
 
-AIFENGINE's DSL is an ultra-compact, line-oriented declarative format designed for **minimum token consumption** by AI agents and instant human readability.
+Orbit Engine's DSL is an ultra-compact, line-oriented declarative format designed for **minimum token consumption** by AI agents and instant human readability.
 
 ## 1. General Rules
 - Lines starting with `#` or empty lines are ignored.

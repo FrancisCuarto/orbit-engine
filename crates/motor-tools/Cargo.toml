@@ -1,0 +1,8 @@
+[package]
+name = "motor-tools"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+motor-core.workspace = true
+serde_json.workspace = true

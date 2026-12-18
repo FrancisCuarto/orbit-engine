@@ -134,7 +134,7 @@ fn mcp_stdio_roundtrip_and_tools() {
         responses[0]["result"]["capabilities"],
         json!({ "tools": {} })
     );
-    assert_eq!(responses[0]["result"]["serverInfo"]["name"], "aifengine");
+    assert_eq!(responses[0]["result"]["serverInfo"]["name"], "orbit-engine");
 
     // 2. ping
     assert_eq!(responses[1]["id"], 2);
@@ -215,7 +215,7 @@ fn mcp_stdio_roundtrip_and_tools() {
 
 #[test]
 fn cli_run_subcommand_simulates_scene() {
-    let temp_path = std::env::temp_dir().join("aifengine_cli_test_scene.dsl");
+    let temp_path = std::env::temp_dir().join("orbit_engine_cli_test_scene.dsl");
     let dsl = "scene cli_run mode=3d\ne floor @box(20,1,20) at(0,-0.5,0) +static +col\ne ball @sphere(0.5) at(0,3,0) +dyn +col\n";
     std::fs::write(&temp_path, dsl).expect("write temp dsl");
 

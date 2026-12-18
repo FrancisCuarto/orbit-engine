@@ -1,0 +1,79 @@
+//! Running the AI's tools on the open scene, on Studio's main thread.
+
+use std::path::PathBuf;
+
+use motor_agent::ToolOutcome;
+use motor_core::World;
+use serde_json::Value;
+
+use crate::edit::EditSession;
+
+/// What only Studio can provide to the tools.
+pub trait StudioTools {
+    /// The scene as the person sees it, as an 800×600 PNG.
+    fn capture(&mut self, world: &World) -> Result<Vec<u8>, String>;
+    /// The open scene's `assets/` folder, if the scene has been saved.
+    fn assets_dir(&self) -> Option<PathBuf>;
+    /// The folder that holds the person's notes (next to the scene).
+    fn feedback_dir(&self) -> Option<PathBuf>;
+}
+
+/// Runs one of the assistant's tools. Scene changes go through the reply's undo group; tests
+/// of the level run on a copy; notes are read and never deleted.
+pub fn execute_tool(
+    name: &str,
+    input: &Value,
+    session: &mut EditSession,
+    tools: &mut dyn StudioTools,
+) -> ToolOutcome {
+    let result = match name {
+        "get_dsl_slice" => Ok(motor_tools::get_dsl_slice(session.world(), input)),
+        "apply_patch" => motor_tools::require_str(input, "patch_str").and_then(|patch| {
+            session
+                .group_apply(patch)
+                .map_err(|e| format!("patch error: {e}"))
+        }),
+        "simulate" => {
+            let mut copy = session.world().clone();
+            motor_tools::simulate(&mut copy, input).map(|report| report.text)
+        }
+        "get_entity" => motor_tools::get_entity(session.world(), input),
+        "probe_spatial" => Ok(motor_tools::probe(session.world())),
+        "list_assets" => Ok(match tools.assets_dir() {
+            Some(dir) => motor_tools::list_assets(&dir),
+            None => "0 images: the scene has not been saved yet, so it has no assets/ folder."
+                .to_string(),
+        }),
+        "get_feedback" => match tools.feedback_dir() {
+            Some(dir) => motor_tools::read_feedback(&dir, false),
+            None => Ok("feedback: none".to_string()),
+        },
+        "capture_frame" => {
+            return match tools.capture(session.world()) {
+                Ok(png) => ToolOutcome {
+                    text: "The scene as the person sees it in Studio (800x600).".to_string(),
+                    image_png: Some(png),
+                    is_error: false,
+                },
+                Err(e) => error(format!("capture failed: {e}")),
+            }
+        }
+        other => Err(format!("unknown tool '{other}'")),
+    };
+    match result {
+        Ok(text) => ToolOutcome {
+            text,
+            image_png: None,
+            is_error: false,
+        },
+        Err(text) => error(text),
+    }
+}
+
+fn error(text: String) -> ToolOutcome {
+    ToolOutcome {
+        text,
+        image_png: None,
+        is_error: true,
+    }
+}

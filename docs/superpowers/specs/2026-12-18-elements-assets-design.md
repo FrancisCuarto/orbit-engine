@@ -1,4 +1,4 @@
-# AIFENGINE Studio: pestaña Elementos (sprites, assets y elementos reutilizables)
+# Orbit Engine Studio: pestaña Elementos (sprites, assets y elementos reutilizables)
 
 Fecha: 2026-12-18 · Estado: aprobado ("Si, vamos con eso") · Rama: `feature/elements`
 
@@ -6,7 +6,7 @@ Fecha: 2026-12-18 · Estado: aprobado ("Si, vamos con eso") · Rama: `feature/el
 
 Que quien hace el juego defina **una sola vez** cada elemento (el héroe, un murciélago, una
 moneda, una plataforma) con **su propio arte**, y después arme los niveles colocando copias.
-Hoy AIFENGINE solo dibuja figuras de un color y cada entidad se describe entera en su línea;
+Hoy Orbit Engine solo dibuja figuras de un color y cada entidad se describe entera en su línea;
 el botón ➕ Añadir trae piezas fijas en el código.
 
 El "para qué" (lectura de Claude, aceptada con el diseño): que el juego deje de verse como

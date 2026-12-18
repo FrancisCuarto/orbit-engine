@@ -6,6 +6,8 @@ edition.workspace = true
 [dependencies]
 motor-core.workspace = true
 motor-render.workspace = true
+motor-agent.workspace = true
+motor-tools.workspace = true
 wgpu.workspace = true
 winit.workspace = true
 egui.workspace = true
@@ -18,3 +20,8 @@ pollster.workspace = true
 thiserror.workspace = true
 image.workspace = true
 rfd.workspace = true
+keyring = "4.2"
+dirs = "7"
+
+[dev-dependencies]
+motor-agent = { workspace = true, features = ["test-support"] }
