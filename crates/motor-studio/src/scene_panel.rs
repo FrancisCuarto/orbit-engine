@@ -4,28 +4,19 @@
 use std::path::Path;
 
 use egui::{Color32, RichText};
-use glam::{Vec2, Vec3};
+use glam::Vec3;
 use motor_core::{Entity, Patrol, RuleAction, RuleEvent, Shape};
 
 use crate::edit::EditSession;
 use crate::patches::{
     color_patch, component_patch, delete_patch, patrol_patch, pos_patch, rot_patch, rule_patch,
-    shape_patch, tag_patch, MIN_SIZE,
+    shape_patch, tag_patch,
 };
 use crate::pin_feedback::PinFeedback;
 use crate::templates::{next_free_id, EntityTemplate};
-
-const MAX_SIZE: f32 = 1000.0;
-
-/// How a widget change should be recorded.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Change {
-    None,
-    /// Continuous edit (dragging, color picker): collapsed into one undo step on release.
-    Preview,
-    /// Discrete edit (checkbox, button, menu): its own undo step.
-    Apply,
-}
+use crate::widgets::{
+    behavior_editor, classify, shape_editor, tag_list_editor, vec3_editor, Change,
+};
 
 /// Side panel content for the Escena tab.
 ///
@@ -207,26 +198,16 @@ fn inspector(
         ui.add_space(4.0);
         ui.label(RichText::new("Comportamiento").strong());
         let p = &entity.physics;
-        for (comp, label, on, hint) in [
-            ("static", "Fijo", p.is_static, "No se mueve nunca"),
-            (
-                "dyn",
-                "Con gravedad",
+        if let Some((comp, value)) = behavior_editor(
+            ui,
+            [
+                p.is_static,
                 p.is_dynamic,
-                "Cae y se puede empujar",
-            ),
-            ("col", "Sólido", p.has_collider, "Otras cosas chocan con él"),
-            (
-                "ctrl_basic",
-                "Controlado por el jugador",
+                p.has_collider,
                 entity.controller.is_some(),
-                "Se mueve con WASD/flechas y salta con Espacio",
-            ),
-        ] {
-            let mut value = on;
-            if ui.checkbox(&mut value, label).on_hover_text(hint).changed() {
-                edits.push((Change::Apply, component_patch(&id, comp, value)));
-            }
+            ],
+        ) {
+            edits.push((Change::Apply, component_patch(&id, comp, value)));
         }
 
         let mut has_patrol = entity.patrol.is_some();
@@ -275,41 +256,12 @@ fn inspector(
         }
 
         ui.add_space(4.0);
-        ui.label(RichText::new("Etiquetas").strong());
-        ui.horizontal_wrapped(|ui| {
-            for tag in &entity.tags {
-                if ui
-                    .button(format!("{tag} ✕"))
-                    .on_hover_text("Quitar etiqueta")
-                    .clicked()
-                {
-                    match tag_patch(&id, tag, false) {
-                        Ok(patch) => edits.push((Change::Apply, patch)),
-                        Err(err) => *status = err,
-                    }
-                }
+        if let Some((tag, add)) = tag_list_editor(ui, &id, &entity.tags, status) {
+            match tag_patch(&id, &tag, add) {
+                Ok(patch) => edits.push((Change::Apply, patch)),
+                Err(err) => *status = err,
             }
-        });
-        let tag_id = ui.id().with(("new_tag", &id));
-        let mut new_tag: String = ui.data_mut(|d| d.get_temp(tag_id).unwrap_or_default());
-        ui.horizontal(|ui| {
-            let resp = ui.add(
-                egui::TextEdit::singleline(&mut new_tag)
-                    .hint_text("goal, hazard, enemigo…")
-                    .desired_width(150.0),
-            );
-            let submit = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-            if ui.button("Añadir").clicked() || submit {
-                match tag_patch(&id, &new_tag, true) {
-                    Ok(patch) => {
-                        edits.push((Change::Apply, patch));
-                        new_tag.clear();
-                    }
-                    Err(err) => *status = err,
-                }
-            }
-        });
-        ui.data_mut(|d| d.insert_temp(tag_id, new_tag));
+        }
 
         ui.add_space(4.0);
         if ui
@@ -427,67 +379,4 @@ fn shape_name(shape: &Shape) -> &'static str {
         Shape::Rect { .. } => "rectángulo",
         Shape::Circle { .. } => "círculo",
     }
-}
-
-/// Continuous widget edits are previews; everything is committed on mouse release.
-fn classify(resp: &egui::Response) -> Change {
-    if resp.changed() {
-        Change::Preview
-    } else {
-        Change::None
-    }
-}
-
-fn vec3_editor(ui: &mut egui::Ui, v: &mut Vec3, speed: f64, min: Option<f32>) -> Change {
-    ui.horizontal(|ui| {
-        let mut change = Change::None;
-        for (axis, value) in ["x", "y", "z"]
-            .into_iter()
-            .zip([&mut v.x, &mut v.y, &mut v.z])
-        {
-            let mut drag = egui::DragValue::new(value)
-                .speed(speed)
-                .prefix(format!("{axis} "));
-            if let Some(min) = min {
-                drag = drag.range(min..=MAX_SIZE);
-            }
-            change = change.max(classify(&ui.add(drag)));
-        }
-        change
-    })
-    .inner
-}
-
-fn shape_editor(ui: &mut egui::Ui, shape: &mut Shape) -> Change {
-    match shape {
-        Shape::Box { size } => vec3_editor(ui, size, 0.05, Some(MIN_SIZE)),
-        Shape::Rect { size } => vec2_editor(ui, size),
-        Shape::Sphere { radius } | Shape::Circle { radius } => classify(
-            &ui.add(
-                egui::DragValue::new(radius)
-                    .speed(0.02)
-                    .range(MIN_SIZE..=MAX_SIZE)
-                    .prefix("radio "),
-            ),
-        ),
-    }
-}
-
-fn vec2_editor(ui: &mut egui::Ui, v: &mut Vec2) -> Change {
-    ui.horizontal(|ui| {
-        let a = ui.add(
-            egui::DragValue::new(&mut v.x)
-                .speed(0.05)
-                .range(MIN_SIZE..=MAX_SIZE)
-                .prefix("ancho "),
-        );
-        let b = ui.add(
-            egui::DragValue::new(&mut v.y)
-                .speed(0.05)
-                .range(MIN_SIZE..=MAX_SIZE)
-                .prefix("alto "),
-        );
-        classify(&a).max(classify(&b))
-    })
-    .inner
 }

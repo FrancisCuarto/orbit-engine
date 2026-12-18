@@ -7,6 +7,7 @@ mod patches;
 mod pin_feedback;
 mod scene_panel;
 mod templates;
+mod widgets;
 
 use std::path::PathBuf;
 

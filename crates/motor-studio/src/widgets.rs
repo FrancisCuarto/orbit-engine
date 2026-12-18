@@ -1,0 +1,213 @@
+//! Inspector widgets shared by the Escena and Elementos tabs.
+
+use egui::RichText;
+use glam::{Vec2, Vec3};
+use motor_core::{Shape, Sprite};
+
+use crate::asset_library::{guess_frames, AssetInfo};
+use crate::patches::{validate_tag, MIN_SIZE};
+
+pub const MAX_SIZE: f32 = 1000.0;
+
+/// How a widget change should be recorded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Change {
+    None,
+    /// Continuous edit (dragging, color picker): collapsed into one undo step on release.
+    Preview,
+    /// Discrete edit (checkbox, button, menu): its own undo step.
+    Apply,
+}
+
+/// Continuous widget edits are previews; everything is committed on mouse release.
+pub fn classify(resp: &egui::Response) -> Change {
+    if resp.changed() {
+        Change::Preview
+    } else {
+        Change::None
+    }
+}
+
+pub fn vec3_editor(ui: &mut egui::Ui, v: &mut Vec3, speed: f64, min: Option<f32>) -> Change {
+    ui.horizontal(|ui| {
+        let mut change = Change::None;
+        for (axis, value) in ["x", "y", "z"]
+            .into_iter()
+            .zip([&mut v.x, &mut v.y, &mut v.z])
+        {
+            let mut drag = egui::DragValue::new(value)
+                .speed(speed)
+                .prefix(format!("{axis} "));
+            if let Some(min) = min {
+                drag = drag.range(min..=MAX_SIZE);
+            }
+            change = change.max(classify(&ui.add(drag)));
+        }
+        change
+    })
+    .inner
+}
+
+pub fn shape_editor(ui: &mut egui::Ui, shape: &mut Shape) -> Change {
+    match shape {
+        Shape::Box { size } => vec3_editor(ui, size, 0.05, Some(MIN_SIZE)),
+        Shape::Rect { size } => vec2_editor(ui, size),
+        Shape::Sphere { radius } | Shape::Circle { radius } => classify(
+            &ui.add(
+                egui::DragValue::new(radius)
+                    .speed(0.02)
+                    .range(MIN_SIZE..=MAX_SIZE)
+                    .prefix("radio "),
+            ),
+        ),
+    }
+}
+
+pub fn vec2_editor(ui: &mut egui::Ui, v: &mut Vec2) -> Change {
+    ui.horizontal(|ui| {
+        let a = ui.add(
+            egui::DragValue::new(&mut v.x)
+                .speed(0.05)
+                .range(MIN_SIZE..=MAX_SIZE)
+                .prefix("ancho "),
+        );
+        let b = ui.add(
+            egui::DragValue::new(&mut v.y)
+                .speed(0.05)
+                .range(MIN_SIZE..=MAX_SIZE)
+                .prefix("alto "),
+        );
+        classify(&a).max(classify(&b))
+    })
+    .inner
+}
+
+/// Image picker: "(ninguna)" or one of the PNGs in `assets/`, plus frames and speed.
+/// Picking another file applies at once; dragging frames/speed is a preview.
+#[allow(dead_code)] // TEMP: first used by the Elementos/Escena tabs (Tasks 9-10)
+pub fn sprite_editor(
+    ui: &mut egui::Ui,
+    id_salt: &str,
+    current: Option<&Sprite>,
+    files: &[AssetInfo],
+) -> (Change, Option<Sprite>) {
+    let mut change = Change::None;
+    let mut result = current.cloned();
+    let shown = current.map_or("(ninguna)", |s| s.file.as_str());
+    egui::ComboBox::from_id_salt((id_salt, "sprite_file"))
+        .selected_text(shown)
+        .show_ui(ui, |ui| {
+            if ui
+                .selectable_label(current.is_none(), "(ninguna)")
+                .clicked()
+                && current.is_some()
+            {
+                result = None;
+                change = Change::Apply;
+            }
+            for f in files.iter().filter(|f| f.is_valid()) {
+                let is_current = current.is_some_and(|s| s.file == f.file);
+                if ui.selectable_label(is_current, &f.file).clicked() && !is_current {
+                    result = Some(Sprite {
+                        frames: guess_frames(f.width, f.height),
+                        fps: current.map_or(Sprite::DEFAULT_FPS, |s| s.fps),
+                        ..Sprite::still(f.file.clone())
+                    });
+                    change = Change::Apply;
+                }
+            }
+            if files.is_empty() {
+                ui.weak("No hay imágenes en assets/");
+            }
+        });
+    if change == Change::None {
+        if let Some(sprite) = &mut result {
+            ui.horizontal(|ui| {
+                let frames = ui.add(
+                    egui::DragValue::new(&mut sprite.frames)
+                        .range(1..=64)
+                        .prefix("cuadros "),
+                );
+                let fps = ui.add(
+                    egui::DragValue::new(&mut sprite.fps)
+                        .speed(0.2)
+                        .range(1.0..=60.0)
+                        .prefix("velocidad ")
+                        .suffix(" /s"),
+                );
+                change = classify(&frames).max(classify(&fps));
+            });
+        }
+    }
+    (change, result)
+}
+
+/// The four behavior checkboxes. Returns the component that changed (`static`, `dyn`,
+/// `col` or `ctrl_basic`) and its new value.
+pub fn behavior_editor(
+    ui: &mut egui::Ui,
+    [is_static, is_dynamic, has_collider, controller]: [bool; 4],
+) -> Option<(&'static str, bool)> {
+    let mut changed = None;
+    for (comp, label, on, hint) in [
+        ("static", "Fijo", is_static, "No se mueve nunca"),
+        ("dyn", "Con gravedad", is_dynamic, "Cae y se puede empujar"),
+        ("col", "Sólido", has_collider, "Otras cosas chocan con él"),
+        (
+            "ctrl_basic",
+            "Controlado por el jugador",
+            controller,
+            "Se mueve con WASD/flechas y salta con Espacio",
+        ),
+    ] {
+        let mut value = on;
+        if ui.checkbox(&mut value, label).on_hover_text(hint).changed() {
+            changed = Some((comp, value));
+        }
+    }
+    changed
+}
+
+/// Tag chips with ✕ plus a field to add one. Returns `(tag, true)` to add or
+/// `(tag, false)` to remove; invalid input is reported in `status`.
+pub fn tag_list_editor(
+    ui: &mut egui::Ui,
+    id_salt: &str,
+    tags: &[String],
+    status: &mut String,
+) -> Option<(String, bool)> {
+    let mut result = None;
+    ui.label(RichText::new("Etiquetas").strong());
+    ui.horizontal_wrapped(|ui| {
+        for tag in tags {
+            if ui
+                .button(format!("{tag} ✕"))
+                .on_hover_text("Quitar etiqueta")
+                .clicked()
+            {
+                result = Some((tag.clone(), false));
+            }
+        }
+    });
+    let tag_id = ui.id().with(("new_tag", id_salt));
+    let mut new_tag: String = ui.data_mut(|d| d.get_temp(tag_id).unwrap_or_default());
+    ui.horizontal(|ui| {
+        let resp = ui.add(
+            egui::TextEdit::singleline(&mut new_tag)
+                .hint_text("goal, hazard, enemigo…")
+                .desired_width(150.0),
+        );
+        let submit = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        if ui.button("Añadir").clicked() || submit {
+            match validate_tag(&new_tag) {
+                Ok(tag) => {
+                    result = Some((tag.to_string(), true));
+                    new_tag.clear();
+                }
+                Err(err) => *status = err,
+            }
+        }
+    });
+    ui.data_mut(|d| d.insert_temp(tag_id, new_tag));
+    result
+}
