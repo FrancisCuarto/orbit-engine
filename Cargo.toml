@@ -17,6 +17,7 @@ edition = "2021"
 motor-core = { path = "crates/motor-core" }
 motor-render = { path = "crates/motor-render" }
 motor-tools = { path = "crates/motor-tools" }
+motor-agent = { path = "crates/motor-agent" }
 
 wgpu = "24.0"
 winit = "0.30"
