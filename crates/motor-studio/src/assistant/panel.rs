@@ -6,7 +6,7 @@ use egui::{Color32, Key, KeyboardShortcut, Modifiers};
 
 use super::controller::{Assistant, AssistantReply, ChatItem};
 use super::lines::ActionKind;
-use super::settings::{AssistantSettings, Connection, KeyStore};
+use super::settings::{AssistantSettings, Connection, KeyStore, Preset};
 use crate::edit::EditSession;
 
 const INPUT_ID: &str = "assistant_input";
@@ -83,14 +83,12 @@ impl PanelState {
         let result = if conn.model.trim().is_empty() {
             Err("Elige un modelo para esta IA en Agentes.".to_string())
         } else {
-            keys.get(&conn.id)
-                .map_err(|_| "No pude leer la clave del llavero de tu sistema.".to_string())
-                .and_then(|key| {
-                    if key.is_none() && conn.preset.needs_key() {
-                        return Err("Falta la clave. Pégala en Agentes.".to_string());
-                    }
-                    assistant.send(&self.input, conn, key, session)
-                })
+            saved_key(conn, keys).and_then(|key| {
+                if key.is_none() && conn.preset.needs_key() {
+                    return Err("Falta la clave. Pégala en Agentes.".to_string());
+                }
+                assistant.send(&self.input, conn, key, session)
+            })
         };
         match result {
             Ok(()) => {
@@ -99,6 +97,18 @@ impl PanelState {
             }
             Err(message) => self.message = Some(message),
         }
+    }
+}
+
+/// The key to send with. Local services use none, and for a custom one it is optional, so a
+/// system without a keychain can still use them.
+fn saved_key(conn: &Connection, keys: &dyn KeyStore) -> Result<Option<String>, String> {
+    match conn.preset {
+        Preset::Ollama | Preset::LmStudio => Ok(None),
+        Preset::Custom => Ok(keys.get(&conn.id).unwrap_or_default()),
+        _ => keys
+            .get(&conn.id)
+            .map_err(|_| "No pude leer la clave del llavero de tu sistema.".to_string()),
     }
 }
 
@@ -302,7 +312,6 @@ pub(crate) mod tests {
 
     use super::super::settings::MemoryKeys;
     use super::*;
-    use crate::assistant::settings::Preset;
 
     /// A local connection whose reply stays pending until the server is dropped.
     pub(crate) fn slow_connection(id: &str) -> (FakeServer, Connection) {
@@ -375,6 +384,39 @@ pub(crate) mod tests {
             }],
             ..Default::default()
         }
+    }
+
+    /// A system without a working keychain: reading fails.
+    struct BrokenKeys;
+
+    impl KeyStore for BrokenKeys {
+        fn get(&self, _id: &str) -> Result<Option<String>, String> {
+            Err("no secret service".to_string())
+        }
+        fn set(&mut self, _id: &str, _key: &str) -> Result<(), String> {
+            Ok(())
+        }
+        fn delete(&mut self, _id: &str) -> Result<(), String> {
+            Ok(())
+        }
+        fn is_persistent(&self) -> bool {
+            false
+        }
+    }
+
+    #[test]
+    fn a_local_ai_works_without_a_keychain() {
+        let mut f = fixture();
+        for preset in [Preset::Ollama, Preset::LmStudio, Preset::Custom] {
+            let mut conn = f.settings.connections[0].clone();
+            conn.preset = preset;
+            f.panel.input = "hola".to_string();
+            f.panel
+                .send(&conn, &mut f.assistant, &mut f.session, &BrokenKeys);
+            assert!(f.assistant.is_busy(), "{preset:?}: {:?}", f.panel.message);
+            f.assistant.stop(&mut f.session);
+        }
+        f.servers.clear();
     }
 
     #[test]

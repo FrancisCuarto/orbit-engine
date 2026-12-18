@@ -215,14 +215,16 @@ impl AgentsTab {
         };
         let conn = form.connection(settings);
         let typed = clean_key(&form.key);
-        let moved = settings
+        // A new connection or a changed address must not pick up whatever is stored under
+        // this id.
+        let keeps_key = settings
             .connections
             .iter()
-            .any(|c| c.id == conn.id && c.base_url != conn.base_url);
+            .any(|c| c.id == conn.id && c.base_url == conn.base_url);
         // A keychain that fails keeps the key in memory and says so through its notice.
         if !typed.is_empty() {
             let _ = keys.set(&conn.id, &typed);
-        } else if moved {
+        } else if !keeps_key {
             let _ = keys.delete(&conn.id);
         }
         form.key.clear();
@@ -674,6 +676,20 @@ mod tests {
         assert_eq!(second.requests()[0].header("authorization"), None);
         assert_eq!(settings.connections.len(), 1);
         assert_eq!(keys.get(&id).unwrap(), None);
+    }
+
+    #[test]
+    fn a_new_connection_never_inherits_a_leftover_key() {
+        let server = FakeServer::start(vec![FakeResponse::json(200, MODELS)]);
+        let (mut tab, mut settings, mut keys) = fresh();
+        // Left in the keychain by a settings file that no longer exists.
+        keys.set("custom-1", "sk-vieja").unwrap();
+        add_custom(&mut tab, &server.base_url(), "");
+        probe(&mut tab, &mut settings, &mut keys);
+
+        assert_eq!(settings.connections[0].id, "custom-1");
+        assert_eq!(server.requests()[0].header("authorization"), None);
+        assert_eq!(keys.get("custom-1").unwrap(), None);
     }
 
     #[test]
