@@ -3,6 +3,8 @@
 pub mod camera;
 pub mod mesh;
 pub mod renderer;
+pub mod sprite;
+mod textures;
 
 pub use camera::{pick_entity, ray_aabb, Camera};
 pub use mesh::Vertex;
