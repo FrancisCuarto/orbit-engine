@@ -1,6 +1,29 @@
 # Consumo de un agente de IA: Orbit Engine frente a Godot (18/12/2026)
 
-## Resultado corto
+## Actualización: después de ajustar `simulate`
+
+Con los cambios de `feature/token-diet`, `simulate` prueba sobre una copia (ya no hay que
+recargar la escena), acepta varios intentos por llamada y dice dónde terminó el jugador.
+Se repitieron las 6 corridas de Orbit Engine con los mismos pedidos (Godot no cambió).
+
+| Las dos tareas juntas | Orbit Engine antes | Orbit Engine ahora | Godot |
+| --- | ---: | ---: | ---: |
+| Tokens totales | 302.349 | **235.326** | 278.421 |
+| Tokens de salida | 8.712 | 6.882 | 16.172 |
+| Turnos (crear + cambiar) | 44,3 | **28,7** | 37,3 |
+| Llamadas a herramientas (6 corridas) | 254 | 160 | 238 |
+| Costo (USD) | 0,199 | 0,192 | 0,310 |
+| Tiempo (s) | 64 | **49** | 123 |
+
+- Orbit Engine ahora usa **un 15 % menos de tokens que Godot**, cuesta **un 38 % menos** y
+  tarda **2,5 veces menos**.
+- Los tokens bajaron un 22 %, pero el costo casi no: en la tarea de crear subió la parte de
+  entrada nueva, que es la más cara de la caché. Hay que mirarlo con más corridas.
+- Los 6 juegos nuevos se volvieron a comprobar aparte: se ganan y se pierde contra los pinchos.
+
+Lo que sigue (abajo) es la medición original.
+
+## Resultado corto (medición original)
 
 Para este juego, Orbit Engine costó **un 36 % menos** y tardó **cerca de la mitad**, pero
 **no usó menos tokens en total** (usó un 9 % más). La mejora de "10 a 100 veces" **no se
