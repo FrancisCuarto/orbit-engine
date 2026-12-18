@@ -1,0 +1,20 @@
+[package]
+name = "motor-studio"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+motor-core.workspace = true
+motor-render.workspace = true
+wgpu.workspace = true
+winit.workspace = true
+egui.workspace = true
+egui-wgpu.workspace = true
+egui-winit.workspace = true
+glam.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+pollster.workspace = true
+thiserror.workspace = true
+image.workspace = true
+rfd.workspace = true
