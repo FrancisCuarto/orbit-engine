@@ -17,7 +17,7 @@ server) and for people who don't program (Orbit Engine Studio, a desktop editor 
 | `crates/motor-tools` | Shared AI tool definitions and execution (`defs.rs`, `exec.rs`), used by both MCP and Studio's assistant. |
 | `crates/motor-agent` | Headless AI assistant runtime: Anthropic & OpenAI-compatible providers, SSE streaming, retries, tool loop. |
 | `crates/motor-cli` | `motor-cli run` (headless play-test) and `motor-cli mcp` (stdio MCP server, tools in `src/mcp.rs`). |
-| `crates/motor-studio` | Studio: winit 0.30 + egui 0.31. Tabs Escena / Elementos / Ideas / Ayuda. |
+| `crates/motor-studio` | Studio: winit 0.30 + egui 0.31. Tabs Escena / Elementos / Ideas / Agentes / Ayuda, plus the assistant panel (`src/assistant/`). |
 
 ## Commands
 
@@ -30,7 +30,7 @@ cargo run -p motor-cli -- run examples/minigame.dsl --ticks 600 --inputs "0-500:
 ```
 
 All three checks (fmt, clippy with `-D warnings`, tests) must pass before every commit; CI runs
-them on Linux and Windows. A project hook (`.claude/settings.json`) runs `rustfmt` on each `.rs`
+them on Linux, Windows and macOS. A project hook (`.claude/settings.json`) runs `rustfmt` on each `.rs`
 file you edit. GPU tests print "Skipping …" and pass when there is no adapter: check that they
 really ran when you touch rendering.
 
@@ -51,6 +51,16 @@ really ran when you touch rendering.
   Keep iteration orders stable.
 - **Images** live in `assets/` next to the scene file; `img(...)` paths are relative `.png`
   only. `.gitignore` ignores PNGs except inside `assets/` folders.
+
+## AI assistant rules
+
+- **Tool definitions live only in `motor-tools`** (names, descriptions, schemas and world
+  logic); MCP and the assistant both use them.
+- **The assistant only gets `ToolSet::Assistant`**: no file paths, no load/save, no clearing
+  notes. Its scene changes go through `EditSession::group_apply` (one undo step per reply).
+- **Keys only through `KeyStore`** (system keychain or memory): never in scene or settings
+  files, logs, error details or on screen. Tests never use real keys or the internet; fake
+  the provider with `motor_agent::testing::FakeServer`.
 
 ## Language and copy
 

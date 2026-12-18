@@ -7,7 +7,7 @@
     <a href="https://www.rust-lang.org/"><img src="https://img.shields.io/badge/Rust-100%25_Native-09090b?style=flat-square&logo=rust&logoColor=white" alt="Rust" /></a>
     <a href="https://wgpu.rs/"><img src="https://img.shields.io/badge/Renderer-wgpu_24_(Vulkan_%2F_DX12)-2171cc?style=flat-square" alt="wgpu 24" /></a>
     <a href="https://modelcontextprotocol.io/"><img src="https://img.shields.io/badge/Protocol-MCP_stdio-1c882d?style=flat-square" alt="MCP Native" /></a>
-    <a href=".github/workflows/build.yml"><img src="https://img.shields.io/badge/Platforms-Linux_%7C_Windows-3f3f46?style=flat-square" alt="Linux & Windows" /></a>
+    <a href=".github/workflows/build.yml"><img src="https://img.shields.io/badge/Platforms-Linux_%7C_Windows_%7C_macOS-3f3f46?style=flat-square" alt="Linux, Windows & macOS" /></a>
     <a href="https://ivorbitgames.online"><img src="https://img.shields.io/badge/Studio-IV_Orbit-2171cc?style=flat-square" alt="IV Orbit" /></a>
   </p>
 
@@ -37,8 +37,8 @@
 | :--- | :--- |
 | Verbose JSON/YAML/`.tscn` scenes rewritten in full on every edit | **Ultra-compact DSL v0.1** edited via single-line **atomic patches** (`apply_patch`) |
 | Agents rely on expensive screenshots (`~1,200+` tokens) to verify geometry | **Symbolic spatial probes** (`probe_spatial`) & scripted headless `simulate` runs (`~34–110` tokens) |
-| Heavy editor UIs designed around manual scripting and deep inspector trees | **Orbit Engine Studio** — Spanish-first visual workflow (*Escena, Elementos, Ideas, Ayuda*) with full `Ctrl+Z` undo |
-| Electron / WebView wrappers with high memory overhead | **Pure Rust** (`wgpu 24` + `winit 0.30` + `egui 0.31`) targeting Vulkan (Linux) and DX12/Vulkan (Windows) |
+| Heavy editor UIs designed around manual scripting and deep inspector trees | **Orbit Engine Studio** — Spanish-first visual workflow (*Escena, Elementos, Ideas, Agentes, Ayuda*) with full `Ctrl+Z` undo |
+| Electron / WebView wrappers with high memory overhead | **Pure Rust** (`wgpu 24` + `winit 0.30` + `egui 0.31`) targeting Vulkan (Linux), DX12/Vulkan (Windows) and Metal (macOS) |
 
 ---
 
@@ -132,6 +132,22 @@ cargo run -p motor-cli -- run examples/sprites/escena.dsl --ticks 600 --inputs "
 cargo run -p motor-core --example token_bench
 ```
 
+### Live provider tests (optional)
+
+The test suite never uses real keys or the internet. Before a release, the owner can run the
+ignored tests against real providers (the provider charges for them):
+
+```bash
+# Claude
+export ORBIT_ENGINE_LIVE_ANTHROPIC_KEY=...            # optional: ORBIT_ENGINE_LIVE_ANTHROPIC_MODEL
+# Any OpenAI-compatible service
+export ORBIT_ENGINE_LIVE_OPENAI_KEY=... ORBIT_ENGINE_LIVE_OPENAI_BASE_URL=... ORBIT_ENGINE_LIVE_OPENAI_MODEL=...
+
+cargo test -p motor-agent --features test-support --test live_tests -- --ignored
+```
+
+A test without its variables returns early and says so.
+
 ---
 
 ## Orbit Engine Studio
@@ -141,6 +157,8 @@ cargo run -p motor-core --example token_bench
 - **Escena** — Live 2D/3D viewport, entity list, inspector (transform, color, physics, patrol, tags), game rules (`goal` / `hazard` / `fall`), **Play / Pause / Step / Reset**, and viewport **Pin notes** (`pin_feedback.json`).
 - **Elementos** — Define reusable game elements once with PNG sprites and horizontal sprite-sheet animations (`assets/`), preview animations live, and place linked copies that preserve per-instance overrides.
 - **Ideas** — Interactive pan/zoom **Intent Board** to organize entities, rules, and aesthetics as connected cards and export compact `intent.ir.txt` files for AI agents.
+- **Asistente** — A side panel where you ask an AI for changes. It uses the person's own account (Claude, ChatGPT, Gemini, OpenRouter or any OpenAI-compatible service) or a local model (Ollama, LM Studio). It can only touch the open game, and each reply is one undo step.
+- **Agentes** — Add, test and remove AI connections. Keys are kept in the system keychain, never in project or settings files.
 - **Ayuda** — Built-in quick guide and keyboard shortcuts (`Ctrl+Z` / `Ctrl+Shift+Z`, `Ctrl+S`, `WASD` + `Space`).
 - **Live Hot-Reload** — External edits to `.dsl` files or `assets/*.png` images (e.g., by an AI agent via MCP) automatically refresh in the viewport.
 
@@ -199,7 +217,7 @@ Or add it to your project's `.mcp.json`:
 - **[DSL v0.1 Specification (`docs/dsl-spec.md`)](docs/dsl-spec.md)** — Official scene language & atomic patch grammar
 - **[Token Benchmark (`docs/token-benchmark.md`)](docs/token-benchmark.md)** — Measured payload & token ratios vs. JSON
 - **[Contributing & Branch Workflow (`CONTRIBUTING.md`)](CONTRIBUTING.md)** — `feature/*` → `develop` → `stage` → `main`
-- **[Cross-Platform CI (`.github/workflows/build.yml`)](.github/workflows/build.yml)** — Automated format, clippy, tests & Linux/Windows release builds
+- **[Cross-Platform CI (`.github/workflows/build.yml`)](.github/workflows/build.yml)** — Automated format, clippy, tests & Linux/Windows/macOS release builds
 
 ---
 
