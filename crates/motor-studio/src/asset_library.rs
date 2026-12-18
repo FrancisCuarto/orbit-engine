@@ -79,7 +79,7 @@ pub fn import_png(src: &Path, assets_dir: &Path) -> Result<String, String> {
 
 /// Sprite-sheet guess: a strip of square frames (`64×16` → 4); otherwise a single frame.
 pub fn guess_frames(width: u32, height: u32) -> u32 {
-    if height > 0 && width > height && width % height == 0 {
+    if height > 0 && width > height && width.is_multiple_of(height) {
         width / height
     } else {
         1
