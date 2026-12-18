@@ -90,7 +90,7 @@ el formato de escena con el que va a trabajar el agente.
   con [Ver elemento] y [↺ Igual que el elemento] (habilitado solo si la copia tiene ajustes
   propios). El inspector de cualquier entidad gana el campo **Imagen** (mismo widget).
   En la lista de entidades, las copias muestran el nombre de su elemento en gris.
-- Si la escena no tiene archivo todavía, Importar dice "Guardá la escena primero" y abre
+- Si la escena no tiene archivo todavía, Importar dice "Guarda la escena primero" y abre
   "Guardar como".
 - Si falta una imagen o no se puede leer, la entidad se dibuja con su figura y color, y la
   barra de estado muestra "⚠ Falta assets/heroe.png".
