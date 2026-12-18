@@ -3,6 +3,28 @@
 use motor_core::{apply_patch, World};
 
 const PLAYING_MSG: &str = "detén el juego (Reset) para editar";
+const GROUP_MSG: &str = "espera a que el asistente termine";
+// TODO(assistant, Task 8): drop these allow(dead_code) once the controller uses groups.
+#[allow(dead_code)]
+const NO_GROUP_MSG: &str = "no hay un cambio del asistente en curso";
+
+/// Marks the undo steps made by one assistant reply.
+pub type StepTag = u64;
+
+/// A scene to go back (or forward) to, and which assistant reply made the change.
+#[derive(Debug, Clone)]
+struct Step {
+    world: World,
+    tag: Option<StepTag>,
+}
+
+/// An assistant reply in progress: its edits become one undo step when it ends.
+#[allow(dead_code)]
+#[derive(Debug, Clone)]
+struct Group {
+    tag: StepTag,
+    base: World,
+}
 
 /// Owns the scene being edited. Edits go through [`apply_patch`]; each successful edit
 /// stores the previous scene for undo. While a Play session is active, edits are blocked
@@ -10,10 +32,11 @@ const PLAYING_MSG: &str = "detén el juego (Reset) para editar";
 #[derive(Debug, Clone)]
 pub struct EditSession {
     world: World,
-    undo: Vec<World>,
-    redo: Vec<World>,
+    undo: Vec<Step>,
+    redo: Vec<Step>,
     preview_base: Option<World>,
     play_snapshot: Option<World>,
+    group: Option<Group>,
     dirty: bool,
 }
 
@@ -27,6 +50,7 @@ impl EditSession {
             redo: Vec::new(),
             preview_base: None,
             play_snapshot: None,
+            group: None,
             dirty: false,
         }
     }
@@ -42,13 +66,16 @@ impl EditSession {
 
     /// Applies `patch` as one undoable step (after committing any pending preview).
     pub fn apply(&mut self, patch: &str) -> Result<String, String> {
+        if self.is_grouping() {
+            return Err(GROUP_MSG.to_string());
+        }
         if !self.can_edit() {
             return Err(PLAYING_MSG.to_string());
         }
         self.commit_preview();
         let before = self.world.clone();
         let summary = apply_patch(&mut self.world, patch).map_err(|e| e.to_string())?;
-        self.push_undo(before);
+        self.push_undo(before, None);
         Ok(summary)
     }
 
@@ -58,6 +85,9 @@ impl EditSession {
     /// never leak into the result (an element dragged through a copy's own size must not
     /// swallow that copy's difference).
     pub fn preview(&mut self, patch: &str) -> Result<String, String> {
+        if self.is_grouping() {
+            return Err(GROUP_MSG.to_string());
+        }
         if !self.can_edit() {
             return Err(PLAYING_MSG.to_string());
         }
@@ -75,33 +105,96 @@ impl EditSession {
 
     pub fn commit_preview(&mut self) {
         if let Some(base) = self.preview_base.take() {
-            self.push_undo(base);
+            self.push_undo(base, None);
         }
     }
 
     pub fn undo(&mut self) -> bool {
-        if !self.can_edit() {
+        if !self.can_edit() || self.is_grouping() {
             return false;
         }
         self.commit_preview();
         let Some(prev) = self.undo.pop() else {
             return false;
         };
-        self.redo.push(std::mem::replace(&mut self.world, prev));
+        let current = std::mem::replace(&mut self.world, prev.world);
+        self.redo.push(Step {
+            world: current,
+            tag: prev.tag,
+        });
         self.dirty = true;
         true
     }
 
     pub fn redo(&mut self) -> bool {
-        if !self.can_edit() {
+        if !self.can_edit() || self.is_grouping() {
             return false;
         }
         let Some(next) = self.redo.pop() else {
             return false;
         };
-        self.undo.push(std::mem::replace(&mut self.world, next));
+        let current = std::mem::replace(&mut self.world, next.world);
+        self.undo.push(Step {
+            world: current,
+            tag: next.tag,
+        });
         self.dirty = true;
         true
+    }
+
+    /// Starts collecting an assistant reply's edits into one undo step. While a group is
+    /// open, manual edits, undo and redo are refused so the two never mix.
+    #[allow(dead_code)]
+    pub fn begin_group(&mut self, tag: StepTag) {
+        if self.group.is_some() {
+            return;
+        }
+        self.commit_preview();
+        self.group = Some(Group {
+            tag,
+            base: self.world.clone(),
+        });
+    }
+
+    /// Applies an assistant patch inside the open group (atomic, like [`EditSession::apply`]).
+    #[allow(dead_code)]
+    pub fn group_apply(&mut self, patch: &str) -> Result<String, String> {
+        if self.group.is_none() {
+            return Err(NO_GROUP_MSG.to_string());
+        }
+        if !self.can_edit() {
+            return Err(PLAYING_MSG.to_string());
+        }
+        apply_patch(&mut self.world, patch).map_err(|e| e.to_string())
+    }
+
+    /// Closes the group. Returns true if it changed the scene (one tagged undo step added).
+    #[allow(dead_code)]
+    pub fn end_group(&mut self) -> bool {
+        let Some(group) = self.group.take() else {
+            return false;
+        };
+        if group.base == self.world {
+            return false;
+        }
+        self.push_undo(group.base, Some(group.tag));
+        true
+    }
+
+    pub fn is_grouping(&self) -> bool {
+        self.group.is_some()
+    }
+
+    /// The assistant reply that made the latest undo step, if any.
+    #[allow(dead_code)]
+    pub fn last_step_tag(&self) -> Option<StepTag> {
+        self.undo.last().and_then(|step| step.tag)
+    }
+
+    /// Undoes the latest step only if that assistant reply made it.
+    #[allow(dead_code)]
+    pub fn undo_tagged(&mut self, tag: StepTag) -> bool {
+        self.last_step_tag() == Some(tag) && self.undo()
     }
 
     pub fn can_edit(&self) -> bool {
@@ -109,11 +202,13 @@ impl EditSession {
     }
 
     pub fn can_undo(&self) -> bool {
-        self.can_edit() && (!self.undo.is_empty() || self.preview_base.is_some())
+        self.can_edit()
+            && !self.is_grouping()
+            && (!self.undo.is_empty() || self.preview_base.is_some())
     }
 
     pub fn can_redo(&self) -> bool {
-        self.can_edit() && !self.redo.is_empty()
+        self.can_edit() && !self.is_grouping() && !self.redo.is_empty()
     }
 
     /// Takes the pre-Play snapshot (once) so Reset can restore it.
@@ -152,8 +247,8 @@ impl EditSession {
         *self = Self::new(world);
     }
 
-    fn push_undo(&mut self, before: World) {
-        self.undo.push(before);
+    fn push_undo(&mut self, before: World, tag: Option<StepTag>) {
+        self.undo.push(Step { world: before, tag });
         if self.undo.len() > Self::MAX_HISTORY {
             self.undo.remove(0);
         }
@@ -196,6 +291,91 @@ mod tests {
 
     fn x(s: &EditSession) -> f32 {
         s.world().get_entity("a").unwrap().transform.pos.x
+    }
+
+    fn has(s: &EditSession, id: &str) -> bool {
+        s.world().get_entity(id).is_some()
+    }
+
+    #[test]
+    fn a_group_is_one_undo_step() {
+        let mut s = EditSession::new(base());
+        s.begin_group(1);
+        assert!(s.is_grouping());
+        for id in ["b", "c", "d"] {
+            s.group_apply(&format!("e {id} @box(1,1,1) at(1,0,0)"))
+                .unwrap();
+        }
+        assert!(s.end_group());
+        assert!(!s.is_grouping());
+        assert!(s.is_dirty());
+        assert_eq!(s.last_step_tag(), Some(1));
+
+        assert!(s.undo());
+        assert!(!has(&s, "b") && !has(&s, "c") && !has(&s, "d"));
+        assert!(!s.can_undo(), "the whole group was a single step");
+        assert!(s.redo());
+        assert!(has(&s, "b") && has(&s, "c") && has(&s, "d"));
+    }
+
+    #[test]
+    fn a_group_without_changes_adds_no_step() {
+        let mut s = EditSession::new(base());
+        s.begin_group(2);
+        assert!(s.group_apply("e x @nope").is_err());
+        assert!(!s.end_group());
+        assert!(!s.can_undo());
+        assert!(!s.is_dirty());
+        assert_eq!(s.last_step_tag(), None);
+    }
+
+    #[test]
+    fn manual_edits_and_undo_are_blocked_while_grouping() {
+        let mut s = EditSession::new(base());
+        s.apply("p a at(1,0,0)").unwrap();
+        s.begin_group(3);
+        assert_eq!(
+            s.apply("p a at(5,0,0)").unwrap_err(),
+            "espera a que el asistente termine"
+        );
+        assert!(s.preview("p a at(5,0,0)").is_err());
+        assert!(!s.can_undo());
+        assert!(!s.undo());
+        assert!(!s.can_redo());
+        assert_eq!(x(&s), 1.0);
+        s.group_apply("p a at(2,0,0)").unwrap();
+        assert!(s.end_group());
+        assert_eq!(x(&s), 2.0);
+        assert!(s.undo());
+        assert_eq!(x(&s), 1.0, "undo goes back to before the group");
+    }
+
+    #[test]
+    fn group_apply_needs_a_group_and_no_play() {
+        let mut s = EditSession::new(base());
+        assert!(s.group_apply("p a at(1,0,0)").is_err());
+        s.start_play();
+        s.begin_group(4);
+        assert!(s.group_apply("p a at(1,0,0)").is_err());
+        assert!(!s.end_group());
+    }
+
+    #[test]
+    fn undo_tagged_only_undoes_the_latest_step() {
+        let mut s = EditSession::new(base());
+        s.begin_group(7);
+        s.group_apply("e b @box(1,1,1) at(1,0,0)").unwrap();
+        assert!(s.end_group());
+        s.apply("p a at(3,0,0)").unwrap();
+        assert_eq!(s.last_step_tag(), None);
+        assert!(!s.undo_tagged(7));
+        assert!(has(&s, "b"));
+
+        assert!(s.undo());
+        assert_eq!(s.last_step_tag(), Some(7));
+        assert!(s.undo_tagged(7));
+        assert!(!has(&s, "b"));
+        assert!(!s.undo_tagged(7));
     }
 
     #[test]
