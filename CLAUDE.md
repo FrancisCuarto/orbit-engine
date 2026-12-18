@@ -1,0 +1,74 @@
+# AIFENGINE — notes for AI agents
+
+AIFENGINE is a native Rust 2D/3D game engine built for AI agents (compact scene DSL, MCP
+server) and for people who don't program (AIFENGINE Studio, a desktop editor in Spanish).
+
+- The engine is called **AIFENGINE** everywhere: code, UI, docs, commits, PRs. The crates keep
+  their `motor-*` names; don't rename them.
+- Read `README.md` (architecture, MCP setup), `docs/dsl-spec.md` (scene language) and
+  `docs/studio.md` (Studio user guide) before larger changes.
+
+## Workspace
+
+| Crate | What lives there |
+| --- | --- |
+| `crates/motor-core` | World types, DSL parser/serializer (`dsl.rs`), atomic patches (`patch.rs`), elements and copies (`element.rs`), deterministic simulation (`sim.rs`), probes, asset paths (`assets.rs`). No GPU, no image decoding. |
+| `crates/motor-render` | wgpu 24 renderer, WGSL shader, camera/picking, sprite textures (`textures.rs`), offscreen PNG capture. |
+| `crates/motor-cli` | `motor-cli run` (headless play-test) and `motor-cli mcp` (stdio MCP server, tools in `src/mcp.rs`). |
+| `crates/motor-studio` | Studio: winit 0.30 + egui 0.31. Tabs Escena / Elementos / Ideas / Ayuda. |
+
+## Commands
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo run -p motor-studio -- examples/sprites/escena.dsl
+cargo run -p motor-cli -- run examples/minigame.dsl --ticks 600 --inputs "0-500:right,60-70:jump"
+```
+
+All three checks (fmt, clippy with `-D warnings`, tests) must pass before every commit; CI runs
+them on Linux and Windows. A project hook (`.claude/settings.json`) runs `rustfmt` on each `.rs`
+file you edit. GPU tests print "Skipping …" and pass when there is no adapter: check that they
+really ran when you touch rendering.
+
+## Rules that keep the design intact
+
+- **Every scene change is a DSL patch.** Agents use `apply_patch` (MCP); Studio builds patch
+  strings (`motor-studio/src/patches.rs`) and sends them through `EditSession::apply` (one undo
+  step) or `EditSession::preview` + `commit_preview` (drags). Never mutate the `World` directly
+  from Studio UI code; only the Play loop and reloading the file from disk do that. This is
+  what makes every edit undoable.
+- **Patches are atomic**: a failing line leaves the world untouched.
+- **The serializer is canonical**: `parse_dsl(serialize_dsl(w))` must round-trip. When the DSL
+  grammar changes, update parser, serializer, `docs/dsl-spec.md`, the `apply_patch` tool
+  description in `motor-cli/src/mcp.rs`, and tests, together.
+- **Copies of elements** store only their differences from the element (`override_tokens`).
+  Replacing an element must keep each copy's own differences.
+- **The simulation is deterministic** (fixed 1/60 s step; scripted input replays exactly).
+  Keep iteration orders stable.
+- **Images** live in `assets/` next to the scene file; `img(...)` paths are relative `.png`
+  only. `.gitignore` ignores PNGs except inside `assets/` folders.
+
+## Language and copy
+
+- Studio UI text, `docs/studio.md` and the Ayuda tab: Spanish, `tú` form ("Guarda la escena
+  primero"). README, `docs/dsl-spec.md`, code and comments: English.
+- The users are non-programmers: UI messages say what happened and what to do next, without
+  jargon.
+- egui's default font lacks some symbols (🧩 and ✕ don't render). Check that a new glyph
+  renders before you use it; `×` works.
+
+## Tests
+
+- Test first (red, then green). Use real code and real files (temp dirs), not mocks.
+- Core tests must not need a GPU or the `image` crate; render tests go in
+  `crates/motor-render/tests/`.
+
+## Git workflow (see `CONTRIBUTING.md`)
+
+- `feature/*`, `fix/*` or `docs/*` branches from `develop`; PR into `develop`; then
+  `develop` → `stage` → `main`. Never commit directly to `develop`, `stage` or `main`.
+- Merging and promotions need the repository owner's OK.
+- Conventional commit subjects: `feat(studio): …`, `fix(core): …`, `docs: …`.
+- Designs and implementation plans go in `docs/superpowers/specs/` and `docs/superpowers/plans/`.
