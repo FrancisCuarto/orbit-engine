@@ -56,3 +56,4 @@ los binarios para Linux y Windows en cada push y Pull Request a `main`, `stage` 
 - Lenguaje de escenas (DSL): [`docs/dsl-spec.md`](docs/dsl-spec.md)
 - Benchmark de tokens: [`docs/token-benchmark.md`](docs/token-benchmark.md)
 - Diseños y planes de cada proyecto: [`docs/superpowers/`](docs/superpowers/)
+- Reglas para agentes de IA que trabajan en el repo: [`CLAUDE.md`](CLAUDE.md)

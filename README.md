@@ -75,6 +75,7 @@ Or add to `.mcp.json`:
 The server negotiates MCP protocol revisions `2025-11-25`, `2025-06-18`, `2025-03-26` and `2024-11-05`.
 
 ## Documentation
+- [Notes for AI agents working on AIFENGINE](CLAUDE.md)
 - [Studio user guide (Spanish)](docs/studio.md)
 - [Branches & release workflow (Spanish)](CONTRIBUTING.md)
 - [DSL v0.1 Specification](docs/dsl-spec.md)
