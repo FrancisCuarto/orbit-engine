@@ -111,6 +111,12 @@ pub fn get_entity_state(world: &World, id: &str) -> Option<String> {
     if !e.tags.is_empty() {
         s.push_str(&format!(" tags=[{}]", e.tags.join(",")));
     }
+    if let Some(element) = &e.element {
+        s.push_str(&format!(" element={element}"));
+    }
+    if let Some(sprite) = &e.sprite {
+        s.push_str(&format!(" img={}", sprite.file));
+    }
     Some(s)
 }
 

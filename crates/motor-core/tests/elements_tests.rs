@@ -6,8 +6,9 @@ use glam::{Vec2, Vec3};
 use motor_core::assets::validate_asset_path;
 use motor_core::feedback::assets_dir;
 use motor_core::{
-    apply_patch, format_hex_color, format_sprite, has_overrides, override_tokens, parse_dsl,
-    serialize_dsl, serialize_dsl_filtered, validate_element_name, MotorError, Shape, Sprite,
+    apply_patch, format_hex_color, format_sprite, get_entity_state, has_overrides, override_tokens,
+    parse_dsl, serialize_dsl, serialize_dsl_filtered, step, validate_element_name, InputState,
+    MotorError, Shape, Sprite,
 };
 
 const CAVE: &str = "scene cueva mode=2d bg=#121218
@@ -181,4 +182,33 @@ fn failed_element_patch_leaves_world_untouched() {
     let before = w.clone();
     assert!(apply_patch(&mut w, "def murcielago @rect(5,5)\ne x :nope at(0,0)").is_err());
     assert_eq!(w, before);
+}
+
+#[test]
+fn facing_follows_input_and_patrol_direction() {
+    let mut w = parse_dsl(
+        "scene t mode=2d\ne p @rect(1,1) at(0,5) +dyn +ctrl_basic\ne b @rect(1,1) at(0,0) +patrol(0,0,0..1,0,0 v=6)",
+    )
+    .unwrap();
+    w.input.left = true;
+    step(&mut w, 1.0 / 60.0);
+    assert!(w.get_entity("p").unwrap().facing_left);
+    w.input = InputState::default();
+    step(&mut w, 1.0 / 60.0);
+    assert!(w.get_entity("p").unwrap().facing_left); // keeps last facing
+    assert!(!w.get_entity("b").unwrap().facing_left); // patrol going +x
+    for _ in 0..10 {
+        step(&mut w, 1.0 / 60.0); // reached the end, going back
+    }
+    assert!(w.get_entity("b").unwrap().facing_left);
+}
+
+#[test]
+fn entity_probe_mentions_element_and_image() {
+    let w = parse_dsl(CAVE).unwrap();
+    let s = get_entity_state(&w, "bat1").unwrap();
+    assert!(
+        s.contains("element=murcielago") && s.contains("img=bat.png"),
+        "{s}"
+    );
 }

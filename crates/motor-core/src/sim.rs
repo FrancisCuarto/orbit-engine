@@ -97,6 +97,10 @@ pub fn step(world: &mut World, dt: f32) {
                 let new_pos = patrol.start.lerp(patrol.end, patrol.progress);
                 deltas[idx] = new_pos - entity.transform.pos;
                 entity.transform.pos = new_pos;
+                let dx = patrol.end.x - patrol.start.x;
+                if dx.abs() >= 1e-6 {
+                    entity.facing_left = (dx < 0.0) == patrol.forward;
+                }
             }
         }
     }
@@ -230,6 +234,9 @@ fn apply_controllers(world: &mut World, dt: f32, is_2d: bool) {
         let Some(ctrl) = entity.controller else {
             continue;
         };
+        if dir.x != 0.0 {
+            entity.facing_left = dir.x < 0.0;
+        }
         if entity.physics.is_dynamic {
             entity.physics.velocity.x = dir.x * ctrl.speed;
             if !is_2d {
