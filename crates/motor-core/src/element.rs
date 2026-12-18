@@ -2,7 +2,7 @@
 
 use glam::Vec3;
 
-use crate::dsl::{format_hex_color, format_shape, format_sprite};
+use crate::dsl::{apply_look_token, format_hex_color, format_shape, format_sprite};
 use crate::types::{BasicController, ElementDef, Entity, Shape};
 
 impl ElementDef {
@@ -98,6 +98,17 @@ pub fn override_tokens(def: &ElementDef, e: &Entity) -> Vec<String> {
         }
     }
     out
+}
+
+/// Moves the copy `e` from element version `old` to `new`, keeping its own overrides:
+/// fields that matched `old` follow `new`, fields that differed stay as they were.
+pub(crate) fn rebase(e: &mut Entity, old: &ElementDef, new: &ElementDef) -> Result<(), String> {
+    let overrides = override_tokens(old, e);
+    new.apply_to(e);
+    for tok in &overrides {
+        apply_look_token(e, tok)?;
+    }
+    Ok(())
 }
 
 /// True when the copy `e` differs from `def` in any element-controlled field.

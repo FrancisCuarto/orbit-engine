@@ -2,11 +2,12 @@
 
 use std::path::{Path, PathBuf};
 
+use glam::{Vec2, Vec3};
 use motor_core::assets::validate_asset_path;
 use motor_core::feedback::assets_dir;
 use motor_core::{
-    apply_patch, format_sprite, override_tokens, parse_dsl, serialize_dsl, serialize_dsl_filtered,
-    validate_element_name, Sprite,
+    apply_patch, format_hex_color, format_sprite, has_overrides, override_tokens, parse_dsl,
+    serialize_dsl, serialize_dsl_filtered, validate_element_name, MotorError, Shape, Sprite,
 };
 
 const CAVE: &str = "scene cueva mode=2d bg=#121218
@@ -122,4 +123,62 @@ fn filtered_slice_includes_used_defs_and_matches_element_name() {
     let s = serialize_dsl_filtered(&w, Some("murcielago"));
     assert!(s.contains("def murcielago") && s.contains("e bat1") && s.contains("e bat2"));
     assert!(!s.contains("def heroe") && !s.contains("e p1"));
+}
+
+#[test]
+fn replacing_element_updates_copies_but_keeps_their_overrides() {
+    let mut w = parse_dsl(CAVE).unwrap();
+    let r = apply_patch(
+        &mut w,
+        "def murcielago @rect(2,1) col(#00ff00) img(bat2.png) +hazard +volador",
+    )
+    .unwrap();
+    assert!(r.contains("defs:1"), "{r}");
+    let (b1, b2) = (w.get_entity("bat1").unwrap(), w.get_entity("bat2").unwrap());
+    assert_eq!(
+        b1.shape,
+        Shape::Rect {
+            size: Vec2::new(2.0, 1.0)
+        }
+    );
+    assert_eq!(b1.sprite.as_ref().unwrap().file, "bat2.png");
+    assert!(b1.has_tag("volador") && b1.has_tag("hazard"));
+    assert_eq!(format_hex_color(b2.color), "#ff0000"); // own color kept
+    assert!(!b2.has_tag("hazard") && b2.has_tag("volador")); // own removal kept
+    assert!(b1.patrol.is_some()); // per-copy data kept
+}
+
+#[test]
+fn link_resets_copy_and_delete_detaches() {
+    let mut w = parse_dsl(CAVE).unwrap();
+    apply_patch(&mut w, "p bat2 :murcielago").unwrap();
+    assert!(!has_overrides(
+        w.element("murcielago").unwrap(),
+        w.get_entity("bat2").unwrap()
+    ));
+    assert_eq!(
+        w.get_entity("bat2").unwrap().transform.pos,
+        Vec3::new(9.0, 3.0, 0.0)
+    );
+    apply_patch(&mut w, "d :murcielago").unwrap();
+    assert!(w.element("murcielago").is_none());
+    let b = w.get_entity("bat1").unwrap();
+    assert!(b.element.is_none() && b.sprite.is_some() && b.has_tag("hazard"));
+    assert!(serialize_dsl(&w).contains("e bat1 @rect(1,0.6) at(4,3) img(bat.png frames=2)"));
+    assert!(matches!(
+        apply_patch(&mut w, "d :nope"),
+        Err(MotorError::ElementNotFound(_))
+    ));
+    assert!(matches!(
+        apply_patch(&mut w, "p p1 :nope"),
+        Err(MotorError::ElementNotFound(_))
+    ));
+}
+
+#[test]
+fn failed_element_patch_leaves_world_untouched() {
+    let mut w = parse_dsl(CAVE).unwrap();
+    let before = w.clone();
+    assert!(apply_patch(&mut w, "def murcielago @rect(5,5)\ne x :nope at(0,0)").is_err());
+    assert_eq!(w, before);
 }

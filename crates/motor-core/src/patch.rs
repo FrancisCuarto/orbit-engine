@@ -1,17 +1,20 @@
 use crate::dsl::{
-    apply_look_token, parse_entity_tokens, parse_f32, parse_hex_color, parse_pos,
+    apply_look_token, parse_def_tokens, parse_entity_tokens, parse_f32, parse_hex_color, parse_pos,
     parse_rule_tokens, parse_scene_tokens, parse_vec3, strip_func, tokenize_line,
 };
+use crate::element::rebase;
 use crate::error::MotorError;
-use crate::types::{Rule, World};
+use crate::types::{ElementDef, Rule, World};
 
 /// Applies a single-line or multi-line patch to `world` atomically: either every line
 /// applies, or `world` is left untouched and the first error is returned.
 ///
 /// Supported commands:
-/// - `e <id> ...` (add entity)
-/// - `p <id> ...` (patch existing entity, incl. `@shape(...)` to change its shape)
-/// - `d <id>` (delete entity)
+/// - `def <name> ...` (create or replace an element; copies keep their own overrides)
+/// - `e <id> ...` / `e <id> :<element> ...` (add entity / copy of an element)
+/// - `p <id> ...` (patch existing entity, incl. `@shape(...)`, `img(...)`, `-img`, and
+///   `:<element>` to link it to an element and reset it to the element's look)
+/// - `d <id>` (delete entity) / `d :<element>` (delete element; its copies become plain)
 /// - `scene <name> [mode=2d|3d] [bg=#rrggbb]` (update scene config)
 /// - `on <goal|hazard|oob> -> <win|lose|respawn|none>` (set/remove gameplay rule)
 pub fn apply_patch(world: &mut World, patch: &str) -> Result<String, MotorError> {
@@ -27,6 +30,7 @@ fn apply_patch_in_place(world: &mut World, patch: &str) -> Result<String, MotorE
     let mut deleted: usize = 0;
     let mut scene_updated = false;
     let mut rules: usize = 0;
+    let mut defs: usize = 0;
 
     for (idx, raw_line) in patch.lines().enumerate() {
         let line_num = idx + 1;
@@ -57,6 +61,18 @@ fn apply_patch_in_place(world: &mut World, patch: &str) -> Result<String, MotorE
                 world.entities.push(entity);
                 added += 1;
             }
+            "def" => {
+                let def =
+                    parse_def_tokens(&tokens[1..]).map_err(|msg| MotorError::InvalidPatch {
+                        line: line_num,
+                        msg,
+                    })?;
+                upsert_element(world, def).map_err(|msg| MotorError::InvalidPatch {
+                    line: line_num,
+                    msg,
+                })?;
+                defs += 1;
+            }
             "p" => {
                 apply_entity_patch(world, &tokens[1..], line_num)?;
                 patched += 1;
@@ -69,6 +85,11 @@ fn apply_patch_in_place(world: &mut World, patch: &str) -> Result<String, MotorE
                     });
                 }
                 let id = &tokens[1];
+                if let Some(name) = id.strip_prefix(':') {
+                    delete_element(world, name)?;
+                    defs += 1;
+                    continue;
+                }
                 let pos = world
                     .entities
                     .iter()
@@ -120,12 +141,48 @@ fn apply_patch_in_place(world: &mut World, patch: &str) -> Result<String, MotorE
     if rules > 0 {
         summary.push(format!("rules:{rules}"));
     }
+    if defs > 0 {
+        summary.push(format!("defs:{defs}"));
+    }
 
     if summary.is_empty() {
         Ok("ok: no-op".to_string())
     } else {
         Ok(format!("ok: {}", summary.join(" ")))
     }
+}
+
+/// Adds `def`, or replaces the element with the same name and rebases its copies.
+fn upsert_element(world: &mut World, def: ElementDef) -> Result<(), String> {
+    let Some(idx) = world.elements.iter().position(|d| d.name == def.name) else {
+        world.elements.push(def);
+        return Ok(());
+    };
+    let old = std::mem::replace(&mut world.elements[idx], def.clone());
+    for e in world
+        .entities
+        .iter_mut()
+        .filter(|e| e.element.as_deref() == Some(def.name.as_str()))
+    {
+        rebase(e, &old, &def)?;
+    }
+    Ok(())
+}
+
+/// Removes an element; its copies keep their current look as plain entities.
+fn delete_element(world: &mut World, name: &str) -> Result<(), MotorError> {
+    let idx = world
+        .elements
+        .iter()
+        .position(|d| d.name == name)
+        .ok_or_else(|| MotorError::ElementNotFound(name.to_string()))?;
+    world.elements.remove(idx);
+    for e in &mut world.entities {
+        if e.element.as_deref() == Some(name) {
+            e.element = None;
+        }
+    }
+    Ok(())
 }
 
 fn apply_entity_patch(
@@ -141,12 +198,26 @@ fn apply_entity_patch(
     }
 
     let id = &tokens[0];
+    let link = tokens[1..]
+        .iter()
+        .find_map(|t| t.strip_prefix(':'))
+        .map(|name| {
+            world
+                .element(name)
+                .cloned()
+                .ok_or_else(|| MotorError::ElementNotFound(name.to_string()))
+        })
+        .transpose()?;
     let entity = world
         .get_entity_mut(id)
         .ok_or_else(|| MotorError::EntityNotFound(id.clone()))?;
 
     for tok in &tokens[1..] {
-        if let Some(inner) = strip_func(tok, "at") {
+        if tok.starts_with(':') {
+            if let Some(def) = &link {
+                def.apply_to(entity);
+            }
+        } else if let Some(inner) = strip_func(tok, "at") {
             entity.transform.pos = parse_pos(inner).map_err(|msg| MotorError::InvalidPatch {
                 line: line_num,
                 msg,
