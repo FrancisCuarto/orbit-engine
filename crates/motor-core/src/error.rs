@@ -21,6 +21,9 @@ pub enum MotorError {
     #[error("invalid number '{0}'")]
     InvalidNumber(String),
 
-    #[error("unknown command '{0}', expected scene|e|p|d|on")]
+    #[error("element '{0}' not found")]
+    ElementNotFound(String),
+
+    #[error("unknown command '{0}', expected scene|def|e|p|d|on")]
     UnknownCommand(String),
 }

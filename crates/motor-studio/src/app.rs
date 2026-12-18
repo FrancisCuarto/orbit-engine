@@ -1,11 +1,10 @@
-use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use egui::{Color32, Key, Modifiers, Sense, Vec2 as EguiVec2};
 use glam::{Vec2, Vec3};
-use motor_core::feedback::{feedback_dir, INTENT_IR_FILE, PIN_FEEDBACK_FILE};
+use motor_core::feedback::{assets_dir, feedback_dir, INTENT_IR_FILE, PIN_FEEDBACK_FILE};
 use motor_core::{parse_dsl, serialize_dsl, step, GameStatus, InputState, SceneMode, World};
 use motor_render::{pick_entity, Camera, MotorRenderer};
 use winit::application::ApplicationHandler;
@@ -14,7 +13,9 @@ use winit::event::WindowEvent;
 use winit::event_loop::ActiveEventLoop;
 use winit::window::{Window, WindowId};
 
+use crate::asset_library::AssetLibrary;
 use crate::edit::{reload_action, valid_selection, EditSession, ReloadAction};
+use crate::elements_tab::{import_into_library, ElementsAction, ElementsTab};
 use crate::intent_board::IntentBoard;
 
 const FIXED_DT: f32 = 1.0 / 60.0;
@@ -24,16 +25,18 @@ const DEFAULT_SAVE_NAME: &str = "escena.dsl";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Tab {
     Escena,
+    Elementos,
     Ideas,
     Ayuda,
 }
 
 impl Tab {
-    const ALL: [Tab; 3] = [Tab::Escena, Tab::Ideas, Tab::Ayuda];
+    const ALL: [Tab; 4] = [Tab::Escena, Tab::Elementos, Tab::Ideas, Tab::Ayuda];
 
     fn label(self) -> &'static str {
         match self {
             Tab::Escena => "Escena",
+            Tab::Elementos => "Elementos",
             Tab::Ideas => "Ideas",
             Tab::Ayuda => "Ayuda",
         }
@@ -78,6 +81,12 @@ pub struct StudioState {
     /// The window was asked to close while there were unsaved edits.
     confirm_exit: bool,
     exit_requested: bool,
+    /// PNG files of the scene's `assets/` folder.
+    assets: AssetLibrary,
+    elements_tab: ElementsTab,
+    /// Sprite files the renderer could not draw in the last frame.
+    missing_assets: Vec<String>,
+    last_asset_refresh: Instant,
 }
 
 pub struct StudioApp {
@@ -117,6 +126,8 @@ impl StudioApp {
         }
 
         let camera = Camera::for_mode(world.config.mode);
+        let mut assets = AssetLibrary::default();
+        assets.set_dir(scene_assets_dir(resolved_path.as_deref()));
 
         Self {
             gpu: None,
@@ -139,6 +150,10 @@ impl StudioApp {
                 reload_prompt: false,
                 confirm_exit: false,
                 exit_requested: false,
+                assets,
+                elements_tab: ElementsTab::default(),
+                missing_assets: Vec::new(),
+                last_asset_refresh: Instant::now(),
             },
         }
     }
@@ -188,14 +203,21 @@ impl StudioApp {
         }
 
         // Render 2D/3D world into the offscreen viewport texture
-        let shown = highlighted(self.state.session.world(), self.state.selected.as_deref());
-        gpu.motor_renderer.render_to_view(
-            &shown,
+        let renderer = &mut gpu.motor_renderer;
+        renderer.set_assets_dir(self.state.assets.dir().map(Path::to_path_buf));
+        if self.state.last_asset_refresh.elapsed() >= HOT_RELOAD_INTERVAL {
+            renderer.refresh_assets();
+            self.state.last_asset_refresh = Instant::now();
+        }
+        renderer.set_highlight(self.state.selected.as_deref());
+        renderer.render_to_view(
+            self.state.session.world(),
             &self.state.camera,
             &gpu.viewport_view,
             gpu.viewport_size[0],
             gpu.viewport_size[1],
         );
+        self.state.missing_assets = renderer.missing_assets();
 
         let surface_texture = match gpu.surface.get_current_texture() {
             Ok(frame) => frame,
@@ -380,6 +402,7 @@ impl StudioState {
                 // Our own write must not look like an external change.
                 self.last_mtime = file_mtime(&path);
                 self.scene_status = format!("Guardado: {}", path.display());
+                self.assets.set_dir(scene_assets_dir(Some(&path)));
                 self.scene_path = Some(path);
             }
             Err(err) => {
@@ -469,28 +492,56 @@ impl StudioState {
             self.reload_banner(ctx);
         }
         self.status_bar(ctx);
+        self.import_dropped_files(ctx);
 
+        let spawn_at = match self.camera.mode {
+            SceneMode::D3 => self.camera.target,
+            SceneMode::D2 => Vec3::new(self.camera.pan.x, self.camera.pan.y, 0.0),
+        };
         match self.tab {
             Tab::Escena => {
                 let pin_path = self.feedback_path(PIN_FEEDBACK_FILE);
-                let spawn_at = match self.camera.mode {
-                    SceneMode::D3 => self.camera.target,
-                    SceneMode::D2 => Vec3::new(self.camera.pan.x, self.camera.pan.y, 0.0),
-                };
                 egui::SidePanel::left("scene_panel")
                     .default_width(320.0)
                     .min_width(260.0)
                     .show(ctx, |ui| {
-                        crate::scene_panel::ui(
+                        if let Some(element) = crate::scene_panel::ui(
                             ui,
                             &mut self.session,
                             &mut self.selected,
                             &mut self.scene_status,
                             &pin_path,
                             spawn_at,
-                        );
+                            self.assets.files(),
+                        ) {
+                            self.elements_tab.selected = Some(element);
+                            self.tab = Tab::Elementos;
+                        }
                     });
                 self.viewport(ctx, viewport_tex_id);
+            }
+            Tab::Elementos => {
+                let action = egui::CentralPanel::default()
+                    .show(ctx, |ui| {
+                        self.elements_tab.ui(
+                            ui,
+                            &mut self.session,
+                            &mut self.assets,
+                            &mut self.scene_status,
+                            spawn_at,
+                        )
+                    })
+                    .inner;
+                match action {
+                    ElementsAction::None => {}
+                    ElementsAction::GoToScene { select } => {
+                        self.tab = Tab::Escena;
+                        self.selected = Some(select);
+                    }
+                    ElementsAction::AskSaveFirst => {
+                        self.save_dialog = Some(DEFAULT_SAVE_NAME.to_string());
+                    }
+                }
             }
             Tab::Ideas => {
                 egui::CentralPanel::default().show(ctx, |ui| {
@@ -507,6 +558,22 @@ impl StudioState {
 
         self.save_window(ctx);
         self.exit_window(ctx);
+    }
+
+    /// PNG files dropped on the window go to `assets/` (where the platform supports it).
+    fn import_dropped_files(&mut self, ctx: &egui::Context) {
+        let dropped: Vec<PathBuf> = ctx.input(|i| {
+            i.raw
+                .dropped_files
+                .iter()
+                .filter_map(|f| f.path.clone())
+                .collect()
+        });
+        if !dropped.is_empty()
+            && !import_into_library(&dropped, &mut self.assets, &mut self.scene_status)
+        {
+            self.save_dialog = Some(DEFAULT_SAVE_NAME.to_string());
+        }
     }
 
     fn toolbar(&mut self, ctx: &egui::Context) {
@@ -638,6 +705,11 @@ impl StudioState {
                 ui.separator();
                 ui.small("WASD/flechas + Espacio para jugar");
                 ui.separator();
+                if let Some(warning) = missing_assets_label(&self.missing_assets) {
+                    ui.colored_label(Color32::from_rgb(240, 190, 80), warning)
+                        .on_hover_text("Esas entidades se ven con su figura y color");
+                    ui.separator();
+                }
                 ui.label(&self.scene_status);
             });
         });
@@ -940,18 +1012,21 @@ fn create_viewport_texture(
     (texture, view)
 }
 
-/// Returns the world to draw, with the selected entity's color lightened.
-fn highlighted<'a>(world: &'a World, selected: Option<&str>) -> Cow<'a, World> {
-    let Some(id) = selected else {
-        return Cow::Borrowed(world);
-    };
-    let mut copy = world.clone();
-    if let Some(e) = copy.get_entity_mut(id) {
-        for c in &mut e.color[..3] {
-            *c += (1.0 - *c) * 0.45;
-        }
+/// The `assets/` folder next to the scene file, if there is one.
+fn scene_assets_dir(scene_path: Option<&Path>) -> Option<PathBuf> {
+    scene_path.map(|p| assets_dir(Some(p)))
+}
+
+/// Status-bar warning for sprite files that could not be drawn.
+fn missing_assets_label(missing: &[String]) -> Option<String> {
+    match missing {
+        [] => None,
+        [one] => Some(format!("⚠ Falta assets/{one}")),
+        [first, ..] => Some(format!(
+            "⚠ Faltan {} imágenes (assets/{first}, …)",
+            missing.len()
+        )),
     }
-    Cow::Owned(copy)
 }
 
 fn file_mtime(path: &Path) -> Option<SystemTime> {
@@ -1036,6 +1111,25 @@ mod tests {
             });
         });
         (clicked, down)
+    }
+
+    #[test]
+    fn tabs_in_order() {
+        let labels: Vec<&str> = Tab::ALL.iter().map(|t| t.label()).collect();
+        assert_eq!(labels, ["Escena", "Elementos", "Ideas", "Ayuda"]);
+    }
+
+    #[test]
+    fn missing_assets_label_cases() {
+        assert_eq!(missing_assets_label(&[]), None);
+        assert_eq!(
+            missing_assets_label(&["a.png".to_string()]).as_deref(),
+            Some("⚠ Falta assets/a.png")
+        );
+        assert_eq!(
+            missing_assets_label(&["a.png".to_string(), "b.png".to_string()]).as_deref(),
+            Some("⚠ Faltan 2 imágenes (assets/a.png, …)")
+        );
     }
 
     #[test]

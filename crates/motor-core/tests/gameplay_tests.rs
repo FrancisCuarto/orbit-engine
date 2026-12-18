@@ -1,10 +1,55 @@
 use glam::Vec3;
+use motor_core::assets::list_png_assets;
 use motor_core::{
     apply_patch, check_overlaps, format_shape, parse_dsl, serialize_dsl, simulate,
     simulate_with_inputs, step, GameStatus, InputScript, InputState, Shape, SimEvent,
 };
 
 const MINIGAME: &str = include_str!("../../../examples/minigame.dsl");
+
+/// Winning input for `examples/sprites/escena.dsl` (also quoted in the README).
+const SPRITES_SCRIPT: &str = "0-300:right,15:jump";
+
+#[test]
+fn sprites_example_is_valid_and_winnable() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/sprites");
+    let text = std::fs::read_to_string(dir.join("escena.dsl")).expect("example scene exists");
+    let mut world = parse_dsl(&text).unwrap();
+
+    assert!(world.elements.len() >= 4, "example defines its elements");
+    assert!(
+        world.entities.iter().all(|e| e.element.is_some()),
+        "every entity in the example is a copy of an element"
+    );
+
+    let assets = list_png_assets(&dir.join("assets"));
+    let sprites: Vec<_> = world
+        .entities
+        .iter()
+        .filter_map(|e| e.sprite.as_ref())
+        .collect();
+    assert!(
+        sprites.len() >= 3,
+        "example shows hero, bat and coin images"
+    );
+    for sprite in sprites {
+        let info = assets
+            .iter()
+            .find(|a| a.file == sprite.file)
+            .unwrap_or_else(|| panic!("{} missing from examples/sprites/assets", sprite.file));
+        assert!(info.is_valid(), "{} is not a readable PNG", sprite.file);
+        assert_eq!(
+            info.width % sprite.frames,
+            0,
+            "{} frames split evenly",
+            sprite.file
+        );
+    }
+
+    let script = InputScript::parse(SPRITES_SCRIPT).unwrap();
+    simulate_with_inputs(&mut world, 900, 1.0 / 60.0, &script);
+    assert_eq!(world.status, GameStatus::Won);
+}
 
 #[test]
 fn failed_patch_leaves_world_untouched() {

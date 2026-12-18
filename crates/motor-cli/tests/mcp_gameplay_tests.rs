@@ -133,3 +133,52 @@ fn play_test_feedback_and_inline_frame_via_mcp() {
 
     std::fs::remove_dir_all(&dir).ok();
 }
+
+/// Text block of a `capture_frame` result (content = [image, text]); `None` when the
+/// machine has no GPU/software adapter (as in the other capture tests).
+fn capture_note(s: &mut Session) -> Option<String> {
+    let frame = s.call("capture_frame", json!({ "width": 32, "height": 32 }));
+    if frame["isError"] == json!(true) {
+        let text = frame["content"][0]["text"].as_str().unwrap_or_default();
+        assert!(
+            text.contains("renderer init error"),
+            "capture failed: {frame}"
+        );
+        eprintln!("capture_frame skipped: {text}");
+        return None;
+    }
+    Some(frame["content"][1]["text"].as_str().unwrap().to_string())
+}
+
+#[test]
+fn sprites_via_mcp() {
+    let dir = std::env::temp_dir().join(format!("aif-mcp-sprites-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("assets")).unwrap();
+    image::RgbaImage::from_pixel(4, 4, image::Rgba([255, 0, 0, 255]))
+        .save(dir.join("assets/red.png"))
+        .unwrap();
+    let scene = dir.join("escena.dsl");
+    std::fs::write(
+        &scene,
+        "scene s mode=2d\ndef heroe @rect(1,1) img(red.png)\ne h1 :heroe at(0,0)",
+    )
+    .unwrap();
+
+    let mut s = Session::start();
+    s.call_text("load_scene", json!({ "path": scene.to_str().unwrap() }));
+    let assets = s.call_text("list_assets", json!({}));
+    assert!(assets.contains("red.png 4x4"), "{assets}");
+    if let Some(note) = capture_note(&mut s) {
+        assert!(!note.contains("missing"), "{note}");
+    }
+
+    s.call_text("apply_patch", json!({ "patch_str": "p h1 img(nope.png)" }));
+    if let Some(note) = capture_note(&mut s) {
+        assert!(note.contains("missing assets: nope.png"), "{note}");
+    }
+
+    let entity = s.call_text("get_entity", json!({ "id": "h1" }));
+    assert!(entity.contains("element=heroe"), "{entity}");
+    std::fs::remove_dir_all(&dir).ok();
+}

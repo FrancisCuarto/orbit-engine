@@ -1,7 +1,10 @@
 //! Builds DSL patch lines for edits made in the Studio inspector.
 
 use glam::Vec3;
-use motor_core::{fmt_f32, format_hex_color, format_shape, Patrol, RuleAction, RuleEvent, Shape};
+use motor_core::{
+    fmt_f32, format_def, format_hex_color, format_shape, format_sprite, validate_element_name,
+    ElementDef, Patrol, RuleAction, RuleEvent, Shape, Sprite, World,
+};
 
 /// Smallest size/radius the inspector allows.
 pub const MIN_SIZE: f32 = 0.01;
@@ -59,6 +62,12 @@ pub fn patrol_patch(id: &str, p: &Patrol) -> String {
 
 /// Adds (`on`) or removes a free-form tag. Rejects tags that would not survive the DSL.
 pub fn tag_patch(id: &str, tag: &str, on: bool) -> Result<String, String> {
+    let tag = validate_tag(tag)?;
+    Ok(format!("p {id} {}{tag}", if on { '+' } else { '-' }))
+}
+
+/// A free-form tag, trimmed, or a Spanish message saying why it can't be used.
+pub fn validate_tag(tag: &str) -> Result<&str, String> {
     let tag = tag.trim();
     if tag.is_empty() {
         return Err("la etiqueta está vacía".to_string());
@@ -77,7 +86,51 @@ pub fn tag_patch(id: &str, tag: &str, on: bool) -> Result<String, String> {
             "'{tag}' se activa con su casilla, no como etiqueta"
         ));
     }
-    Ok(format!("p {id} {}{tag}", if on { '+' } else { '-' }))
+    Ok(tag)
+}
+
+/// Creates or replaces an element (`def ...`); its copies keep their own adjustments.
+pub fn def_patch(def: &ElementDef) -> String {
+    format_def(def)
+}
+
+/// A new copy of `element` at `at`.
+pub fn instance_patch(id: &str, element: &str, at: Vec3) -> String {
+    format!("e {id} :{element} at({})", vec3_args(at))
+}
+
+/// Links `id` to `element` and makes it identical to it (keeps position and patrol).
+pub fn link_patch(id: &str, element: &str) -> String {
+    format!("p {id} :{element}")
+}
+
+/// Deletes an element; its copies stay in the scene as plain entities.
+pub fn delete_element_patch(name: &str) -> String {
+    format!("d :{name}")
+}
+
+/// Sets (`Some`) or removes (`None`) the image of an entity.
+pub fn sprite_patch(id: &str, sprite: Option<&Sprite>) -> String {
+    match sprite {
+        Some(s) => format!("p {id} {}", format_sprite(s)),
+        None => format!("p {id} -img"),
+    }
+}
+
+/// Why `name` can't be used for a new element, in Spanish, or `None` if it can.
+pub fn new_element_name_error(name: &str, world: &World) -> Option<String> {
+    if name.is_empty() {
+        return Some("Escribe un nombre".to_string());
+    }
+    if validate_element_name(name).is_err() {
+        return Some(format!(
+            "'{name}': sin espacios ni paréntesis, y sin empezar con + - @ # :"
+        ));
+    }
+    if world.element(name).is_some() {
+        return Some(format!("Ya existe un elemento '{name}'"));
+    }
+    None
 }
 
 pub fn delete_patch(id: &str) -> String {
@@ -178,6 +231,58 @@ mod tests {
         assert_eq!(
             tag_patch("a", "enemigo", false),
             Ok("p a -enemigo".to_string())
+        );
+    }
+
+    #[test]
+    fn element_patches_roundtrip() {
+        use motor_core::{ElementDef, Sprite};
+        let mut w = world();
+        let def = ElementDef::new(
+            "bat",
+            Shape::Rect {
+                size: glam::Vec2::ONE,
+            },
+        );
+        let bat_sprite = Sprite {
+            file: "bat.png".into(),
+            frames: 2,
+            fps: 8.0,
+        };
+        assert_eq!(
+            instance_patch("b1", "bat", Vec3::new(1.0, 2.0, 0.0)),
+            "e b1 :bat at(1,2,0)"
+        );
+        assert_eq!(
+            sprite_patch("b1", Some(&bat_sprite)),
+            "p b1 img(bat.png frames=2)"
+        );
+        assert_eq!(sprite_patch("b1", None), "p b1 -img");
+        assert_eq!(delete_element_patch("bat"), "d :bat");
+        for patch in [
+            def_patch(&def),
+            instance_patch("b1", "bat", Vec3::new(1.0, 2.0, 0.0)),
+            sprite_patch("b1", Some(&bat_sprite)),
+            link_patch("b1", "bat"),
+            sprite_patch("b1", None),
+            delete_element_patch("bat"),
+        ] {
+            apply_patch(&mut w, &patch).unwrap_or_else(|e| panic!("{patch}: {e}"));
+        }
+        assert!(w.elements.is_empty());
+        assert!(w.get_entity("b1").is_some());
+    }
+
+    #[test]
+    fn new_element_names_are_checked() {
+        let w = parse_dsl("scene t\ndef heroe @rect(1,1)").unwrap();
+        assert_eq!(new_element_name_error("murciélago", &w), None);
+        for bad in ["", "a b", ":x", "heroe"] {
+            assert!(new_element_name_error(bad, &w).is_some(), "{bad}");
+        }
+        assert_eq!(
+            new_element_name_error("heroe", &w).unwrap(),
+            "Ya existe un elemento 'heroe'"
         );
     }
 

@@ -24,6 +24,7 @@ pub fn ui(ui: &mut egui::Ui) {
         "Pestañas",
         &[
             "Escena: la vista del juego, la lista de entidades y el inspector para editarlas.",
+            "Elementos: los personajes y objetos de tu juego y sus imágenes.",
             "Ideas: el tablero donde anotas qué quieres que tenga el juego.",
             "Ayuda: esta página.",
         ],
@@ -37,6 +38,20 @@ pub fn ui(ui: &mut egui::Ui) {
             "➕ Añadir crea entidades listas para usar: jugador, plataforma móvil, meta, peligro…",
             "En «Reglas del juego» decides qué pasa al tocar la meta, un peligro o al caerse.",
             "Todo cambio se puede deshacer con ↩ Deshacer o Ctrl+Z.",
+        ],
+    );
+    section(
+        ui,
+        "Elementos e imágenes",
+        &[
+            "Un elemento (héroe, enemigo, moneda…) se define una vez y se coloca muchas veces: \
+             cada copia sigue los cambios del elemento.",
+            "Guarda la escena primero: las imágenes van en la carpeta assets/ junto a ella.",
+            "Importar… copia imágenes PNG a assets/. Una tira de cuadros iguales es una animación.",
+            "«Crear elemento» junto a una imagen crea un elemento que la usa.",
+            "«Colocar en la escena» (o ➕ Añadir → Elementos del juego) agrega una copia.",
+            "Lo que cambies en una copia es solo suyo; «Igual que el elemento» lo deshace.",
+            "Si falta una imagen, la entidad se dibuja con su color y la barra de estado avisa.",
         ],
     );
     section(

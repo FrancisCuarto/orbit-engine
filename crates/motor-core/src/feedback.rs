@@ -7,6 +7,9 @@ pub const PIN_FEEDBACK_FILE: &str = "pin_feedback.json";
 /// Intent Board IR (`CARD ...` / `LINK ...` lines) exported by Studio.
 pub const INTENT_IR_FILE: &str = "intent.ir.txt";
 
+/// Folder (next to the scene file) holding the PNG images referenced by `img(...)`.
+pub const ASSETS_DIR: &str = "assets";
+
 /// Directory where feedback files live: next to the scene file if there is one,
 /// otherwise the current working directory.
 pub fn feedback_dir(scene_path: Option<&Path>) -> PathBuf {
@@ -15,6 +18,11 @@ pub fn feedback_dir(scene_path: Option<&Path>) -> PathBuf {
         .filter(|p| !p.as_os_str().is_empty())
         .map(Path::to_path_buf)
         .unwrap_or_else(|| PathBuf::from("."))
+}
+
+/// The scene's `assets/` folder: next to the scene file, or `./assets` without one.
+pub fn assets_dir(scene_path: Option<&Path>) -> PathBuf {
+    feedback_dir(scene_path).join(ASSETS_DIR)
 }
 
 #[cfg(test)]

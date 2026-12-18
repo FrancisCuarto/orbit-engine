@@ -203,24 +203,12 @@ pub fn pick_entity(
 mod tests {
     use super::*;
     use glam::Vec2;
-    use motor_core::{Entity, PhysicsBody, SceneConfig, Shape, Transform};
+    use motor_core::{Entity, SceneConfig, Shape};
 
     fn make_entity(id: &str, pos: Vec3, shape: Shape) -> Entity {
-        Entity {
-            id: id.to_string(),
-            transform: Transform {
-                pos,
-                rot: Vec3::ZERO,
-                scale: Vec3::ONE,
-            },
-            shape,
-            color: [1.0, 1.0, 1.0, 1.0],
-            spawn: pos,
-            physics: PhysicsBody::default(),
-            patrol: None,
-            controller: None,
-            tags: Vec::new(),
-        }
+        let mut e = Entity::new(id, shape, pos);
+        e.color = [1.0, 1.0, 1.0, 1.0];
+        e
     }
 
     #[test]

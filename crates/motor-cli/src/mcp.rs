@@ -3,7 +3,8 @@ use std::fs;
 use std::io::{self, BufRead, Write};
 use std::path::PathBuf;
 
-use motor_core::feedback::{feedback_dir, INTENT_IR_FILE, PIN_FEEDBACK_FILE};
+use motor_core::assets::list_png_assets;
+use motor_core::feedback::{assets_dir, feedback_dir, INTENT_IR_FILE, PIN_FEEDBACK_FILE};
 use motor_core::{
     apply_patch, get_entity_state, inspect_world_summary, parse_dsl, probe_spatial, serialize_dsl,
     serialize_dsl_filtered, simulate_with_inputs, status_str, InputScript, SimEvent, World,
@@ -165,6 +166,7 @@ impl McpServer {
             "get_entity" => self.tool_get_entity(args).map(text_content),
             "get_feedback" => self.tool_get_feedback(args).map(text_content),
             "capture_frame" => self.tool_capture_frame(args),
+            "list_assets" => Ok(text_content(self.tool_list_assets(args))),
             unknown => Err(format!("unknown tool: {unknown}")),
         };
 
@@ -230,6 +232,14 @@ impl McpServer {
     fn tool_get_entity(&self, args: &Value) -> Result<String, String> {
         let id = require_str(args, "id")?;
         get_entity_state(&self.world, id).ok_or_else(|| format!("entity '{id}' not found"))
+    }
+
+    fn tool_list_assets(&self, args: &Value) -> String {
+        let dir = match args.get("dir").and_then(Value::as_str) {
+            Some(d) => PathBuf::from(d),
+            None => assets_dir(self.scene_path.as_deref()),
+        };
+        format_asset_list(&dir.display().to_string(), &list_png_assets(&dir))
     }
 
     fn tool_get_feedback(&self, args: &Value) -> Result<String, String> {
@@ -311,12 +321,18 @@ impl McpServer {
             .as_mut()
             .expect("renderer initialized just above");
 
+        renderer.set_assets_dir(Some(assets_dir(self.scene_path.as_deref())));
+        renderer.refresh_assets();
         let camera = Camera::for_mode(self.world.config.mode);
         let png_bytes = renderer
             .render_offscreen_png(&self.world, &camera, width, height)
             .map_err(|e| format!("render error: {e}"))?;
 
         let mut note = format!("ok: rendered {width}x{height} ({} bytes)", png_bytes.len());
+        let missing = renderer.missing_assets();
+        if !missing.is_empty() {
+            note.push_str(&format!("; missing assets: {}", missing.join(", ")));
+        }
         if let Some(path) = out_path {
             fs::write(path, &png_bytes).map_err(|e| format!("io error writing '{path}': {e}"))?;
             note.push_str(&format!(" -> {path}"));
@@ -403,6 +419,22 @@ fn require_str<'a>(args: &'a Value, key: &str) -> Result<&'a str, String> {
         .ok_or_else(|| format!("missing or invalid string '{key}'"))
 }
 
+/// `list_assets` output: a count line, then `<file> <w>x<h>` (or `invalid PNG`) per file.
+fn format_asset_list(dir: &str, assets: &[motor_core::assets::AssetInfo]) -> String {
+    if assets.is_empty() {
+        return format!("assets in {dir}: 0 (add PNG files there)");
+    }
+    let mut lines = vec![format!("assets in {dir}: {}", assets.len())];
+    for a in assets {
+        if a.is_valid() {
+            lines.push(format!("{} {}x{}", a.file, a.width, a.height));
+        } else {
+            lines.push(format!("{} invalid PNG", a.file));
+        }
+    }
+    lines.join("\n")
+}
+
 fn text_content(text: String) -> Vec<Value> {
     vec![json!({ "type": "text", "text": text })]
 }
@@ -470,7 +502,7 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "apply_patch",
-            "description": "Apply DSL patch lines atomically (all or nothing). One command per line:\n`e <id> @box(w,h,d)|@sphere(r)|@rect(w,h)|@circle(r) at(x,y[,z]) [rot(x,y,z)] [col(#rrggbb)] [+static +dyn +col +ctrl_basic +patrol(x,y,z..x,y,z v=2) +goal +hazard +<tag>]` add entity\n`p <id> [at(..)] [rot(..)] [col(..)] [v=<speed>] [+comp] [-comp]` patch entity\n`d <id>` delete\n`scene <name> [mode=2d|3d] [bg=#rrggbb]`\n`on goal|hazard|oob -> win|lose|respawn|none` gameplay rule\nExample: `p plat1 v=4 at(4,2,0)`",
+            "description": "Apply DSL patch lines atomically (all or nothing). One command per line:\n`e <id> @box(w,h,d)|@sphere(r)|@rect(w,h)|@circle(r) at(x,y[,z]) [rot(x,y,z)] [col(#rrggbb)] [img(file.png [frames=N] [fps=F])] [+static +dyn +col +ctrl_basic +patrol(x,y,z..x,y,z v=2) +goal +hazard +<tag>]` add entity\n`def <name> @shape(..) [col(..)] [img(..)] [+static +dyn +col +ctrl_basic +<tag>]` create/replace a reusable element (copies keep their own overrides)\n`e <id> :<name> at(x,y[,z]) [overrides: @shape col img -img +comp -comp +tag -tag]` add a copy of an element\n`p <id> [at(..)] [rot(..)] [col(..)] [@shape(..)] [img(..)|-img] [v=<speed>] [+comp] [-comp]` patch entity; `p <id> :<name>` links it to an element and resets it to the element\n`d <id>` delete entity; `d :<name>` delete element (its copies stay as plain entities)\n`scene <name> [mode=2d|3d] [bg=#rrggbb]`\n`on goal|hazard|oob -> win|lose|respawn|none` gameplay rule\nImages are PNGs relative to the scene's assets/ folder (see list_assets); frames = horizontal sprite-sheet frames.\nExample: `p plat1 v=4 at(4,2,0)`",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -502,7 +534,7 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "get_entity",
-            "description": "Compact state of one entity: shape, pos, vel, grounded, patrol, tags.",
+            "description": "Compact state of one entity: shape, pos, vel, grounded, patrol, tags, element, img.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -519,6 +551,16 @@ fn tool_definitions() -> Value {
                 "properties": {
                     "dir": { "type": "string", "description": "Directory containing pin_feedback.json / intent.ir.txt" },
                     "clear": { "type": "boolean", "description": "Delete the feedback files after reading (mark as handled)" }
+                }
+            }
+        },
+        {
+            "name": "list_assets",
+            "description": "List the PNG images in the scene's assets/ folder with their pixel size (use it to pick img(...) files and sprite-sheet frames).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "dir": { "type": "string", "description": "Optional folder to list instead of the scene's assets/" }
                 }
             }
         },

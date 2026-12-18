@@ -1,4 +1,5 @@
 use std::num::NonZeroU64;
+use std::path::PathBuf;
 
 use bytemuck::{Pod, Zeroable};
 use glam::{EulerRot, Mat4, Quat, Vec3};
@@ -9,6 +10,11 @@ use wgpu::util::DeviceExt;
 
 use crate::camera::Camera;
 use crate::mesh::{create_box, create_circle, create_rect, create_sphere, Vertex};
+use crate::sprite::{sprite_frame, sprite_quad_size, sprite_uv_rect};
+use crate::textures::TextureCache;
+
+/// How much the selected entity is mixed towards white.
+const HIGHLIGHT_AMOUNT: f32 = 0.45;
 
 /// Errors produced by `MotorRenderer`.
 #[derive(Debug, Error)]
@@ -40,6 +46,10 @@ struct CameraUniform {
 struct EntityUniform {
     model: [[f32; 4]; 4],
     color: [f32; 4],
+    /// Sprite frame `[u0, v0, du, dv]`.
+    uv_rect: [f32; 4],
+    /// x: textured (0/1), y: highlight amount.
+    flags: [f32; 4],
 }
 
 struct GpuMesh {
@@ -118,6 +128,10 @@ pub struct MotorRenderer {
     rect_mesh: GpuMesh,
     circle_mesh: GpuMesh,
     depth_target: Option<DepthTarget>,
+    textures: TextureCache,
+    highlight: Option<String>,
+    /// Sprite files that could not be drawn during the last render.
+    last_missing: Vec<String>,
 }
 
 impl MotorRenderer {
@@ -166,9 +180,15 @@ impl MotorRenderer {
                 }],
             });
 
+        let textures = TextureCache::new(&device, &queue);
+
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("motor_pipeline_layout"),
-            bind_group_layouts: &[&camera_bind_group_layout, &entity_bind_group_layout],
+            bind_group_layouts: &[
+                &camera_bind_group_layout,
+                &entity_bind_group_layout,
+                textures.layout(),
+            ],
             push_constant_ranges: &[],
         });
 
@@ -265,6 +285,9 @@ impl MotorRenderer {
             entity_stride,
             entity_capacity,
             depth_target: None,
+            textures,
+            highlight: None,
+            last_missing: Vec::new(),
         }
     }
 
@@ -302,6 +325,28 @@ impl MotorRenderer {
 
     pub fn queue(&self) -> &wgpu::Queue {
         &self.queue
+    }
+
+    /// Folder that `img(...)` paths are relative to (the scene's `assets/`). Changing it
+    /// drops textures loaded from the previous folder.
+    pub fn set_assets_dir(&mut self, dir: Option<PathBuf>) {
+        self.textures.set_dir(dir);
+    }
+
+    /// Reloads image files that changed, appeared or disappeared since they were loaded.
+    pub fn refresh_assets(&mut self) {
+        self.textures.refresh();
+    }
+
+    /// Sprite files that could not be drawn in the last render (sorted). Those entities
+    /// were drawn as their plain shape and color instead.
+    pub fn missing_assets(&self) -> Vec<String> {
+        self.last_missing.clone()
+    }
+
+    /// Entity drawn lightened (the selection in Studio).
+    pub fn set_highlight(&mut self, id: Option<&str>) {
+        self.highlight = id.map(str::to_string);
     }
 
     /// Renders `world` from `camera` into `target_view`, automatically managing depth buffer resizing.
@@ -350,6 +395,28 @@ impl MotorRenderer {
             self.entity_capacity = new_cap;
         }
 
+        // Load sprite textures first; entities whose image fails fall back to their shape.
+        let mut textured = Vec::with_capacity(entity_count);
+        let mut missing = Vec::new();
+        for entity in &world.entities {
+            let ok = match &entity.sprite {
+                Some(sprite) => {
+                    let ok = self
+                        .textures
+                        .ensure(&self.device, &self.queue, &sprite.file);
+                    if !ok {
+                        missing.push(sprite.file.clone());
+                    }
+                    ok
+                }
+                None => false,
+            };
+            textured.push(ok);
+        }
+        missing.sort();
+        missing.dedup();
+        self.last_missing = missing;
+
         if entity_count > 0 {
             let stride = self.entity_stride as usize;
             let mut staging = vec![0u8; entity_count * stride];
@@ -362,17 +429,34 @@ impl MotorRenderer {
                     t.rot.y.to_radians(),
                     t.rot.z.to_radians(),
                 );
-                let shape_scale = match entity.shape {
-                    Shape::Box { size } => size,
-                    Shape::Sphere { radius } => Vec3::splat(radius),
-                    Shape::Rect { size } => Vec3::new(size.x, size.y, 1.0),
-                    Shape::Circle { radius } => Vec3::new(radius, radius, 1.0),
+                let sprite = entity.sprite.as_ref().filter(|_| textured[i]);
+                let shape_scale = match (sprite, entity.shape) {
+                    (Some(_), shape) => sprite_quad_size(&shape).extend(1.0),
+                    (None, Shape::Box { size }) => size,
+                    (None, Shape::Sphere { radius }) => Vec3::splat(radius),
+                    (None, Shape::Rect { size }) => Vec3::new(size.x, size.y, 1.0),
+                    (None, Shape::Circle { radius }) => Vec3::new(radius, radius, 1.0),
                 };
                 let model =
                     Mat4::from_scale_rotation_translation(t.scale * shape_scale, rot, t.pos);
+                let uv_rect = match sprite {
+                    Some(s) => sprite_uv_rect(
+                        sprite_frame(world.tick, s.fps, s.frames),
+                        s.frames,
+                        entity.facing_left,
+                    ),
+                    None => [0.0, 0.0, 1.0, 1.0],
+                };
+                let highlight = if self.highlight.as_deref() == Some(entity.id.as_str()) {
+                    HIGHLIGHT_AMOUNT
+                } else {
+                    0.0
+                };
                 let uniform = EntityUniform {
                     model: model.to_cols_array_2d(),
                     color: entity.color,
+                    uv_rect,
+                    flags: [f32::from(u8::from(sprite.is_some())), highlight, 0.0, 0.0],
                 };
                 let bytes = bytemuck::bytes_of(&uniform);
                 let offset = i * stride;
@@ -426,14 +510,21 @@ impl MotorRenderer {
             pass.set_bind_group(0, &self.camera_bind_group, &[]);
 
             for (i, entity) in world.entities.iter().enumerate() {
-                let mesh = match entity.shape {
-                    Shape::Box { .. } => &self.box_mesh,
-                    Shape::Sphere { .. } => &self.sphere_mesh,
-                    Shape::Rect { .. } => &self.rect_mesh,
-                    Shape::Circle { .. } => &self.circle_mesh,
+                let texture = entity
+                    .sprite
+                    .as_ref()
+                    .filter(|_| textured[i])
+                    .and_then(|s| self.textures.bind_group(&s.file));
+                let mesh = match (texture, entity.shape) {
+                    (Some(_), _) => &self.rect_mesh,
+                    (None, Shape::Box { .. }) => &self.box_mesh,
+                    (None, Shape::Sphere { .. }) => &self.sphere_mesh,
+                    (None, Shape::Rect { .. }) => &self.rect_mesh,
+                    (None, Shape::Circle { .. }) => &self.circle_mesh,
                 };
                 let dynamic_offset = (i as u64 * self.entity_stride) as u32;
                 pass.set_bind_group(1, &self.entity_bind_group, &[dynamic_offset]);
+                pass.set_bind_group(2, texture.unwrap_or(self.textures.white()), &[]);
                 pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
                 pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint16);
                 pass.draw_indexed(0..mesh.index_count, 0, 0..1);

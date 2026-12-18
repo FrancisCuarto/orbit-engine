@@ -11,3 +11,6 @@ serde_json.workspace = true
 clap.workspace = true
 thiserror.workspace = true
 glam.workspace = true
+
+[dev-dependencies]
+image.workspace = true

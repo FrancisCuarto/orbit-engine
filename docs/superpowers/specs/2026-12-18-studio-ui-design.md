@@ -33,16 +33,19 @@ diseño; no fue confirmada explícitamente.)
 - Que Reset o una recarga borre trabajo sin guardar sin avisar.
 - Que el tutorial explique una interfaz que ya no existe.
 
-## Orden (4 proyectos, uno por vez)
+## Orden (5 proyectos, uno por vez)
 
-1. **Interfaz en pestañas + edición de escena** (este documento lo detalla).
-2. **Agentes**: pestaña de estado + chat con selector de agente/modelo + escena compartida.
-3. **Ideas**: kanban + pizarra guardados como texto en el proyecto (se comparte con git).
-4. **Tutorial y documentación** final (con la interfaz ya estable).
+1. **Interfaz en pestañas + edición de escena** (este documento lo detalla). Hecho.
+2. **Elementos**: sprites, carpeta `assets/` y elementos reutilizables
+   (ver `2026-12-18-elements-assets-design.md`). Agregado después; va antes de Agentes porque
+   cambia el formato de escena con el que trabaja el agente.
+3. **Agentes**: pestaña de estado + chat con selector de agente/modelo + escena compartida.
+4. **Ideas**: kanban + pizarra guardados como texto en el proyecto (se comparte con git).
+5. **Tutorial y documentación** final (con la interfaz ya estable).
 
 La documentación de usuario (`docs/studio.md`) se actualiza en cada proyecto.
 
-## Enfoques considerados (proyecto 2, decidido ahora porque condiciona el 1)
+## Enfoques considerados (Agentes, decidido ahora porque condiciona el 1)
 
 | Enfoque | Ventajas | Costos | Decisión |
 | --- | --- | --- | --- |
@@ -51,7 +54,7 @@ La documentación de usuario (`docs/studio.md`) se actualiza en cada proyecto.
 | C. Terminal embebida | Experiencia idéntica a la CLI | Difícil en egui; no se puede integrar deshacer ni estado | Descartado |
 
 Consecuencia para el proyecto 1: **toda edición de la escena pasa por `apply_patch`** y por un
-único historial de deshacer, para que en el proyecto 2 los cambios del agente entren por el
+único historial de deshacer, para que en el proyecto de Agentes los cambios del agente entren por el
 mismo camino.
 
 ## Proyecto 1: diseño detallado
@@ -85,7 +88,7 @@ mismo camino.
 └───────────────────────────────────────────────────────────────────────┘
 ```
 
-La pestaña **Agentes** aparece en el proyecto 2 (no se muestran pestañas vacías).
+La pestaña **Agentes** aparece con su propio proyecto (no se muestran pestañas vacías).
 
 ### Reglas
 

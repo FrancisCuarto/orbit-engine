@@ -2,14 +2,13 @@ use std::collections::HashSet;
 
 use glam::{Vec2, Vec3};
 
+use crate::assets::validate_asset_path;
+use crate::element::{override_tokens, validate_element_name};
 use crate::error::MotorError;
 use crate::types::{
-    BasicController, Entity, Patrol, PhysicsBody, Rule, RuleAction, RuleEvent, SceneConfig,
-    SceneMode, Shape, Transform, World,
+    BasicController, ElementDef, Entity, Patrol, PhysicsBody, Rule, RuleAction, RuleEvent,
+    SceneConfig, SceneMode, Shape, Sprite, World,
 };
-
-/// Default entity albedo color (`#cccccc`).
-pub(crate) const DEFAULT_ENTITY_COLOR: [f32; 4] = [0.8, 0.8, 0.8, 1.0];
 
 /// Parses a AIFENGINE DSL v0.1 string into a `World`.
 pub fn parse_dsl(input: &str) -> Result<World, MotorError> {
@@ -40,12 +39,26 @@ pub fn parse_dsl(input: &str) -> Result<World, MotorError> {
                     }
                 })?;
             }
+            "def" => {
+                let def = parse_def_tokens(&tokens[1..]).map_err(|msg| MotorError::ParseError {
+                    line: line_num,
+                    msg,
+                })?;
+                if world.element(&def.name).is_some() {
+                    return Err(MotorError::ParseError {
+                        line: line_num,
+                        msg: format!("element '{}' defined twice", def.name),
+                    });
+                }
+                world.elements.push(def);
+            }
             "e" => {
-                let entity =
-                    parse_entity_tokens(&tokens[1..]).map_err(|msg| MotorError::ParseError {
+                let entity = parse_entity_tokens(&tokens[1..], &world.elements).map_err(|msg| {
+                    MotorError::ParseError {
                         line: line_num,
                         msg,
-                    })?;
+                    }
+                })?;
                 if !ids.insert(entity.id.clone()) {
                     return Err(MotorError::DuplicateEntity(entity.id));
                 }
@@ -65,7 +78,9 @@ pub fn parse_dsl(input: &str) -> Result<World, MotorError> {
             other => {
                 return Err(MotorError::ParseError {
                     line: line_num,
-                    msg: format!("unexpected keyword '{other}', expected 'scene', 'e' or 'on'"),
+                    msg: format!(
+                        "unexpected keyword '{other}', expected 'scene', 'def', 'e' or 'on'"
+                    ),
                 });
             }
         }
@@ -94,15 +109,29 @@ pub fn serialize_dsl_filtered(world: &World, filter: Option<&str>) -> String {
         format_hex_color(world.config.bg)
     ));
 
-    for entity in &world.entities {
-        if let Some(f) = filter {
-            let matches_id = entity.id.contains(f);
-            let matches_tag = entity.tags.iter().any(|t| t.contains(f));
-            if !matches_id && !matches_tag {
-                continue;
+    let entities: Vec<&Entity> = world
+        .entities
+        .iter()
+        .filter(|e| match filter {
+            None => true,
+            Some(f) => {
+                e.id.contains(f)
+                    || e.tags.iter().any(|t| t.contains(f))
+                    || e.element.as_deref().is_some_and(|n| n.contains(f))
             }
+        })
+        .collect();
+
+    for def in &world.elements {
+        let used = entities
+            .iter()
+            .any(|e| e.element.as_deref() == Some(def.name.as_str()));
+        if filter.is_none() || used {
+            lines.push(format_def(def));
         }
-        lines.push(format_entity(entity, world.config.mode));
+    }
+    for entity in entities {
+        lines.push(format_entity(entity, world));
     }
 
     if filter.is_none() {
@@ -238,50 +267,211 @@ pub(crate) fn parse_scene_tokens(
     Ok(())
 }
 
-/// Parses an `e <id> @<shape>(...) ...` entity declaration (tokens after `e`).
-pub(crate) fn parse_entity_tokens(tokens: &[String]) -> Result<Entity, String> {
+/// Parses an `e <id> @<shape>(...) ...` or `e <id> :<element> ...` entity declaration
+/// (tokens after `e`). `elements` are the elements defined so far.
+pub(crate) fn parse_entity_tokens(
+    tokens: &[String],
+    elements: &[ElementDef],
+) -> Result<Entity, String> {
     if tokens.len() < 2 {
-        return Err("entity requires '<id> @<shape>(...)'".to_string());
+        return Err("entity requires '<id> @<shape>(...)' or '<id> :<element>'".to_string());
     }
 
     let id = tokens[0].clone();
-    let mut shape: Option<Shape> = None;
-    let mut transform = Transform::default();
-    let mut color = DEFAULT_ENTITY_COLOR;
-    let mut physics = PhysicsBody::default();
-    let mut patrol: Option<Patrol> = None;
-    let mut controller: Option<BasicController> = None;
-    let mut tags: Vec<String> = Vec::new();
+    let mut links = tokens[1..].iter().filter_map(|t| t.strip_prefix(':'));
+    let link = links.next();
+    if links.next().is_some() {
+        return Err(format!("entity '{id}' can copy only one element"));
+    }
+    let (mut entity, mut has_shape) = match link {
+        Some(name) => {
+            let def = elements
+                .iter()
+                .find(|d| d.name == name)
+                .ok_or_else(|| format!("unknown element '{name}' (define it with 'def' first)"))?;
+            (def.instantiate(&id, Vec3::ZERO), true)
+        }
+        None => (
+            Entity::new(id.clone(), Shape::Box { size: Vec3::ONE }, Vec3::ZERO),
+            false,
+        ),
+    };
 
     for tok in &tokens[1..] {
-        if tok.starts_with('@') {
-            shape = Some(parse_shape(tok)?);
+        if tok.starts_with(':') {
+            continue;
         } else if let Some(inner) = strip_func(tok, "at") {
-            transform.pos = parse_pos(inner)?;
+            entity.transform.pos = parse_pos(inner)?;
         } else if let Some(inner) = strip_func(tok, "rot") {
-            transform.rot = parse_vec3(inner)?;
-        } else if let Some(inner) = strip_func(tok, "col") {
-            color = parse_hex_color(inner).map_err(|e| e.to_string())?;
-        } else if let Some(comp) = tok.strip_prefix('+') {
-            apply_add_component(comp, &mut physics, &mut patrol, &mut controller, &mut tags)?;
+            entity.transform.rot = parse_vec3(inner)?;
+        } else if apply_look_token(&mut entity, tok)? {
+            has_shape |= tok.starts_with('@');
         } else {
             return Err(format!("unexpected entity token '{tok}'"));
         }
     }
 
-    let shape = shape.ok_or_else(|| format!("entity '{id}' is missing @<shape>(...)"))?;
+    if !has_shape {
+        return Err(format!("entity '{id}' is missing @<shape>(...)"));
+    }
+    entity.spawn = entity.transform.pos;
+    Ok(entity)
+}
 
-    Ok(Entity {
-        id,
-        spawn: transform.pos,
-        transform,
-        shape,
-        color,
-        physics,
-        patrol,
-        controller,
-        tags,
-    })
+/// Parses `def <name> @<shape>(...) [col(..)] [img(..)] [+components/tags]` (tokens after `def`).
+pub(crate) fn parse_def_tokens(tokens: &[String]) -> Result<ElementDef, String> {
+    let Some(name) = tokens.first() else {
+        return Err("def requires '<name> @<shape>(...)'".to_string());
+    };
+    validate_element_name(name)?;
+    let mut proto = Entity::new(name.clone(), Shape::Box { size: Vec3::ONE }, Vec3::ZERO);
+    let mut has_shape = false;
+    for tok in &tokens[1..] {
+        let per_entity = if strip_func(tok, "at").is_some() {
+            Some("at")
+        } else if strip_func(tok, "rot").is_some() {
+            Some("rot")
+        } else if tok.starts_with("+patrol(") {
+            Some("+patrol")
+        } else {
+            None
+        };
+        if let Some(what) = per_entity {
+            return Err(format!(
+                "'{what}' is per entity: put it on the 'e' line, not in 'def'"
+            ));
+        }
+        if tok.starts_with('-') {
+            return Err(format!("'def' has nothing to remove: drop '{tok}'"));
+        }
+        if tok.starts_with(':') {
+            return Err(format!("'def' cannot copy another element ('{tok}')"));
+        }
+        if apply_look_token(&mut proto, tok)? {
+            has_shape |= tok.starts_with('@');
+        } else {
+            return Err(format!("unexpected def token '{tok}'"));
+        }
+    }
+    if !has_shape {
+        return Err(format!("element '{name}' is missing @<shape>(...)"));
+    }
+    Ok(ElementDef::from_entity(name.clone(), &proto))
+}
+
+/// Formats an element as its `def` line.
+pub fn format_def(def: &ElementDef) -> String {
+    let mut parts = vec![
+        "def".to_string(),
+        def.name.clone(),
+        format_shape(&def.shape),
+    ];
+    let hex = format_hex_color(def.color);
+    if hex != "#cccccc" {
+        parts.push(format!("col({hex})"));
+    }
+    if let Some(sprite) = &def.sprite {
+        parts.push(format_sprite(sprite));
+    }
+    for (on, comp) in [
+        (def.is_static, "+static"),
+        (def.is_dynamic, "+dyn"),
+        (def.has_collider, "+col"),
+        (def.controller, "+ctrl_basic"),
+    ] {
+        if on {
+            parts.push(comp.to_string());
+        }
+    }
+    parts.extend(def.tags.iter().map(|t| format!("+{t}")));
+    parts.join(" ")
+}
+
+/// Applies a look/behavior token shared by `e`, `p` and element copies: `@shape(..)`,
+/// `col(..)`, `img(..)`, `-img`, `+component`/`+tag` and `-component`/`-tag`.
+/// Returns `Ok(false)` when `tok` is not one of those (the caller handles it).
+pub(crate) fn apply_look_token(e: &mut Entity, tok: &str) -> Result<bool, String> {
+    if tok.starts_with('@') {
+        e.shape = parse_shape(tok)?;
+    } else if let Some(inner) = strip_func(tok, "col") {
+        e.color = parse_hex_color(inner).map_err(|err| err.to_string())?;
+    } else if let Some(inner) = strip_func(tok, "img") {
+        e.sprite = Some(parse_sprite(inner)?);
+    } else if tok == "-img" {
+        e.sprite = None;
+    } else if let Some(comp) = tok.strip_prefix('+') {
+        apply_add_component(
+            comp,
+            &mut e.physics,
+            &mut e.patrol,
+            &mut e.controller,
+            &mut e.tags,
+        )?;
+    } else if let Some(comp) = tok.strip_prefix('-') {
+        apply_remove_component(e, comp)?;
+    } else {
+        return Ok(false);
+    }
+    Ok(true)
+}
+
+/// `-<component>` / `-<tag>`: removes a component or tag.
+pub(crate) fn apply_remove_component(e: &mut Entity, comp: &str) -> Result<(), String> {
+    match comp {
+        "" => return Err("empty '-' component".to_string()),
+        "static" => e.physics.is_static = false,
+        "dyn" => {
+            e.physics.is_dynamic = false;
+            e.physics.velocity = Vec3::ZERO;
+            e.physics.grounded = false;
+        }
+        "col" => e.physics.has_collider = false,
+        "ctrl_basic" => e.controller = None,
+        "patrol" => e.patrol = None,
+        "img" => e.sprite = None,
+        tag => e.tags.retain(|t| t != tag),
+    }
+    Ok(())
+}
+
+/// Parses the inside of `img(<file> [frames=N] [fps=F])`.
+pub(crate) fn parse_sprite(inner: &str) -> Result<Sprite, String> {
+    let mut parts = inner.split_whitespace();
+    let file = parts.next().unwrap_or("");
+    validate_asset_path(file)?;
+    let mut sprite = Sprite::still(file);
+    for part in parts {
+        if let Some(v) = part.strip_prefix("frames=") {
+            sprite.frames = v
+                .parse::<u32>()
+                .ok()
+                .filter(|n| *n >= 1)
+                .ok_or_else(|| format!("frames must be a whole number >= 1, got '{v}'"))?;
+        } else if let Some(v) = part.strip_prefix("fps=") {
+            let fps = parse_f32(v)?;
+            if fps <= 0.0 {
+                return Err(format!("fps must be > 0, got '{v}'"));
+            }
+            sprite.fps = fps;
+        } else {
+            return Err(format!(
+                "unknown img option '{part}', expected frames=<n> or fps=<n>"
+            ));
+        }
+    }
+    Ok(sprite)
+}
+
+/// Formats a sprite as its DSL token: `img(a.png)`, `img(a.png frames=4)` or
+/// `img(a.png frames=2 fps=12)` (defaults omitted).
+pub fn format_sprite(s: &Sprite) -> String {
+    if s.frames <= 1 {
+        format!("img({})", s.file)
+    } else if (s.fps - Sprite::DEFAULT_FPS).abs() < 1e-6 {
+        format!("img({} frames={})", s.file, s.frames)
+    } else {
+        format!("img({} frames={} fps={})", s.file, s.frames, fmt_f32(s.fps))
+    }
 }
 
 pub(crate) fn apply_add_component(
@@ -471,7 +661,48 @@ pub fn format_shape(shape: &Shape) -> String {
     }
 }
 
-fn format_entity(entity: &Entity, mode: SceneMode) -> String {
+fn format_position(p: Vec3, mode: SceneMode) -> String {
+    if mode == SceneMode::D2 && p.z.abs() < 1e-6 {
+        format!("at({},{})", fmt_f32(p.x), fmt_f32(p.y))
+    } else {
+        format!("at({},{},{})", fmt_f32(p.x), fmt_f32(p.y), fmt_f32(p.z))
+    }
+}
+
+fn format_rotation(r: Vec3) -> Option<String> {
+    (r.length_squared() > 1e-8)
+        .then(|| format!("rot({},{},{})", fmt_f32(r.x), fmt_f32(r.y), fmt_f32(r.z)))
+}
+
+fn format_patrol(patrol: &Patrol) -> String {
+    format!(
+        "+patrol({},{},{}..{},{},{} v={})",
+        fmt_f32(patrol.start.x),
+        fmt_f32(patrol.start.y),
+        fmt_f32(patrol.start.z),
+        fmt_f32(patrol.end.x),
+        fmt_f32(patrol.end.y),
+        fmt_f32(patrol.end.z),
+        fmt_f32(patrol.speed)
+    )
+}
+
+fn format_entity(entity: &Entity, world: &World) -> String {
+    let mode = world.config.mode;
+    if let Some(def) = entity.element.as_deref().and_then(|n| world.element(n)) {
+        // A copy: its element, its own placement, then only what differs.
+        let mut parts = vec![
+            "e".to_string(),
+            entity.id.clone(),
+            format!(":{}", def.name),
+            format_position(entity.transform.pos, mode),
+        ];
+        parts.extend(format_rotation(entity.transform.rot));
+        parts.extend(override_tokens(def, entity));
+        parts.extend(entity.patrol.as_ref().map(format_patrol));
+        return parts.join(" ");
+    }
+
     let mut parts = Vec::new();
     parts.push("e".to_string());
     parts.push(entity.id.clone());
@@ -479,31 +710,15 @@ fn format_entity(entity: &Entity, mode: SceneMode) -> String {
     let shape_str = format_shape(&entity.shape);
     parts.push(shape_str);
 
-    let p = entity.transform.pos;
-    if mode == SceneMode::D2 && p.z.abs() < 1e-6 {
-        parts.push(format!("at({},{})", fmt_f32(p.x), fmt_f32(p.y)));
-    } else {
-        parts.push(format!(
-            "at({},{},{})",
-            fmt_f32(p.x),
-            fmt_f32(p.y),
-            fmt_f32(p.z)
-        ));
-    }
-
-    let r = entity.transform.rot;
-    if r.length_squared() > 1e-8 {
-        parts.push(format!(
-            "rot({},{},{})",
-            fmt_f32(r.x),
-            fmt_f32(r.y),
-            fmt_f32(r.z)
-        ));
-    }
+    parts.push(format_position(entity.transform.pos, mode));
+    parts.extend(format_rotation(entity.transform.rot));
 
     let hex = format_hex_color(entity.color);
     if hex != "#cccccc" {
         parts.push(format!("col({hex})"));
+    }
+    if let Some(sprite) = &entity.sprite {
+        parts.push(format_sprite(sprite));
     }
 
     if entity.physics.is_static {
@@ -518,18 +733,7 @@ fn format_entity(entity: &Entity, mode: SceneMode) -> String {
     if entity.controller.is_some() {
         parts.push("+ctrl_basic".to_string());
     }
-    if let Some(patrol) = &entity.patrol {
-        parts.push(format!(
-            "+patrol({},{},{}..{},{},{} v={})",
-            fmt_f32(patrol.start.x),
-            fmt_f32(patrol.start.y),
-            fmt_f32(patrol.start.z),
-            fmt_f32(patrol.end.x),
-            fmt_f32(patrol.end.y),
-            fmt_f32(patrol.end.z),
-            fmt_f32(patrol.speed)
-        ));
-    }
+    parts.extend(entity.patrol.as_ref().map(format_patrol));
     for tag in &entity.tags {
         parts.push(format!("+{tag}"));
     }

@@ -6,13 +6,15 @@ use bytemuck::{Pod, Zeroable};
 pub struct Vertex {
     pub pos: [f32; 3],
     pub normal: [f32; 3],
+    /// Texture coordinate (only meaningful on the rect mesh, used for sprites).
+    pub uv: [f32; 2],
 }
 
 impl Vertex {
     /// Returns the wgpu vertex buffer layout for `Vertex`.
     pub fn desc() -> wgpu::VertexBufferLayout<'static> {
-        const ATTRS: [wgpu::VertexAttribute; 2] =
-            wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3];
+        const ATTRS: [wgpu::VertexAttribute; 3] =
+            wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2];
         wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<Vertex>() as wgpu::BufferAddress,
             step_mode: wgpu::VertexStepMode::Vertex,
@@ -95,6 +97,7 @@ pub fn create_box() -> (Vec<Vertex>, Vec<u16>) {
             vertices.push(Vertex {
                 pos,
                 normal: *normal,
+                uv: [0.0, 0.0],
             });
         }
         indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
@@ -127,6 +130,7 @@ pub fn create_sphere(sectors: u32, stacks: u32) -> (Vec<Vertex>, Vec<u16>) {
             vertices.push(Vertex {
                 pos: [x, y, z],
                 normal: [x, y, z],
+                uv: [0.0, 0.0],
             });
         }
     }
@@ -154,24 +158,15 @@ pub fn create_sphere(sectors: u32, stacks: u32) -> (Vec<Vertex>, Vec<u16>) {
 /// Generates a unit 2D rectangle (`[-0.5, 0.5]` on XY plane, `z = 0`) with `+Z` normal.
 pub fn create_rect() -> (Vec<Vertex>, Vec<u16>) {
     let normal = [0.0, 0.0, 1.0];
-    let vertices = vec![
-        Vertex {
-            pos: [-0.5, -0.5, 0.0],
-            normal,
-        },
-        Vertex {
-            pos: [0.5, -0.5, 0.0],
-            normal,
-        },
-        Vertex {
-            pos: [0.5, 0.5, 0.0],
-            normal,
-        },
-        Vertex {
-            pos: [-0.5, 0.5, 0.0],
-            normal,
-        },
-    ];
+    // Image row 0 is the top of the picture, so v grows downwards.
+    let vertices = [
+        ([-0.5, -0.5, 0.0], [0.0, 1.0]),
+        ([0.5, -0.5, 0.0], [1.0, 1.0]),
+        ([0.5, 0.5, 0.0], [1.0, 0.0]),
+        ([-0.5, 0.5, 0.0], [0.0, 0.0]),
+    ]
+    .map(|(pos, uv)| Vertex { pos, normal, uv })
+    .to_vec();
     let indices = vec![0, 1, 2, 0, 2, 3];
     (vertices, indices)
 }
@@ -187,6 +182,7 @@ pub fn create_circle(segments: u32) -> (Vec<Vertex>, Vec<u16>) {
     vertices.push(Vertex {
         pos: [0.0, 0.0, 0.0],
         normal,
+        uv: [0.0, 0.0],
     });
 
     for i in 0..segments {
@@ -194,6 +190,7 @@ pub fn create_circle(segments: u32) -> (Vec<Vertex>, Vec<u16>) {
         vertices.push(Vertex {
             pos: [angle.cos(), angle.sin(), 0.0],
             normal,
+            uv: [0.0, 0.0],
         });
     }
 
@@ -232,6 +229,15 @@ mod tests {
         for v in &verts {
             let r = (v.pos[0].powi(2) + v.pos[1].powi(2) + v.pos[2].powi(2)).sqrt();
             assert!((r - 1.0).abs() < 1e-5);
+        }
+    }
+
+    #[test]
+    fn rect_uvs_put_image_top_at_the_top() {
+        let (rv, _) = create_rect();
+        for v in &rv {
+            let expected = [v.pos[0] + 0.5, 0.5 - v.pos[1]];
+            assert_eq!(v.uv, expected, "vertex at {:?}", v.pos);
         }
     }
 

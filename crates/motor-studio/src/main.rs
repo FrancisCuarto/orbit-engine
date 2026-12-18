@@ -1,11 +1,14 @@
 mod app;
+mod asset_library;
 mod edit;
+mod elements_tab;
 mod help_tab;
 mod intent_board;
 mod patches;
 mod pin_feedback;
 mod scene_panel;
 mod templates;
+mod widgets;
 
 use std::path::PathBuf;
 

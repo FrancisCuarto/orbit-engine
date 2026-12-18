@@ -1,23 +1,11 @@
 use glam::{Vec2, Vec3};
-use motor_core::{Entity, PhysicsBody, SceneConfig, SceneMode, Shape, Transform, World};
+use motor_core::{Entity, SceneConfig, SceneMode, Shape, World};
 use motor_render::{Camera, MotorRenderer, RenderError};
 
 fn make_entity(id: &str, pos: Vec3, shape: Shape, color: [f32; 4]) -> Entity {
-    Entity {
-        id: id.to_string(),
-        transform: Transform {
-            pos,
-            rot: Vec3::ZERO,
-            scale: Vec3::ONE,
-        },
-        shape,
-        color,
-        spawn: pos,
-        physics: PhysicsBody::default(),
-        patrol: None,
-        controller: None,
-        tags: Vec::new(),
-    }
+    let mut e = Entity::new(id, shape, pos);
+    e.color = color;
+    e
 }
 
 #[test]
@@ -113,4 +101,143 @@ fn render_offscreen_png_3d_and_2d() {
         .render_offscreen_png(&world_many, &cam_3d, 128, 128)
         .expect("many-entity render should succeed");
     assert!(png_many.starts_with(b"\x89PNG\r\n\x1a\n"));
+}
+
+// ---------------------------------------------------------------------------
+// Sprites
+// ---------------------------------------------------------------------------
+
+fn headless() -> Option<MotorRenderer> {
+    match MotorRenderer::new_headless() {
+        Ok(r) => Some(r),
+        Err(RenderError::NoAdapter) => {
+            eprintln!("Skipping sprite test: no GPU/software adapter found");
+            None
+        }
+        Err(e) => panic!("Unexpected error creating headless renderer: {e}"),
+    }
+}
+
+/// A fresh, empty directory for one test.
+fn temp_assets(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("aif-render-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn write_png(path: &std::path::Path, w: u32, h: u32, rgba: [u8; 4]) {
+    let img = image::RgbaImage::from_pixel(w, h, image::Rgba(rgba));
+    img.save(path).unwrap();
+}
+
+fn center_pixel(png: &[u8]) -> [u8; 4] {
+    let img = image::load_from_memory(png).unwrap().to_rgba8();
+    img.get_pixel(img.width() / 2, img.height() / 2).0
+}
+
+fn sprite_world(img: Option<&str>, color: &str) -> World {
+    let img = img.map(|f| format!(" img({f})")).unwrap_or_default();
+    motor_core::parse_dsl(&format!(
+        "scene s mode=2d bg=#000000\ne a @rect(4,4) at(0,0) col({color}){img}"
+    ))
+    .unwrap()
+}
+
+fn render_center(r: &mut MotorRenderer, w: &World) -> [u8; 4] {
+    center_pixel(
+        &r.render_offscreen_png(w, &Camera::default_2d(), 64, 64)
+            .unwrap(),
+    )
+}
+
+fn close(a: [u8; 4], b: [u8; 3]) -> bool {
+    a.iter()
+        .zip(b)
+        .all(|(x, y)| (*x as i32 - y as i32).abs() <= 3)
+}
+
+fn bump_mtime(path: &std::path::Path) {
+    let f = std::fs::File::options().write(true).open(path).unwrap();
+    f.set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(2))
+        .unwrap();
+}
+
+#[test]
+fn sprite_pixels_replace_shape_color() {
+    let Some(mut r) = headless() else { return };
+    let dir = temp_assets("replace");
+    write_png(&dir.join("red.png"), 4, 4, [255, 0, 0, 255]);
+    r.set_assets_dir(Some(dir));
+    let px = render_center(&mut r, &sprite_world(Some("red.png"), "#00ff00"));
+    assert!(close(px, [255, 0, 0]), "{px:?}");
+    assert!(r.missing_assets().is_empty());
+}
+
+#[test]
+fn missing_sprite_falls_back_to_color_and_is_reported() {
+    let Some(mut r) = headless() else { return };
+    r.set_assets_dir(Some(temp_assets("missing")));
+    let px = render_center(&mut r, &sprite_world(Some("nope.png"), "#00ff00"));
+    assert!(close(px, [0, 255, 0]), "{px:?}");
+    assert_eq!(r.missing_assets(), vec!["nope.png".to_string()]);
+}
+
+#[test]
+fn transparent_sprite_pixels_show_background() {
+    let Some(mut r) = headless() else { return };
+    let dir = temp_assets("transparent");
+    write_png(&dir.join("clear.png"), 4, 4, [255, 255, 255, 0]);
+    r.set_assets_dir(Some(dir));
+    let px = render_center(&mut r, &sprite_world(Some("clear.png"), "#00ff00"));
+    assert!(close(px, [0, 0, 0]), "{px:?}");
+}
+
+#[test]
+fn sprite_follows_file_changes_and_deletion() {
+    let Some(mut r) = headless() else { return };
+    let dir = temp_assets("changes");
+    let file = dir.join("x.png");
+    write_png(&file, 4, 4, [255, 0, 0, 255]);
+    r.set_assets_dir(Some(dir));
+    let w = sprite_world(Some("x.png"), "#00ff00");
+    assert!(close(render_center(&mut r, &w), [255, 0, 0]));
+
+    write_png(&file, 4, 4, [0, 0, 255, 255]);
+    bump_mtime(&file);
+    r.refresh_assets();
+    let px = render_center(&mut r, &w);
+    assert!(close(px, [0, 0, 255]), "after edit: {px:?}");
+
+    std::fs::remove_file(&file).unwrap();
+    r.refresh_assets();
+    let px = render_center(&mut r, &w);
+    assert!(close(px, [0, 255, 0]), "after delete: {px:?}");
+    assert_eq!(r.missing_assets(), vec!["x.png".to_string()]);
+}
+
+#[test]
+fn switching_assets_dir_reloads_textures() {
+    let Some(mut r) = headless() else { return };
+    let (a, b) = (temp_assets("dir-a"), temp_assets("dir-b"));
+    write_png(&a.join("x.png"), 4, 4, [255, 0, 0, 255]);
+    write_png(&b.join("x.png"), 4, 4, [0, 0, 255, 255]);
+    let w = sprite_world(Some("x.png"), "#00ff00");
+    r.set_assets_dir(Some(a));
+    assert!(close(render_center(&mut r, &w), [255, 0, 0]));
+    r.set_assets_dir(Some(b));
+    let px = render_center(&mut r, &w);
+    assert!(close(px, [0, 0, 255]), "{px:?}");
+}
+
+#[test]
+fn highlight_lightens_selected_entity() {
+    let Some(mut r) = headless() else { return };
+    let w = sprite_world(None, "#000000");
+    assert!(render_center(&mut r, &w)[0] < 10);
+    r.set_highlight(Some("a"));
+    let px = render_center(&mut r, &w);
+    assert!(px[0] > 100, "{px:?}");
+    r.set_highlight(None);
+    assert!(render_center(&mut r, &w)[0] < 10);
 }
