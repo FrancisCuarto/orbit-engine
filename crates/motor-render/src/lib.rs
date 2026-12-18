@@ -1,0 +1,15 @@
+//! Native 2D/3D wgpu renderer with render-to-texture, offscreen PNG export, and raycasting/picking.
+
+pub mod camera;
+pub mod mesh;
+pub mod renderer;
+pub mod sprite;
+mod textures;
+
+pub use camera::{pick_entity, ray_aabb, Camera};
+pub use mesh::Vertex;
+pub use renderer::{MotorRenderer, RenderError};
+
+pub fn crate_version() -> &'static str {
+    env!("CARGO_PKG_VERSION")
+}

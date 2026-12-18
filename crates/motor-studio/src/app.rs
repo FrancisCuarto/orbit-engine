@@ -1,0 +1,1151 @@
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant, SystemTime};
+
+use egui::{Color32, Key, Modifiers, Sense, Vec2 as EguiVec2};
+use glam::{Vec2, Vec3};
+use motor_core::feedback::{assets_dir, feedback_dir, INTENT_IR_FILE, PIN_FEEDBACK_FILE};
+use motor_core::{parse_dsl, serialize_dsl, step, GameStatus, InputState, SceneMode, World};
+use motor_render::{pick_entity, Camera, MotorRenderer};
+use winit::application::ApplicationHandler;
+use winit::dpi::LogicalSize;
+use winit::event::WindowEvent;
+use winit::event_loop::ActiveEventLoop;
+use winit::window::{Window, WindowId};
+
+use crate::asset_library::AssetLibrary;
+use crate::edit::{reload_action, valid_selection, EditSession, ReloadAction};
+use crate::elements_tab::{import_into_library, ElementsAction, ElementsTab};
+use crate::intent_board::IntentBoard;
+
+const FIXED_DT: f32 = 1.0 / 60.0;
+const HOT_RELOAD_INTERVAL: Duration = Duration::from_millis(250);
+const DEFAULT_SAVE_NAME: &str = "escena.dsl";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Tab {
+    Escena,
+    Elementos,
+    Ideas,
+    Ayuda,
+}
+
+impl Tab {
+    const ALL: [Tab; 4] = [Tab::Escena, Tab::Elementos, Tab::Ideas, Tab::Ayuda];
+
+    fn label(self) -> &'static str {
+        match self {
+            Tab::Escena => "Escena",
+            Tab::Elementos => "Elementos",
+            Tab::Ideas => "Ideas",
+            Tab::Ayuda => "Ayuda",
+        }
+    }
+}
+
+struct GpuState {
+    window: Arc<Window>,
+    surface: wgpu::Surface<'static>,
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    surface_config: wgpu::SurfaceConfiguration,
+    egui_state: egui_winit::State,
+    egui_renderer: egui_wgpu::Renderer,
+    motor_renderer: MotorRenderer,
+    viewport_texture: wgpu::Texture,
+    viewport_view: wgpu::TextureView,
+    viewport_tex_id: egui::TextureId,
+    viewport_size: [u32; 2],
+}
+
+pub struct StudioState {
+    session: EditSession,
+    selected: Option<String>,
+    tab: Tab,
+    camera: Camera,
+    playing: bool,
+    accumulator: f32,
+    last_frame_time: Instant,
+    scene_path: Option<PathBuf>,
+    last_mtime: Option<SystemTime>,
+    last_poll: Instant,
+    scene_status: String,
+    intent_board: IntentBoard,
+    desired_viewport_px: [u32; 2],
+    /// Keyboard state captured from the viewport, fed to `world.input` while playing.
+    input: InputState,
+    /// Path typed in the "Guardar como" window, when it is open.
+    save_dialog: Option<String>,
+    /// The scene file changed on disk while there were unsaved edits.
+    reload_prompt: bool,
+    /// The window was asked to close while there were unsaved edits.
+    confirm_exit: bool,
+    exit_requested: bool,
+    /// PNG files of the scene's `assets/` folder.
+    assets: AssetLibrary,
+    elements_tab: ElementsTab,
+    /// Sprite files the renderer could not draw in the last frame.
+    missing_assets: Vec<String>,
+    last_asset_refresh: Instant,
+}
+
+pub struct StudioApp {
+    gpu: Option<GpuState>,
+    state: StudioState,
+}
+
+impl StudioApp {
+    pub fn new(cli_scene_path: Option<PathBuf>) -> Self {
+        let resolved_path = match cli_scene_path {
+            Some(p) => Some(p),
+            None => {
+                let default = PathBuf::from("scene.dsl");
+                if default.exists() {
+                    Some(default)
+                } else {
+                    None
+                }
+            }
+        };
+
+        let mut world = demo_world();
+        let mut last_mtime = None;
+        let mut scene_status = "Escena de demostración (sin archivo)".to_string();
+
+        if let Some(path) = &resolved_path {
+            match load_world_from_file(path) {
+                Ok((loaded, mtime)) => {
+                    world = loaded;
+                    last_mtime = mtime;
+                    scene_status = format!("Cargado: {}", path.display());
+                }
+                Err(err) => {
+                    scene_status = format!("Error ({}): {err}", path.display());
+                }
+            }
+        }
+
+        let camera = Camera::for_mode(world.config.mode);
+        let mut assets = AssetLibrary::default();
+        assets.set_dir(scene_assets_dir(resolved_path.as_deref()));
+
+        Self {
+            gpu: None,
+            state: StudioState {
+                session: EditSession::new(world),
+                selected: None,
+                tab: Tab::Escena,
+                camera,
+                playing: false,
+                accumulator: 0.0,
+                last_frame_time: Instant::now(),
+                scene_path: resolved_path,
+                last_mtime,
+                last_poll: Instant::now(),
+                scene_status,
+                intent_board: IntentBoard::new(),
+                desired_viewport_px: [800, 600],
+                input: InputState::default(),
+                save_dialog: None,
+                reload_prompt: false,
+                confirm_exit: false,
+                exit_requested: false,
+                assets,
+                elements_tab: ElementsTab::default(),
+                missing_assets: Vec::new(),
+                last_asset_refresh: Instant::now(),
+            },
+        }
+    }
+
+    fn render_frame(&mut self) {
+        self.state.poll_hot_reload();
+
+        let now = Instant::now();
+        let dt = now
+            .duration_since(self.state.last_frame_time)
+            .as_secs_f32()
+            .min(0.1);
+        self.state.last_frame_time = now;
+
+        if self.state.playing {
+            let world = self.state.session.world_mut();
+            world.input = self.state.input;
+            self.state.accumulator += dt;
+            while self.state.accumulator >= FIXED_DT {
+                step(world, FIXED_DT);
+                self.state.accumulator -= FIXED_DT;
+            }
+        }
+
+        let Some(gpu) = self.gpu.as_mut() else {
+            return;
+        };
+
+        if gpu.surface_config.width == 0 || gpu.surface_config.height == 0 {
+            return;
+        }
+
+        // Resize offscreen viewport texture if needed
+        let target_w = self.state.desired_viewport_px[0].max(64);
+        let target_h = self.state.desired_viewport_px[1].max(64);
+        if gpu.viewport_size != [target_w, target_h] {
+            let (tex, view) = create_viewport_texture(&gpu.device, target_w, target_h);
+            gpu.egui_renderer.update_egui_texture_from_wgpu_texture(
+                &gpu.device,
+                &view,
+                wgpu::FilterMode::Linear,
+                gpu.viewport_tex_id,
+            );
+            gpu.viewport_texture = tex;
+            gpu.viewport_view = view;
+            gpu.viewport_size = [target_w, target_h];
+        }
+
+        // Render 2D/3D world into the offscreen viewport texture
+        let renderer = &mut gpu.motor_renderer;
+        renderer.set_assets_dir(self.state.assets.dir().map(Path::to_path_buf));
+        if self.state.last_asset_refresh.elapsed() >= HOT_RELOAD_INTERVAL {
+            renderer.refresh_assets();
+            self.state.last_asset_refresh = Instant::now();
+        }
+        renderer.set_highlight(self.state.selected.as_deref());
+        renderer.render_to_view(
+            self.state.session.world(),
+            &self.state.camera,
+            &gpu.viewport_view,
+            gpu.viewport_size[0],
+            gpu.viewport_size[1],
+        );
+        self.state.missing_assets = renderer.missing_assets();
+
+        let surface_texture = match gpu.surface.get_current_texture() {
+            Ok(frame) => frame,
+            Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
+                gpu.surface.configure(&gpu.device, &gpu.surface_config);
+                return;
+            }
+            Err(wgpu::SurfaceError::Timeout) => return,
+            Err(err) => {
+                eprintln!("Surface error: {err}");
+                return;
+            }
+        };
+
+        let surface_view = surface_texture
+            .texture
+            .create_view(&wgpu::TextureViewDescriptor::default());
+
+        let raw_input = gpu.egui_state.take_egui_input(&gpu.window);
+        let egui_ctx = gpu.egui_state.egui_ctx().clone();
+
+        let viewport_tex_id = gpu.viewport_tex_id;
+        let state = &mut self.state;
+        let full_output = egui_ctx.run(raw_input, |ctx| {
+            state.build_ui(ctx, viewport_tex_id);
+        });
+
+        gpu.egui_state
+            .handle_platform_output(&gpu.window, full_output.platform_output);
+
+        let paint_jobs = egui_ctx.tessellate(full_output.shapes, full_output.pixels_per_point);
+        let screen_descriptor = egui_wgpu::ScreenDescriptor {
+            size_in_pixels: [gpu.surface_config.width, gpu.surface_config.height],
+            pixels_per_point: full_output.pixels_per_point,
+        };
+
+        for (id, image_delta) in &full_output.textures_delta.set {
+            gpu.egui_renderer
+                .update_texture(&gpu.device, &gpu.queue, *id, image_delta);
+        }
+
+        let mut encoder = gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("studio_egui_encoder"),
+            });
+
+        gpu.egui_renderer.update_buffers(
+            &gpu.device,
+            &gpu.queue,
+            &mut encoder,
+            &paint_jobs,
+            &screen_descriptor,
+        );
+
+        {
+            let rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("studio_egui_pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &surface_view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color {
+                            r: 0.08,
+                            g: 0.08,
+                            b: 0.10,
+                            a: 1.0,
+                        }),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                occlusion_query_set: None,
+                timestamp_writes: None,
+            });
+            let mut rpass = rpass.forget_lifetime();
+            gpu.egui_renderer
+                .render(&mut rpass, &paint_jobs, &screen_descriptor);
+        }
+
+        for id in &full_output.textures_delta.free {
+            gpu.egui_renderer.free_texture(id);
+        }
+
+        gpu.queue.submit(std::iter::once(encoder.finish()));
+        surface_texture.present();
+    }
+}
+
+impl StudioState {
+    fn feedback_path(&self, file: &str) -> PathBuf {
+        feedback_dir(self.scene_path.as_deref()).join(file)
+    }
+
+    /// Reads WASD/arrows + Space unless a text field has keyboard focus.
+    fn capture_input(&mut self, ctx: &egui::Context) {
+        if ctx.wants_keyboard_input() {
+            self.input = InputState::default();
+            return;
+        }
+        self.input = ctx.input(|i| InputState {
+            left: i.key_down(Key::A) || i.key_down(Key::ArrowLeft),
+            right: i.key_down(Key::D) || i.key_down(Key::ArrowRight),
+            forward: i.key_down(Key::W) || i.key_down(Key::ArrowUp),
+            back: i.key_down(Key::S) || i.key_down(Key::ArrowDown),
+            jump: i.key_down(Key::Space),
+        });
+    }
+
+    /// Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y / Ctrl+S, ignored while a text field has focus.
+    fn handle_shortcuts(&mut self, ctx: &egui::Context) {
+        if ctx.wants_keyboard_input() {
+            return;
+        }
+        // Redo first: `consume_key(COMMAND, Z)` would also match Ctrl+Shift+Z.
+        let redo = ctx.input_mut(|i| {
+            i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z)
+                || i.consume_key(Modifiers::COMMAND, Key::Y)
+        });
+        let undo = ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Z));
+        let save = ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::S));
+        if redo {
+            self.redo();
+        }
+        if undo {
+            self.undo();
+        }
+        if save {
+            self.save();
+        }
+    }
+
+    fn undo(&mut self) {
+        if self.session.undo() {
+            self.scene_status = "Deshecho".to_string();
+        }
+    }
+
+    fn redo(&mut self) {
+        if self.session.redo() {
+            self.scene_status = "Rehecho".to_string();
+        }
+    }
+
+    fn play_pause(&mut self) {
+        if self.playing {
+            self.playing = false;
+        } else {
+            self.session.start_play();
+            self.playing = true;
+        }
+    }
+
+    fn step_once(&mut self) {
+        self.session.start_play();
+        self.playing = false;
+        let world = self.session.world_mut();
+        world.input = self.input;
+        step(world, FIXED_DT);
+    }
+
+    fn reset(&mut self) {
+        self.playing = false;
+        self.accumulator = 0.0;
+        self.session.reset_play();
+        self.scene_status = "Escena restaurada a como estaba antes de Play".to_string();
+    }
+
+    /// Ctrl+S: writes to the open file, or asks for a path.
+    fn save(&mut self) {
+        match self.scene_path.clone() {
+            Some(path) => self.save_to(path),
+            None => self.save_dialog = Some(DEFAULT_SAVE_NAME.to_string()),
+        }
+    }
+
+    fn save_to(&mut self, path: PathBuf) {
+        let dsl = serialize_dsl(self.session.scene_to_save());
+        match std::fs::write(&path, dsl) {
+            Ok(()) => {
+                self.session.mark_saved();
+                // Our own write must not look like an external change.
+                self.last_mtime = file_mtime(&path);
+                self.scene_status = format!("Guardado: {}", path.display());
+                self.assets.set_dir(scene_assets_dir(Some(&path)));
+                self.scene_path = Some(path);
+            }
+            Err(err) => {
+                self.scene_status = format!("No se pudo guardar {}: {err}", path.display());
+            }
+        }
+    }
+
+    fn reload_scene_from_disk(&mut self) {
+        let Some(path) = self.scene_path.clone() else {
+            return;
+        };
+        match load_world_from_file(&path) {
+            Ok((loaded, mtime)) => {
+                let mode_changed = loaded.config.mode != self.session.world().config.mode;
+                self.session.replace_world(loaded);
+                self.last_mtime = mtime;
+                self.playing = false;
+                self.accumulator = 0.0;
+                self.reload_prompt = false;
+                if mode_changed {
+                    self.camera = Camera::for_mode(self.session.world().config.mode);
+                }
+                self.scene_status = format!("Recargado: {}", path.display());
+            }
+            Err(err) => {
+                self.scene_status = format!("Error en el archivo: {err}");
+            }
+        }
+    }
+
+    /// Keeps the in-memory edits and stops asking about the current version on disk.
+    fn keep_local_changes(&mut self) {
+        if let Some(path) = &self.scene_path {
+            self.last_mtime = file_mtime(path);
+        }
+        self.reload_prompt = false;
+    }
+
+    fn poll_hot_reload(&mut self) {
+        if self.reload_prompt {
+            return;
+        }
+        let Some(path) = &self.scene_path else {
+            return;
+        };
+        let now = Instant::now();
+        if now.duration_since(self.last_poll) < HOT_RELOAD_INTERVAL {
+            return;
+        }
+        self.last_poll = now;
+
+        let Some(mtime) = file_mtime(path) else {
+            return;
+        };
+        let disk_changed = self.last_mtime != Some(mtime);
+        match reload_action(disk_changed, self.session.is_dirty()) {
+            ReloadAction::Nothing => {}
+            ReloadAction::Reload => self.reload_scene_from_disk(),
+            ReloadAction::AskUser => self.reload_prompt = true,
+        }
+    }
+
+    fn toggle_mode(&mut self) {
+        let world = self.session.world();
+        let next = match world.config.mode {
+            SceneMode::D2 => "3d",
+            SceneMode::D3 => "2d",
+        };
+        let patch = format!("scene {} mode={next}", world.config.name);
+        match self.session.apply(&patch) {
+            Ok(_) => self.camera = Camera::for_mode(self.session.world().config.mode),
+            Err(err) => self.scene_status = err,
+        }
+    }
+
+    fn build_ui(&mut self, ctx: &egui::Context, viewport_tex_id: egui::TextureId) {
+        self.capture_input(ctx);
+        if self.playing && !ctx.wants_keyboard_input() {
+            swallow_activation_keys(ctx);
+        }
+        self.handle_shortcuts(ctx);
+        self.selected = valid_selection(self.session.world(), self.selected.as_deref());
+
+        self.toolbar(ctx);
+        if self.reload_prompt {
+            self.reload_banner(ctx);
+        }
+        self.status_bar(ctx);
+        self.import_dropped_files(ctx);
+
+        let spawn_at = match self.camera.mode {
+            SceneMode::D3 => self.camera.target,
+            SceneMode::D2 => Vec3::new(self.camera.pan.x, self.camera.pan.y, 0.0),
+        };
+        match self.tab {
+            Tab::Escena => {
+                let pin_path = self.feedback_path(PIN_FEEDBACK_FILE);
+                egui::SidePanel::left("scene_panel")
+                    .default_width(320.0)
+                    .min_width(260.0)
+                    .show(ctx, |ui| {
+                        if let Some(element) = crate::scene_panel::ui(
+                            ui,
+                            &mut self.session,
+                            &mut self.selected,
+                            &mut self.scene_status,
+                            &pin_path,
+                            spawn_at,
+                            self.assets.files(),
+                        ) {
+                            self.elements_tab.selected = Some(element);
+                            self.tab = Tab::Elementos;
+                        }
+                    });
+                self.viewport(ctx, viewport_tex_id);
+            }
+            Tab::Elementos => {
+                let action = egui::CentralPanel::default()
+                    .show(ctx, |ui| {
+                        self.elements_tab.ui(
+                            ui,
+                            &mut self.session,
+                            &mut self.assets,
+                            &mut self.scene_status,
+                            spawn_at,
+                        )
+                    })
+                    .inner;
+                match action {
+                    ElementsAction::None => {}
+                    ElementsAction::GoToScene { select } => {
+                        self.tab = Tab::Escena;
+                        self.selected = Some(select);
+                    }
+                    ElementsAction::AskSaveFirst => {
+                        self.save_dialog = Some(DEFAULT_SAVE_NAME.to_string());
+                    }
+                }
+            }
+            Tab::Ideas => {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let ir_path = self.feedback_path(INTENT_IR_FILE);
+                    self.intent_board.ui(ui, &ir_path);
+                });
+            }
+            Tab::Ayuda => {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    egui::ScrollArea::vertical().show(ui, crate::help_tab::ui);
+                });
+            }
+        }
+
+        self.save_window(ctx);
+        self.exit_window(ctx);
+    }
+
+    /// PNG files dropped on the window go to `assets/` (where the platform supports it).
+    fn import_dropped_files(&mut self, ctx: &egui::Context) {
+        let dropped: Vec<PathBuf> = ctx.input(|i| {
+            i.raw
+                .dropped_files
+                .iter()
+                .filter_map(|f| f.path.clone())
+                .collect()
+        });
+        if !dropped.is_empty()
+            && !import_into_library(&dropped, &mut self.assets, &mut self.scene_status)
+        {
+            self.save_dialog = Some(DEFAULT_SAVE_NAME.to_string());
+        }
+    }
+
+    fn toolbar(&mut self, ctx: &egui::Context) {
+        egui::TopBottomPanel::top("top_bar").show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                for tab in Tab::ALL {
+                    if ui.selectable_label(self.tab == tab, tab.label()).clicked() {
+                        self.tab = tab;
+                    }
+                }
+                ui.separator();
+
+                let play_label = if self.playing {
+                    "⏸ Pausa"
+                } else {
+                    "▶ Play"
+                };
+                if ui
+                    .button(play_label)
+                    .on_hover_text("Probar el juego")
+                    .clicked()
+                {
+                    self.play_pause();
+                }
+                if ui
+                    .button("⏭ Paso")
+                    .on_hover_text("Avanzar un instante")
+                    .clicked()
+                {
+                    self.step_once();
+                }
+                if ui
+                    .add_enabled(self.session.is_play_session(), egui::Button::new("⟲ Reset"))
+                    .on_hover_text("Volver a la escena de antes de Play")
+                    .clicked()
+                {
+                    self.reset();
+                }
+                ui.separator();
+
+                if ui
+                    .add_enabled(self.session.can_undo(), egui::Button::new("↩ Deshacer"))
+                    .on_hover_text("Deshacer (Ctrl+Z)")
+                    .clicked()
+                {
+                    self.undo();
+                }
+                if ui
+                    .add_enabled(self.session.can_redo(), egui::Button::new("↪ Rehacer"))
+                    .on_hover_text("Rehacer (Ctrl+Shift+Z)")
+                    .clicked()
+                {
+                    self.redo();
+                }
+                let save_label = if self.session.is_dirty() {
+                    "💾 Guardar*"
+                } else {
+                    "💾 Guardar"
+                };
+                if ui
+                    .button(save_label)
+                    .on_hover_text("Guardar (Ctrl+S)")
+                    .clicked()
+                {
+                    self.save();
+                }
+                ui.separator();
+
+                let mode_label = match self.session.world().config.mode {
+                    SceneMode::D2 => "Vista: 2D",
+                    SceneMode::D3 => "Vista: 3D",
+                };
+                if ui
+                    .add_enabled(self.session.can_edit(), egui::Button::new(mode_label))
+                    .on_hover_text("Cambiar entre 2D y 3D")
+                    .clicked()
+                {
+                    self.toggle_mode();
+                }
+
+                match self.session.world().status {
+                    GameStatus::Playing => {}
+                    GameStatus::Won => {
+                        ui.colored_label(Color32::from_rgb(120, 220, 120), "¡Ganaste! (Reset)");
+                    }
+                    GameStatus::Lost => {
+                        ui.colored_label(Color32::from_rgb(240, 90, 90), "Perdiste (Reset)");
+                    }
+                }
+            });
+        });
+    }
+
+    fn reload_banner(&mut self, ctx: &egui::Context) {
+        egui::TopBottomPanel::top("reload_banner").show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                ui.colored_label(
+                    Color32::from_rgb(240, 190, 80),
+                    "⚠ El archivo cambió en disco y tienes cambios sin guardar.",
+                );
+                if ui
+                    .button("Recargar")
+                    .on_hover_text("Descarta tus cambios")
+                    .clicked()
+                {
+                    self.reload_scene_from_disk();
+                }
+                if ui.button("Mantener mis cambios").clicked() {
+                    self.keep_local_changes();
+                }
+            });
+        });
+    }
+
+    fn status_bar(&mut self, ctx: &egui::Context) {
+        egui::TopBottomPanel::bottom("status_bar").show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                let world = self.session.world();
+                let mode = if self.session.is_play_session() {
+                    "Jugando"
+                } else {
+                    "Editando"
+                };
+                ui.label(mode);
+                ui.separator();
+                ui.label(format!("tick {}", world.tick));
+                ui.separator();
+                ui.label(format!("{} entidades", world.entities.len()));
+                ui.separator();
+                ui.small("WASD/flechas + Espacio para jugar");
+                ui.separator();
+                if let Some(warning) = missing_assets_label(&self.missing_assets) {
+                    ui.colored_label(Color32::from_rgb(240, 190, 80), warning)
+                        .on_hover_text("Esas entidades se ven con su figura y color");
+                    ui.separator();
+                }
+                ui.label(&self.scene_status);
+            });
+        });
+    }
+
+    fn viewport(&mut self, ctx: &egui::Context, viewport_tex_id: egui::TextureId) {
+        egui::CentralPanel::default().show(ctx, |ui| {
+            let avail = ui.available_size();
+            let ppp = ctx.pixels_per_point();
+            let px_w = (avail.x * ppp).round().max(64.0) as u32;
+            let px_h = (avail.y * ppp).round().max(64.0) as u32;
+            self.desired_viewport_px = [px_w, px_h];
+
+            let image_size = EguiVec2::new(avail.x.max(64.0), avail.y.max(64.0));
+            let response = ui.add(
+                egui::Image::new((viewport_tex_id, image_size)).sense(Sense::click_and_drag()),
+            );
+
+            // Camera orbit / pan on drag
+            if response.dragged() {
+                let delta = response.drag_delta();
+                match self.camera.mode {
+                    SceneMode::D3 => {
+                        self.camera.orbit(-delta.x * 0.008, delta.y * 0.008);
+                    }
+                    SceneMode::D2 => {
+                        let units_per_px = 10.0 / (image_size.y * self.camera.zoom).max(1.0);
+                        self.camera.pan += Vec2::new(-delta.x, delta.y) * units_per_px;
+                    }
+                }
+            }
+
+            // Camera zoom on scroll over viewport
+            if response.hovered() {
+                let scroll_y = ui.input(|i| i.smooth_scroll_delta.y);
+                if scroll_y.abs() > 0.0 {
+                    let factor = (1.0 + scroll_y * 0.002).clamp(0.75, 1.35);
+                    self.camera.zoom_by(factor);
+                }
+            }
+
+            // Click (without drag) selects the entity under the cursor; empty space deselects.
+            if response.clicked() {
+                if let Some(pos) = response.interact_pointer_pos() {
+                    let rect = response.rect;
+                    self.selected = pick_entity(
+                        self.session.world(),
+                        &self.camera,
+                        pos.x - rect.min.x,
+                        pos.y - rect.min.y,
+                        rect.width(),
+                        rect.height(),
+                    );
+                }
+            }
+        });
+    }
+
+    fn save_window(&mut self, ctx: &egui::Context) {
+        let Some(path_text) = &mut self.save_dialog else {
+            return;
+        };
+        let mut save = false;
+        let mut cancel = false;
+        egui::Window::new("Guardar como")
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .show(ctx, |ui| {
+                ui.label("Ruta del archivo de escena (.dsl):");
+                let resp = ui.add(egui::TextEdit::singleline(path_text).desired_width(320.0));
+                if resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+                    save = true;
+                }
+                ui.horizontal(|ui| {
+                    save |= ui.button("Guardar").clicked();
+                    cancel = ui.button("Cancelar").clicked();
+                });
+            });
+        if cancel {
+            self.save_dialog = None;
+        } else if save {
+            let text = path_text.trim().to_string();
+            if text.is_empty() {
+                self.scene_status = "Escribe una ruta para guardar".to_string();
+            } else {
+                self.save_dialog = None;
+                self.save_to(PathBuf::from(text));
+            }
+        }
+    }
+
+    fn exit_window(&mut self, ctx: &egui::Context) {
+        if !self.confirm_exit {
+            return;
+        }
+        egui::Window::new("Cambios sin guardar")
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .show(ctx, |ui| {
+                ui.label("Tienes cambios sin guardar. ¿Qué quieres hacer?");
+                ui.horizontal(|ui| {
+                    if ui.button("Guardar y salir").clicked() {
+                        self.confirm_exit = false;
+                        self.save();
+                        // Exit only if the save went through (no dialog pending, nothing dirty).
+                        self.exit_requested =
+                            self.save_dialog.is_none() && !self.session.is_dirty();
+                    }
+                    if ui.button("Salir sin guardar").clicked() {
+                        self.exit_requested = true;
+                    }
+                    if ui.button("Cancelar").clicked() {
+                        self.confirm_exit = false;
+                    }
+                });
+            });
+    }
+}
+
+impl ApplicationHandler for StudioApp {
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        if self.gpu.is_some() {
+            return;
+        }
+
+        let attrs = Window::default_attributes()
+            .with_title("AIFENGINE Studio")
+            .with_inner_size(LogicalSize::new(1280.0, 760.0));
+        let window = Arc::new(event_loop.create_window(attrs).expect("create window"));
+
+        let gpu = pollster::block_on(init_gpu(window));
+        self.gpu = Some(gpu);
+    }
+
+    fn window_event(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        _window_id: WindowId,
+        event: WindowEvent,
+    ) {
+        if let Some(gpu) = self.gpu.as_mut() {
+            let resp = gpu.egui_state.on_window_event(&gpu.window, &event);
+            if resp.repaint {
+                gpu.window.request_redraw();
+            }
+            if resp.consumed {
+                return;
+            }
+        }
+
+        match event {
+            WindowEvent::CloseRequested => {
+                if self.state.session.is_dirty() {
+                    self.state.confirm_exit = true;
+                } else {
+                    event_loop.exit();
+                }
+            }
+            WindowEvent::Resized(new_size) => {
+                if let Some(gpu) = self.gpu.as_mut() {
+                    if new_size.width > 0 && new_size.height > 0 {
+                        gpu.surface_config.width = new_size.width;
+                        gpu.surface_config.height = new_size.height;
+                        gpu.surface.configure(&gpu.device, &gpu.surface_config);
+                    }
+                }
+            }
+            WindowEvent::RedrawRequested => {
+                self.render_frame();
+            }
+            _ => {}
+        }
+    }
+
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if self.state.exit_requested {
+            event_loop.exit();
+            return;
+        }
+        if let Some(gpu) = &self.gpu {
+            gpu.window.request_redraw();
+        }
+    }
+}
+
+async fn init_gpu(window: Arc<Window>) -> GpuState {
+    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+    let surface = instance
+        .create_surface(window.clone())
+        .expect("create wgpu surface");
+
+    let adapter = instance
+        .request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            compatible_surface: Some(&surface),
+            force_fallback_adapter: false,
+        })
+        .await
+        .or_else(|| {
+            pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+                power_preference: wgpu::PowerPreference::LowPower,
+                compatible_surface: Some(&surface),
+                force_fallback_adapter: true,
+            }))
+        })
+        .expect("no suitable GPU adapter found");
+
+    let (device, queue) = adapter
+        .request_device(&wgpu::DeviceDescriptor::default(), None)
+        .await
+        .expect("request wgpu device");
+
+    let size = window.inner_size();
+    let caps = surface.get_capabilities(&adapter);
+    let surface_format = caps
+        .formats
+        .iter()
+        .copied()
+        .find(|f| f.is_srgb())
+        .unwrap_or(caps.formats[0]);
+
+    let surface_config = wgpu::SurfaceConfiguration {
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        format: surface_format,
+        width: size.width.max(1),
+        height: size.height.max(1),
+        present_mode: wgpu::PresentMode::AutoVsync,
+        alpha_mode: caps.alpha_modes[0],
+        view_formats: vec![],
+        desired_maximum_frame_latency: 2,
+    };
+    surface.configure(&device, &surface_config);
+
+    let egui_ctx = egui::Context::default();
+    let mut visuals = egui::Visuals::dark();
+    visuals.window_fill = Color32::from_rgb(24, 26, 34);
+    egui_ctx.set_visuals(visuals);
+
+    let egui_state = egui_winit::State::new(
+        egui_ctx,
+        egui::ViewportId::ROOT,
+        &window,
+        Some(window.scale_factor() as f32),
+        None,
+        None,
+    );
+
+    let mut egui_renderer = egui_wgpu::Renderer::new(&device, surface_format, None, 1, false);
+
+    let viewport_size = [800, 600];
+    let (viewport_texture, viewport_view) =
+        create_viewport_texture(&device, viewport_size[0], viewport_size[1]);
+    let viewport_tex_id =
+        egui_renderer.register_native_texture(&device, &viewport_view, wgpu::FilterMode::Linear);
+
+    let motor_renderer = MotorRenderer::new(
+        device.clone(),
+        queue.clone(),
+        wgpu::TextureFormat::Rgba8UnormSrgb,
+    );
+
+    GpuState {
+        window,
+        surface,
+        device,
+        queue,
+        surface_config,
+        egui_state,
+        egui_renderer,
+        motor_renderer,
+        viewport_texture,
+        viewport_view,
+        viewport_tex_id,
+        viewport_size,
+    }
+}
+
+fn create_viewport_texture(
+    device: &wgpu::Device,
+    width: u32,
+    height: u32,
+) -> (wgpu::Texture, wgpu::TextureView) {
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("studio_viewport_texture"),
+        size: wgpu::Extent3d {
+            width: width.max(1),
+            height: height.max(1),
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8UnormSrgb,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+    });
+    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+    (texture, view)
+}
+
+/// The `assets/` folder next to the scene file, if there is one.
+fn scene_assets_dir(scene_path: Option<&Path>) -> Option<PathBuf> {
+    scene_path.map(|p| assets_dir(Some(p)))
+}
+
+/// Status-bar warning for sprite files that could not be drawn.
+fn missing_assets_label(missing: &[String]) -> Option<String> {
+    match missing {
+        [] => None,
+        [one] => Some(format!("⚠ Falta assets/{one}")),
+        [first, ..] => Some(format!(
+            "⚠ Faltan {} imágenes (assets/{first}, …)",
+            missing.len()
+        )),
+    }
+}
+
+fn file_mtime(path: &Path) -> Option<SystemTime> {
+    std::fs::metadata(path).ok()?.modified().ok()
+}
+
+fn load_world_from_file(path: &Path) -> Result<(World, Option<SystemTime>), String> {
+    let content = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let world = parse_dsl(&content).map_err(|e| e.to_string())?;
+    let mtime = std::fs::metadata(path).ok().and_then(|m| m.modified().ok());
+    Ok((world, mtime))
+}
+
+fn demo_world() -> World {
+    const DEMO: &str = "scene studio_demo mode=3d bg=#121218
+e ground @box(10,0.5,6) at(0,-1.5,0) col(#384052) +static +col +ground
+e player @box(0.9,1.2,0.9) at(-2.5,1.2,0) col(#40a6f2) +dyn +col +ctrl_basic +player
+e obstacle @box(0.8,0.8,0.8) at(0,-0.5,0) col(#f2594d) +col +patrol(0,-0.5,-1.5..0,-0.5,1.5 v=1.5) +hazard
+e goal @sphere(0.55) at(3,-0.4,0) col(#f2d140) +col +goal
+on goal -> win
+on hazard -> respawn
+on oob -> respawn
+";
+    parse_dsl(DEMO).expect("built-in demo scene is valid DSL")
+}
+
+/// While playing, Space/Enter are game keys: drop their press events so a focused button
+/// (e.g. ▶ Play) isn't activated. `key_down` still reports them for the controller.
+fn swallow_activation_keys(ctx: &egui::Context) {
+    ctx.input_mut(|i| {
+        i.events.retain(|ev| {
+            !matches!(
+                ev,
+                egui::Event::Key {
+                    key: Key::Space | Key::Enter,
+                    pressed: true,
+                    ..
+                }
+            )
+        });
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn press(key: Key) -> egui::Event {
+        egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        }
+    }
+
+    /// Frame 1 focuses a button; frame 2 presses `key`. Returns (clicked, key_down).
+    fn press_on_focused_button(key: Key, swallow: bool) -> (bool, bool) {
+        let ctx = egui::Context::default();
+        let button_id = egui::Id::new("play_button");
+        let _ = ctx.run(egui::RawInput::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                ui.push_id(button_id, |ui| ui.button("▶ Play").request_focus());
+            });
+        });
+        let mut clicked = false;
+        let mut down = false;
+        let raw = egui::RawInput {
+            events: vec![press(key)],
+            ..Default::default()
+        };
+        let _ = ctx.run(raw, |ctx| {
+            if swallow {
+                swallow_activation_keys(ctx);
+            }
+            down = ctx.input(|i| i.key_down(key));
+            egui::CentralPanel::default().show(ctx, |ui| {
+                clicked = ui
+                    .push_id(button_id, |ui| ui.button("▶ Play").clicked())
+                    .inner;
+            });
+        });
+        (clicked, down)
+    }
+
+    #[test]
+    fn tabs_in_order() {
+        let labels: Vec<&str> = Tab::ALL.iter().map(|t| t.label()).collect();
+        assert_eq!(labels, ["Escena", "Elementos", "Ideas", "Ayuda"]);
+    }
+
+    #[test]
+    fn missing_assets_label_cases() {
+        assert_eq!(missing_assets_label(&[]), None);
+        assert_eq!(
+            missing_assets_label(&["a.png".to_string()]).as_deref(),
+            Some("⚠ Falta assets/a.png")
+        );
+        assert_eq!(
+            missing_assets_label(&["a.png".to_string(), "b.png".to_string()]).as_deref(),
+            Some("⚠ Faltan 2 imágenes (assets/a.png, …)")
+        );
+    }
+
+    #[test]
+    fn focused_button_reacts_to_space_without_swallow() {
+        // Documents the egui behavior the fix guards against.
+        assert_eq!(press_on_focused_button(Key::Space, false), (true, true));
+    }
+
+    #[test]
+    fn space_during_play_does_not_activate_focused_button() {
+        let (clicked, down) = press_on_focused_button(Key::Space, true);
+        assert!(
+            !clicked,
+            "Space must not press the focused button while playing"
+        );
+        assert!(down, "the controller still sees Space held down");
+        assert!(!press_on_focused_button(Key::Enter, true).0);
+    }
+}

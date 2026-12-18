@@ -1,0 +1,324 @@
+use glam::{EulerRot, Mat3, Vec2, Vec3};
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum SceneMode {
+    D2,
+    #[default]
+    D3,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SceneConfig {
+    pub name: String,
+    pub mode: SceneMode,
+    pub bg: [f32; 4],
+}
+
+impl Default for SceneConfig {
+    fn default() -> Self {
+        Self {
+            name: "untitled".to_string(),
+            mode: SceneMode::D3,
+            bg: [0.0706, 0.0706, 0.0941, 1.0], // #121218
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub enum Shape {
+    Box { size: Vec3 },
+    Sphere { radius: f32 },
+    Rect { size: Vec2 },
+    Circle { radius: f32 },
+}
+
+impl Shape {
+    /// Returns axis-aligned half-extents in 3D space.
+    pub fn local_half_extents(&self) -> Vec3 {
+        match *self {
+            Shape::Box { size } => size * 0.5,
+            Shape::Sphere { radius } => Vec3::splat(radius),
+            Shape::Rect { size } => Vec3::new(size.x * 0.5, size.y * 0.5, 0.25),
+            Shape::Circle { radius } => Vec3::new(radius, radius, 0.25),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Transform {
+    pub pos: Vec3,
+    pub rot: Vec3,
+    pub scale: Vec3,
+}
+
+impl Default for Transform {
+    fn default() -> Self {
+        Self {
+            pos: Vec3::ZERO,
+            rot: Vec3::ZERO,
+            scale: Vec3::ONE,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Default)]
+pub struct PhysicsBody {
+    pub is_static: bool,
+    pub is_dynamic: bool,
+    pub has_collider: bool,
+    pub velocity: Vec3,
+    pub grounded: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Patrol {
+    pub start: Vec3,
+    pub end: Vec3,
+    pub speed: f32,
+    pub progress: f32,
+    pub forward: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct BasicController {
+    pub speed: f32,
+    pub jump_speed: f32,
+}
+
+impl Default for BasicController {
+    fn default() -> Self {
+        Self {
+            speed: 5.0,
+            jump_speed: 7.0,
+        }
+    }
+}
+
+/// A PNG image from the scene's `assets/` folder, optionally a horizontal sprite-sheet strip.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Sprite {
+    /// Path relative to `assets/` (validated by [`crate::assets::validate_asset_path`]).
+    pub file: String,
+    /// Number of equal-width frames in the strip (>= 1).
+    pub frames: u32,
+    /// Animation speed in frames per second (> 0).
+    pub fps: f32,
+}
+
+impl Sprite {
+    pub const DEFAULT_FPS: f32 = 8.0;
+
+    /// A single-frame image.
+    pub fn still(file: impl Into<String>) -> Self {
+        Self {
+            file: file.into(),
+            frames: 1,
+            fps: Self::DEFAULT_FPS,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Entity {
+    pub id: String,
+    pub transform: Transform,
+    /// Position the entity returns to on `respawn` (set from `at(...)` in the DSL/patches).
+    #[serde(default)]
+    pub spawn: Vec3,
+    pub shape: Shape,
+    pub color: [f32; 4],
+    pub physics: PhysicsBody,
+    pub patrol: Option<Patrol>,
+    pub controller: Option<BasicController>,
+    pub tags: Vec<String>,
+    /// Image drawn instead of the flat-colored shape (`img(...)`).
+    #[serde(default)]
+    pub sprite: Option<Sprite>,
+    /// Element this entity is a copy of (`e <id> :<name>`).
+    #[serde(default)]
+    pub element: Option<String>,
+    /// Runtime: the sprite is mirrored because the entity last moved left. Not in the DSL.
+    #[serde(default)]
+    pub facing_left: bool,
+}
+
+impl Entity {
+    /// Creates an entity with default color/physics at `pos` (also used as its spawn point).
+    pub fn new(id: impl Into<String>, shape: Shape, pos: Vec3) -> Self {
+        Self {
+            id: id.into(),
+            transform: Transform {
+                pos,
+                ..Transform::default()
+            },
+            spawn: pos,
+            shape,
+            color: [0.8, 0.8, 0.8, 1.0],
+            physics: PhysicsBody::default(),
+            patrol: None,
+            controller: None,
+            tags: Vec::new(),
+            sprite: None,
+            element: None,
+            facing_left: false,
+        }
+    }
+
+    pub fn has_tag(&self, tag: &str) -> bool {
+        self.tags.iter().any(|t| t == tag)
+    }
+
+    /// World-space AABB. Rotation (`rot`, degrees) is honored by enclosing the rotated
+    /// shape in an axis-aligned box; spheres/circles are rotation-invariant.
+    pub fn aabb(&self) -> (Vec3, Vec3) {
+        let local = self.shape.local_half_extents() * self.transform.scale;
+        let r = self.transform.rot;
+        let he = if r.length_squared() > 1e-12
+            && matches!(self.shape, Shape::Box { .. } | Shape::Rect { .. })
+        {
+            let m = Mat3::from_euler(
+                EulerRot::XYZ,
+                r.x.to_radians(),
+                r.y.to_radians(),
+                r.z.to_radians(),
+            );
+            let abs = Mat3::from_cols(m.x_axis.abs(), m.y_axis.abs(), m.z_axis.abs());
+            abs * local
+        } else {
+            local
+        };
+        (self.transform.pos - he, self.transform.pos + he)
+    }
+}
+
+/// A reusable game element (`def <name> ...`): the look and behavior its copies start from.
+/// Position, rotation and patrol always belong to each copy.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ElementDef {
+    pub name: String,
+    pub shape: Shape,
+    pub color: [f32; 4],
+    pub sprite: Option<Sprite>,
+    pub is_static: bool,
+    pub is_dynamic: bool,
+    pub has_collider: bool,
+    pub controller: bool,
+    pub tags: Vec<String>,
+}
+
+/// Player input sampled once per tick. Not part of the DSL; set by Studio or `simulate`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct InputState {
+    pub left: bool,
+    pub right: bool,
+    /// Towards -Z in 3D (ignored in 2D).
+    pub forward: bool,
+    /// Towards +Z in 3D (ignored in 2D).
+    pub back: bool,
+    pub jump: bool,
+}
+
+impl InputState {
+    pub fn is_idle(&self) -> bool {
+        *self == InputState::default()
+    }
+}
+
+/// Gameplay triggers usable in `on <event> -> <action>` rules.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RuleEvent {
+    Goal,
+    Hazard,
+    Oob,
+}
+
+/// Actions a rule can take when its event fires.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RuleAction {
+    Win,
+    Lose,
+    Respawn,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Rule {
+    pub event: RuleEvent,
+    pub action: RuleAction,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum GameStatus {
+    #[default]
+    Playing,
+    Won,
+    Lost,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum SimEvent {
+    Overlap { a: String, b: String },
+    GoalReached { entity: String, goal: String },
+    HazardHit { entity: String, hazard: String },
+    OutOfBounds { entity: String },
+    Respawned { entity: String },
+    GameOver { status: GameStatus },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct World {
+    pub config: SceneConfig,
+    /// Reusable elements (`def` lines), in definition order.
+    #[serde(default)]
+    pub elements: Vec<ElementDef>,
+    pub entities: Vec<Entity>,
+    pub tick: u64,
+    pub events: Vec<SimEvent>,
+    /// `on <event> -> <action>` rules (at most one per event).
+    #[serde(default)]
+    pub rules: Vec<Rule>,
+    #[serde(default)]
+    pub status: GameStatus,
+    /// Input applied on the next `step`.
+    #[serde(default)]
+    pub input: InputState,
+}
+
+impl World {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn get_entity(&self, id: &str) -> Option<&Entity> {
+        self.entities.iter().find(|e| e.id == id)
+    }
+
+    /// Inserts or replaces the rule for `rule.event`.
+    pub fn set_rule(&mut self, rule: Rule) {
+        self.rules.retain(|r| r.event != rule.event);
+        self.rules.push(rule);
+    }
+
+    pub fn rule_for(&self, event: RuleEvent) -> Option<RuleAction> {
+        self.rules
+            .iter()
+            .find(|r| r.event == event)
+            .map(|r| r.action)
+    }
+
+    pub fn element(&self, name: &str) -> Option<&ElementDef> {
+        self.elements.iter().find(|d| d.name == name)
+    }
+
+    /// How many entities are copies of element `name`.
+    pub fn element_use_count(&self, name: &str) -> usize {
+        self.entities
+            .iter()
+            .filter(|e| e.element.as_deref() == Some(name))
+            .count()
+    }
+
+    pub fn get_entity_mut(&mut self, id: &str) -> Option<&mut Entity> {
+        self.entities.iter_mut().find(|e| e.id == id)
+    }
+}

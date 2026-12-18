@@ -1,0 +1,16 @@
+[package]
+name = "motor-cli"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+motor-core.workspace = true
+motor-render.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+clap.workspace = true
+thiserror.workspace = true
+glam.workspace = true
+
+[dev-dependencies]
+image.workspace = true

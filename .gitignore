@@ -1,0 +1,9 @@
+/target
+**/*.rs.bk
+.DS_Store
+*.png
+!**/assets/**
+pin_feedback.json
+intent.ir.txt
+.superpowers/
+.claude/settings.local.json
