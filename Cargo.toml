@@ -4,6 +4,7 @@ members = [
     "crates/motor-core",
     "crates/motor-render",
     "crates/motor-tools",
+    "crates/motor-agent",
     "crates/motor-cli",
     "crates/motor-studio",
 ]

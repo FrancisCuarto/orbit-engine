@@ -1,0 +1,18 @@
+[package]
+name = "motor-agent"
+version.workspace = true
+edition.workspace = true
+description = "AIFENGINE assistant: AI providers, streaming, retries and the tool loop (no GPU, no UI)"
+
+[features]
+# Exposes `testing::FakeServer`, a local HTTP server that plays a scripted provider.
+test-support = []
+
+[dependencies]
+thiserror.workspace = true
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "platform-verifier", "gzip"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+
+[dev-dependencies]
+# Turns on `test-support` for this crate's own integration tests.
+motor-agent = { path = ".", features = ["test-support"] }
