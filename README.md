@@ -200,7 +200,7 @@ Or add it to your project's `.mcp.json`:
 | `load_scene(path)` / `save_scene(path)` | Load or serialize a `.dsl` scene file on disk |
 | `get_dsl_slice(filter?)` | Read only the relevant entities/elements from the scene |
 | `apply_patch(patch_str)` | Atomic multi-line patch (`scene` / `def` / `e` / `p` / `d` / `on`) — all or nothing |
-| `simulate(ticks, dt?, inputs?)` | Deterministic headless play-test with scripted input segments; stops on win/lose |
+| `simulate(ticks, dt?, inputs?, tries?)` | Deterministic headless play-test on a copy of the scene (no reload needed); `tries` runs several input scripts in one call; stops on win/lose |
 | `probe_spatial()` / `get_entity(id)` | Low-token spatial state, AABB overlaps, bounds, and single-entity inspection |
 | `get_feedback(dir?, clear?)` | Read human viewport pins (`pin_feedback.json`) and Intent Board (`intent.ir.txt`) |
 | `list_assets(dir?)` | List PNG assets and dimensions inside the scene's `assets/` folder |

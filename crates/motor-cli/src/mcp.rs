@@ -201,7 +201,7 @@ impl McpServer {
     }
 
     fn tool_simulate(&mut self, args: &Value) -> Result<String, String> {
-        motor_tools::simulate(&mut self.world, args).map(|report| report.text)
+        motor_tools::simulate(&self.world, args).map(|report| report.text)
     }
 
     fn tool_get_entity(&self, args: &Value) -> Result<String, String> {
