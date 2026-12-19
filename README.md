@@ -122,11 +122,17 @@ cargo run -p motor-studio -- examples/minigame.dsl
 # Try the animated 2D sprites & reusable elements demo
 cargo run -p motor-studio -- examples/sprites/escena.dsl
 
+# Try the 3D models demo (.glb house, trees and coin made with Sculta)
+cargo run -p motor-studio -- examples/modelos/escena.dsl
+
 # Run a headless deterministic play-test with scripted inputs (wins at tick ~127)
 cargo run -p motor-cli -- run examples/minigame.dsl --ticks 600 --inputs "0-500:right,60-70:jump"
 
 # Play-test the sprites example headless (wins at tick ~98)
 cargo run -p motor-cli -- run examples/sprites/escena.dsl --ticks 600 --inputs "0-300:right,15:jump"
+
+# Play-test the 3D models example headless (wins at tick ~110)
+cargo run -p motor-cli -- run examples/modelos/escena.dsl --ticks 600 --inputs "0-300:right"
 
 # Run the DSL vs. JSON token benchmark
 cargo run -p motor-core --example token_bench
@@ -166,6 +172,25 @@ A test without its variables returns early and says so.
 
 ---
 
+## 3D Models
+
+Scenes can show `.glb` (binary glTF 2.0) models: `e casa @box(2.2,1.5,1.2) at(0,0.75,0) mdl(casa.glb)`.
+The model is only the look; the shape stays the physical body. Put your own models in the
+scene's `assets/` folder (Studio's **Importar…** button or drag and drop), or let the AI make
+them with `make_model`.
+
+`make_model` runs [Sculta](https://github.com/wrong-nebula/sculta), a small native 3D modeler,
+as a separate process. Orbit Engine finds it in this order:
+
+1. the `ORBIT_ENGINE_SCULTA` environment variable (full path to the binary);
+2. a `sculta` (`sculta.exe` on Windows) binary next to the Orbit Engine executable;
+3. `sculta` on the `PATH`.
+
+Without Sculta, everything else works: the AI is told to build objects from shapes or to ask
+for a `.glb`, and Studio's Agentes tab says so. Sculta is GPL-3.0, so Orbit Engine never links
+it, only runs it; shipping its binary inside an installer means shipping its license and
+source too.
+
 ## Connecting AI Agents (MCP)
 
 Build the release CLI binary:
@@ -203,7 +228,8 @@ Or add it to your project's `.mcp.json`:
 | `simulate(ticks, dt?, inputs?, tries?)` | Deterministic headless play-test on a copy of the scene (no reload needed); `tries` runs several input scripts in one call; stops on win/lose |
 | `probe_spatial()` / `get_entity(id)` | Low-token spatial state, AABB overlaps, bounds, and single-entity inspection |
 | `get_feedback(dir?, clear?)` | Read human viewport pins (`pin_feedback.json`) and Intent Board (`intent.ir.txt`) |
-| `list_assets(dir?)` | List PNG assets and dimensions inside the scene's `assets/` folder |
+| `list_assets(dir?)` | List PNG images (pixel size) and `.glb` models (meshes, size) inside the scene's `assets/` folder |
+| `make_model(name, code?, preview?)` | Build a 3D model with [Sculta](#3d-models) and save it as `assets/<name>.glb`; compact text report, image only on request |
 | `capture_frame(width?, height?, out_path?)` | On-demand offscreen render returning an inline PNG as MCP image content |
 
 *Negotiates MCP protocol revisions `2025-11-25`, `2025-06-18`, `2025-03-26`, and `2024-11-05`.*

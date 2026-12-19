@@ -273,3 +273,15 @@ fn model_follows_file_changes() {
     r.refresh_assets();
     assert!(close(center(&mut r, &w), [0, 0, 255]));
 }
+
+#[test]
+fn models_example_draws_every_model() {
+    let Some(mut r) = headless() else { return };
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/modelos");
+    let text = std::fs::read_to_string(dir.join("escena.dsl")).unwrap();
+    let w = motor_core::parse_dsl(&text).unwrap();
+    r.set_assets_dir(Some(dir.join("assets")));
+    r.render_offscreen_png(&w, &Camera::for_mode(w.config.mode), 320, 180)
+        .unwrap();
+    assert!(r.missing_assets().is_empty(), "{:?}", r.missing_assets());
+}

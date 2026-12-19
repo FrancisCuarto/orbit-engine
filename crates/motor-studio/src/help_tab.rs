@@ -57,6 +57,18 @@ pub fn ui(ui: &mut egui::Ui) {
     );
     section(
         ui,
+        "Modelos 3D",
+        &[
+            "Importar… también acepta modelos 3D .glb; «Crear elemento» junto a un modelo lo usa.",
+            "En el inspector, «Modelo 3D» elige qué modelo se ve. El cuerpo sigue siendo la \
+             figura: con ella choca y se apoya.",
+            "«Ajustar el cuerpo al modelo» le da al cuerpo las proporciones del modelo.",
+            "Si no tienes un modelo, pídeselo al asistente: lo crea con Sculta y lo guarda en \
+             assets/.",
+        ],
+    );
+    section(
+        ui,
         "Probar el juego",
         &[
             "▶ Play arranca el juego; mientras juegas no se puede editar.",

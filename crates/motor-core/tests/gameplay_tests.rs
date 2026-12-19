@@ -1,5 +1,5 @@
 use glam::Vec3;
-use motor_core::assets::list_png_assets;
+use motor_core::assets::{list_model_assets, list_png_assets};
 use motor_core::{
     apply_patch, check_overlaps, format_shape, parse_dsl, serialize_dsl, simulate,
     simulate_with_inputs, step, GameStatus, InputScript, InputState, Shape, SimEvent,
@@ -47,6 +47,42 @@ fn sprites_example_is_valid_and_winnable() {
     }
 
     let script = InputScript::parse(SPRITES_SCRIPT).unwrap();
+    simulate_with_inputs(&mut world, 900, 1.0 / 60.0, &script);
+    assert_eq!(world.status, GameStatus::Won);
+}
+
+/// Winning input for `examples/modelos/escena.dsl` (also quoted in the README).
+const MODELS_SCRIPT: &str = "0-300:right";
+
+#[test]
+fn models_example_is_valid_and_winnable() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/modelos");
+    let text = std::fs::read_to_string(dir.join("escena.dsl")).expect("example scene exists");
+    let mut world = parse_dsl(&text).unwrap();
+    assert_eq!(
+        serialize_dsl(&parse_dsl(&serialize_dsl(&world)).unwrap()),
+        serialize_dsl(&world)
+    );
+
+    let models = list_model_assets(&dir.join("assets"));
+    let used: Vec<_> = world
+        .entities
+        .iter()
+        .filter_map(|e| e.model.as_ref())
+        .collect();
+    assert!(
+        used.len() >= 4,
+        "example shows house, trees and coin models"
+    );
+    for model in used {
+        let info = models
+            .iter()
+            .find(|a| a.file == model.file)
+            .unwrap_or_else(|| panic!("{} missing from examples/modelos/assets", model.file));
+        assert!(info.is_valid(), "{} is not a readable GLB", model.file);
+    }
+
+    let script = InputScript::parse(MODELS_SCRIPT).unwrap();
     simulate_with_inputs(&mut world, 900, 1.0 / 60.0, &script);
     assert_eq!(world.status, GameStatus::Won);
 }

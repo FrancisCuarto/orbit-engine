@@ -17,7 +17,7 @@ scene <name> [mode=2d|3d] [bg=#rrggbb]
 
 ## 3. Entity Declaration
 ```text
-e <id> @<primitive>(<params>) at(<x>,<y>[,<z>]) [rot(<x>,<y>,<z>)] [col(#rrggbb)] [img(...)] [+components...]
+e <id> @<primitive>(<params>) at(<x>,<y>[,<z>]) [rot(<x>,<y>,<z>)] [col(#rrggbb)] [img(...)] [mdl(...)] [+components...]
 ```
 A copy of an element (§3c) uses `e <id> :<element> at(...)` instead and may leave out the shape.
 
@@ -33,6 +33,7 @@ A copy of an element (§3c) uses `e <id> :<element> at(...)` instead and may lea
   axis-aligned box that encloses the rotated shape (no oriented collisions).
 - `col(#rrggbb)` — Albedo hex color (default `#cccccc`). With an image it is only the fallback.
 - `img(<file>.png [frames=N] [fps=F])` — Draw a PNG instead of the flat color (see §3d).
+- `mdl(<file>.glb [fit=contain|stretch|none])` — Draw a 3D model over the shape (see §3e).
 
 ### Components (`+...`)
 - `+static` — Immovable static body.
@@ -60,22 +61,22 @@ on <goal|hazard|oob> -> <win|lose|respawn>
 An **element** is a reusable kind of thing in the game (the hero, a bat, a coin). Define it
 once, then place as many **copies** as you want:
 ```text
-def <name> @<primitive>(...) [col(#rrggbb)] [img(...)] [+components...] [+tags...]
+def <name> @<primitive>(...) [col(#rrggbb)] [img(...)] [mdl(...)] [+components...] [+tags...]
 e <id> :<name> at(<x>,<y>[,<z>]) [rot(...)] [overrides...] [+patrol(...)]
 ```
 - `<name>`: any text without spaces or parentheses that does not start with `+ - @ # :`
   (e.g. `heroe`, `murcielago_rojo`).
-- A `def` holds what every copy shares: shape, color, image, components and tags.
+- A `def` holds what every copy shares: shape, color, image, model, components and tags.
   Position, rotation and `+patrol` belong to each copy, so `at`, `rot`, `+patrol`, `-<x>` and
   `:<x>` are rejected inside a `def`.
 - In a file, a `def` must come before the copies that use it, and each name is defined once.
   A copy of an unknown element is an error that names the line.
 - **Overrides** on a copy are only the differences from its element: `@shape(...)`,
-  `col(...)`, `img(...)` or `-img` (no image), `+comp`/`-comp`, `+tag`/`-tag`.
+  `col(...)`, `img(...)` or `-img` (no image), `mdl(...)` or `-mdl` (no model), `+comp`/`-comp`, `+tag`/`-tag`.
 
 **Inheritance rules**
 - A copy is "element + its overrides". The serializer writes only the overrides, in this order:
-  shape, `col`, `img`/`-img`, components, removed tags, added tags.
+  shape, `col`, `img`/`-img`, `mdl`/`-mdl`, components, removed tags, added tags.
 - Replacing a `def` (sending `def` again for an existing name) updates every copy: each copy
   keeps its own overrides and takes everything else from the new definition.
 - `p <id> :<name>` links an entity to an element and resets it to the element (position,
@@ -104,13 +105,32 @@ img(<file>.png [frames=N] [fps=F])
 - If the file is missing or is not a valid PNG, the entity is drawn with its shape and color
   and the renderer reports the file as missing. Physics never depends on the image.
 
+## 3e. 3D Models (`mdl`)
+```text
+mdl(<file>.glb [fit=contain|stretch|none])
+```
+- `<file>` follows the same path rules as `img` (relative to `assets/`, no `..`, no spaces)
+  and must end in `.glb` (binary glTF 2.0, any case). `.gltf` with separate files is not
+  supported.
+- The model is only the look. The shape (`@box`, `@sphere`, ...) stays the physical body:
+  collisions, `+goal`/`+hazard` and probes use the shape, never the mesh.
+- `fit` says how the model is scaled to the shape (default `contain`, which is not written):
+  - `contain` — uniform scale so the model fits inside the shape, centered.
+  - `stretch` — scale each axis to fill the shape exactly.
+  - `none` — the model's own size in meters, centered on the entity.
+- glTF is Y-up and in meters, like the engine. Node transforms, base colors and base color
+  textures are drawn; skins, morph targets, animations and lights are ignored for now.
+- When both are set, the model wins over `img` if it loads. If the file is missing or broken,
+  the entity falls back to its image or color and the renderer reports the file as missing.
+- Probes show ` mdl=<file>`.
+
 ## 4. Atomic Patches (`apply_patch`)
 AI agents modify the world using atomic one-line commands (or multi-line patch batches):
 - **Add entity:** `e <id> @<primitive>(...) at(...) ...`
 - **Add a copy:** `e <id> :<element> at(...) [overrides...]`
-- **Patch entity:** `p <id> [@shape(...)] [at(x,y,z)] [rot(x,y,z)] [col(#hex)] [img(...)|-img] [v=<speed>] [+comp] [-comp]`
+- **Patch entity:** `p <id> [@shape(...)] [at(x,y,z)] [rot(x,y,z)] [col(#hex)] [img(...)|-img] [mdl(...)|-mdl] [v=<speed>] [+comp] [-comp]`
   - `@box(w,h,d)` / `@sphere(r)` / `@rect(w,h)` / `@circle(r)` replaces the entity's shape.
-  - `img(...)` sets the image; `-img` removes it.
+  - `img(...)` sets the image; `-img` removes it. `mdl(...)` / `-mdl` do the same for the model.
   - `v=<speed>` updates patrol speed (if entity has `+patrol`) or controller speed.
   - `-<comp>` removes a component or tag (e.g. `-col`, `-patrol`, `-dyn`).
   - On a copy, these become overrides of its element.
@@ -125,9 +145,14 @@ Patches are **atomic**: if any line fails, nothing is applied and the error name
 The patch summary counts elements too (`defs:N`).
 
 ### Assets over MCP
-- `list_assets([dir])` lists the PNG files in the scene's `assets/` folder (or `dir`) with
-  their size, e.g. `heroe.png 64x16`, or `invalid PNG` for broken files. Use it before writing
-  `img(...)`.
+- `list_assets([dir])` lists the PNG files and `.glb` models in the scene's `assets/` folder
+  (or `dir`), e.g. `heroe.png 64x16`, `casa.glb model 2 meshes, 2.2x1.5x1.2` (width × height ×
+  depth in meters), or `invalid PNG` / `invalid GLB` for broken files. Use it before writing
+  `img(...)` or `mdl(...)`.
+- `make_model(name, code?, preview?)` builds a model with Sculta (a separate program) and
+  saves it as `assets/<name>.glb`. Without `code` it returns the Sculta-Pipe language
+  reference. It returns a one-line report with the size; it returns an image only with
+  `preview: true`. It never overwrites a `.glb` that Sculta did not make.
 - `capture_frame` loads images from the same folder and appends
   `; missing assets: a.png, ...` when some `img(...)` file cannot be drawn.
 
