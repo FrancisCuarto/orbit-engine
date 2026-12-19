@@ -1,8 +1,6 @@
 use glam::Vec3;
 
-use crate::types::{
-    Entity, GameStatus, InputState, RuleAction, RuleEvent, SceneMode, SimEvent, Target, World,
-};
+use crate::types::{Entity, GameStatus, InputState, SceneMode, SimEvent, World};
 
 const GRAVITY: f32 = -9.81;
 pub(crate) const OUT_OF_BOUNDS_Y: f32 = -50.0;
@@ -56,7 +54,7 @@ pub(crate) fn broadphase_pairs(entities: &[Entity], margin: f32) -> Vec<(usize, 
     pairs
 }
 
-fn is_actor(e: &Entity) -> bool {
+pub(crate) fn is_actor(e: &Entity) -> bool {
     e.controller.is_some() || e.physics.is_dynamic
 }
 
@@ -183,7 +181,7 @@ pub fn step(world: &mut World, dt: f32) {
     }
 
     // 8. Gameplay rules
-    apply_rules(world);
+    crate::logic_sim::run_logic(world);
 }
 
 fn carry_riders(world: &mut World, deltas: &[Vec3], is_2d: bool) {
@@ -335,67 +333,6 @@ fn resolve_pair(world: &mut World, i: usize, j: usize, is_2d: bool) {
     }
 }
 
-/// Applies `on <event> -> <action>` rules to the events emitted this tick.
-fn apply_rules(world: &mut World) {
-    if world.rules.is_empty() {
-        return;
-    }
-
-    let mut triggers: Vec<(RuleEvent, String)> = Vec::new();
-    for ev in &world.events {
-        match ev {
-            SimEvent::GoalReached { entity, .. } => {
-                triggers.push((RuleEvent::Goal, entity.clone()))
-            }
-            SimEvent::HazardHit { entity, .. } => {
-                triggers.push((RuleEvent::Hazard, entity.clone()))
-            }
-            SimEvent::OutOfBounds { entity } if world.get_entity(entity).is_some_and(is_actor) => {
-                triggers.push((RuleEvent::Oob, entity.clone()))
-            }
-            _ => {}
-        }
-    }
-
-    let mut respawned: Vec<String> = Vec::new();
-    for (event, entity_id) in triggers {
-        let Some(rule) = world.rule_for(&event) else {
-            continue;
-        };
-        for action in rule.actions.clone() {
-            match action {
-                RuleAction::Win | RuleAction::Lose => {
-                    if world.status == GameStatus::Playing {
-                        world.status = if action == RuleAction::Win {
-                            GameStatus::Won
-                        } else {
-                            GameStatus::Lost
-                        };
-                        world.events.push(SimEvent::GameOver {
-                            status: world.status,
-                        });
-                    }
-                }
-                RuleAction::Respawn(None | Some(Target::This)) => {
-                    if respawned.contains(&entity_id) {
-                        continue;
-                    }
-                    if let Some(e) = world.get_entity_mut(&entity_id) {
-                        e.transform.pos = e.spawn;
-                        e.physics.velocity = Vec3::ZERO;
-                        e.physics.grounded = false;
-                        world.events.push(SimEvent::Respawned {
-                            entity: entity_id.clone(),
-                        });
-                        respawned.push(entity_id.clone());
-                    }
-                }
-                _ => {}
-            }
-        }
-    }
-}
-
 /// Runs `step` for `ticks` iterations with the current `world.input` and returns all
 /// `SimEvent`s emitted. Stops early if the game ends.
 pub fn simulate(world: &mut World, ticks: u32, dt: f32) -> Vec<SimEvent> {
@@ -413,7 +350,7 @@ pub fn simulate(world: &mut World, ticks: u32, dt: f32) -> Vec<SimEvent> {
 /// Scripted input timeline for headless play-testing, relative to the start of a run.
 ///
 /// Syntax: comma-separated segments `<from>-<to>:<keys>` (inclusive range) or `<tick>:<keys>`,
-/// where `<keys>` joins `left|right|fwd|back|jump` with `+`.
+/// where `<keys>` joins `left|right|fwd|back|jump|act` with `+`.
 /// Example: `"0-90:right,40:right+jump"`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct InputScript {
@@ -450,9 +387,10 @@ impl InputScript {
                     "fwd" | "up" => state.forward = true,
                     "back" | "down" => state.back = true,
                     "jump" => state.jump = true,
+                    "act" => state.act = true,
                     other => {
                         return Err(format!(
-                            "unknown key '{other}', expected left|right|fwd|back|jump"
+                            "unknown key '{other}', expected left|right|fwd|back|jump|act"
                         ))
                     }
                 }
@@ -472,6 +410,7 @@ impl InputScript {
                 s.forward |= k.forward;
                 s.back |= k.back;
                 s.jump |= k.jump;
+                s.act |= k.act;
             }
         }
         s

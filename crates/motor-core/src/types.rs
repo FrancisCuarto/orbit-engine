@@ -266,6 +266,9 @@ pub struct InputState {
     /// Towards +Z in 3D (ignored in 2D).
     pub back: bool,
     pub jump: bool,
+    /// The "interact" action (E in Studio, `act` in input scripts).
+    #[serde(default)]
+    pub act: bool,
 }
 
 impl InputState {
@@ -365,12 +368,73 @@ pub enum GameStatus {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum SimEvent {
-    Overlap { a: String, b: String },
-    GoalReached { entity: String, goal: String },
-    HazardHit { entity: String, hazard: String },
-    OutOfBounds { entity: String },
-    Respawned { entity: String },
-    GameOver { status: GameStatus },
+    Overlap {
+        a: String,
+        b: String,
+    },
+    GoalReached {
+        entity: String,
+        goal: String,
+    },
+    HazardHit {
+        entity: String,
+        hazard: String,
+    },
+    OutOfBounds {
+        entity: String,
+    },
+    Respawned {
+        entity: String,
+    },
+    GameOver {
+        status: GameStatus,
+    },
+    /// `a` started touching `b` (ids in entity order).
+    Touch {
+        a: String,
+        b: String,
+    },
+    /// `a` interacted with `b`.
+    Interact {
+        a: String,
+        b: String,
+    },
+    VarChanged {
+        name: String,
+        value: f32,
+    },
+    Destroyed {
+        entity: String,
+    },
+    Spawned {
+        entity: String,
+    },
+    Hurt {
+        entity: String,
+        hp: u32,
+        max: u32,
+    },
+    Dead {
+        entity: String,
+    },
+    /// A rule action could not run (the rule is named by its event).
+    ActionFailed {
+        rule: String,
+        msg: String,
+    },
+}
+
+/// Bookkeeping of the running game's rules. Not part of the DSL.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct LogicState {
+    /// Pairs of ids touching at the end of the last tick, each `(smaller, larger)`, sorted.
+    pub touching: Vec<(String, String)>,
+    /// Last value of each `var(...)` condition, keyed by its event text.
+    pub conds: Vec<(String, bool)>,
+    /// Whether `act` was held on the last tick.
+    pub prev_act: bool,
+    /// Entities that ran out of health too late in a tick for `dead` rules; handled next tick.
+    pub pending_dead: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -393,6 +457,8 @@ pub struct World {
     /// Input applied on the next `step`.
     #[serde(default)]
     pub input: InputState,
+    #[serde(default)]
+    pub logic: LogicState,
 }
 
 impl World {

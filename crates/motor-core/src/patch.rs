@@ -217,7 +217,7 @@ fn delete_element(world: &mut World, name: &str) -> Result<(), MotorError> {
     Ok(())
 }
 
-fn apply_entity_patch(
+pub(crate) fn apply_entity_patch(
     world: &mut World,
     tokens: &[String],
     line_num: usize,

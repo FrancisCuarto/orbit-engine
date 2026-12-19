@@ -227,6 +227,7 @@ fn summarize_events(events: &[SimEvent], overlaps: bool) -> String {
             SimEvent::OutOfBounds { entity } => format!("oob({entity})"),
             SimEvent::Respawned { entity } => format!("respawn({entity})"),
             SimEvent::GameOver { status } => format!("gameover({})", status_str(*status)),
+            _ => continue, // Logic events: formatted in the next commit.
         };
         *counts.entry(key).or_insert(0) += 1;
     }

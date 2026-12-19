@@ -433,6 +433,7 @@ impl StudioState {
             forward: i.key_down(Key::W) || i.key_down(Key::ArrowUp),
             back: i.key_down(Key::S) || i.key_down(Key::ArrowDown),
             jump: i.key_down(Key::Space),
+            act: i.key_down(Key::E),
         });
     }
 
