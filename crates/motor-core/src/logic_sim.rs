@@ -403,6 +403,8 @@ fn run_action(world: &mut World, action: &RuleAction, c: &Ctx, t: &mut Tick) -> 
                     .ok_or_else(|| format!("'{id}' has no health (+hp)"))?;
             h.current = (h.current + n).min(h.max);
         }
+        // Recorded for the scene runner in the next task.
+        RuleAction::Goto { .. } => {}
     }
     Ok(())
 }

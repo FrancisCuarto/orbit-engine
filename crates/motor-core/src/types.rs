@@ -349,6 +349,11 @@ pub enum RuleAction {
     },
     Hurt(Target, u32),
     Heal(Target, u32),
+    /// `goto(<scene>[ at=<id>])`: after this tick, the game moves to another scene.
+    Goto {
+        scene: String,
+        at: Option<String>,
+    },
 }
 
 /// `on <event> -> <action>, <action>…`. At most one rule per event.

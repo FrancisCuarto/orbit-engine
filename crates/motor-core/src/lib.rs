@@ -9,6 +9,7 @@ pub mod logic;
 mod logic_sim;
 pub mod patch;
 pub mod probe;
+pub mod project;
 pub mod sim;
 pub mod types;
 
@@ -22,5 +23,6 @@ pub use patch::apply_patch;
 pub use probe::{
     check_overlaps, get_entity_state, inspect_world_summary, probe_spatial, status_str,
 };
+pub use project::{parse_project, serialize_project, validate_scene_ref, Project, PROJECT_FILE};
 pub use sim::{simulate, simulate_with_inputs, step, InputScript};
 pub use types::*;

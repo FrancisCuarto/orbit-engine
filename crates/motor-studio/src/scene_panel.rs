@@ -19,33 +19,41 @@ use crate::widgets::{
     behavior_editor, classify, shape_editor, sprite_editor, tag_list_editor, vec3_editor, Change,
 };
 
-/// Side panel content for the Escena tab.
-///
-/// `spawn_at` is where new entities appear (the point the camera looks at); `files` are the
-/// PNGs in `assets/`. Returns the element to show when the user asks to see it.
+/// What the Escena side panel needs from the app besides the scene.
+pub struct PanelEnv<'a> {
+    /// Where the "Ver en Elementos" pin file lives.
+    pub pin_path: &'a Path,
+    /// Where new entities appear (the point the camera looks at).
+    pub spawn_at: Vec3,
+    /// The PNGs in `assets/`.
+    pub files: &'a [AssetInfo],
+    /// The scenes of the game's folder.
+    pub scenes: &'a [String],
+}
+
+/// Side panel content for the Escena tab. Returns the element to show when the user asks to
+/// see it.
 pub fn ui(
     ui: &mut egui::Ui,
     session: &mut EditSession,
     selected: &mut Option<String>,
     status: &mut String,
-    pin_path: &Path,
-    spawn_at: Vec3,
-    files: &[AssetInfo],
+    env: &PanelEnv,
 ) -> Option<String> {
     // Continuous edits end when the mouse button is released.
     if !ui.input(|i| i.pointer.any_down()) {
         session.commit_preview();
     }
 
-    entity_list(ui, session, selected, status, spawn_at);
+    entity_list(ui, session, selected, status, env.spawn_at);
     ui.separator();
 
     egui::ScrollArea::vertical()
         .id_salt("inspector_scroll")
         .show(ui, |ui| {
-            let show_element = inspector(ui, session, selected, status, pin_path, files);
+            let show_element = inspector(ui, session, selected, status, env.pin_path, env.files);
             ui.separator();
-            crate::rules_panel::ui(ui, session, status);
+            crate::rules_panel::ui(ui, session, status, env.scenes);
             show_element
         })
         .inner

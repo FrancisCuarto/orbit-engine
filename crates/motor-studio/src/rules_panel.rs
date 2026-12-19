@@ -75,6 +75,11 @@ fn action_sentence(a: &RuleAction) -> String {
         }
         RuleAction::Hurt(t, n) => format!("quitar {n} de vida a {}", target_name(t)),
         RuleAction::Heal(t, n) => format!("dar {n} de vida a {}", target_name(t)),
+        RuleAction::Goto { scene, at: None } => format!("ir a la escena {scene}"),
+        RuleAction::Goto {
+            scene,
+            at: Some(at),
+        } => format!("ir a la escena {scene} (en {at})"),
     }
 }
 
@@ -144,9 +149,10 @@ enum ActionKind {
     Patch,
     Hurt,
     Heal,
+    Goto,
 }
 
-const ACTION_KINDS: [(ActionKind, &str); 10] = [
+const ACTION_KINDS: [(ActionKind, &str); 11] = [
     (ActionKind::Win, "ganar"),
     (ActionKind::Lose, "perder"),
     (ActionKind::Respawn, "volver al inicio"),
@@ -157,6 +163,7 @@ const ACTION_KINDS: [(ActionKind, &str); 10] = [
     (ActionKind::Hurt, "quitar vida"),
     (ActionKind::Heal, "dar vida"),
     (ActionKind::Patch, "cambiar algo"),
+    (ActionKind::Goto, "ir a otra escena"),
 ];
 
 #[derive(Debug, Clone)]
@@ -167,6 +174,9 @@ struct ActionDraft {
     amount: f32,
     element: String,
     changes: String,
+    /// `goto`: the scene and the optional entry entity.
+    scene: String,
+    at: String,
 }
 
 impl ActionDraft {
@@ -186,6 +196,8 @@ impl ActionDraft {
                 .map(|d| d.name.clone())
                 .unwrap_or_default(),
             changes: String::new(),
+            scene: String::new(),
+            at: String::new(),
         }
     }
 
@@ -237,6 +249,11 @@ impl ActionDraft {
                 d.target = t.clone();
                 d.amount = *n as f32;
             }
+            RuleAction::Goto { scene, at } => {
+                d.kind = ActionKind::Goto;
+                d.scene = scene.clone();
+                d.at = at.clone().unwrap_or_default();
+            }
         }
         d
     }
@@ -285,6 +302,16 @@ impl ActionDraft {
             ActionKind::Hurt => format!("hurt({t} {whole})"),
             ActionKind::Heal if whole == 1 => format!("heal({t})"),
             ActionKind::Heal => format!("heal({t} {whole})"),
+            ActionKind::Goto => {
+                let scene = self.scene.trim();
+                if scene.is_empty() {
+                    return Err("Elige a qué escena ir".to_string());
+                }
+                match self.at.trim() {
+                    "" => format!("goto({scene})"),
+                    at => format!("goto({scene} at={at})"),
+                }
+            }
         })
     }
 }
@@ -482,7 +509,13 @@ fn text_combo(ui: &mut egui::Ui, salt: (usize, &str), value: &mut String, option
         });
 }
 
-fn draft_editor(ui: &mut egui::Ui, draft: &mut Draft, world: &World) -> Option<bool> {
+/// `scenes`: the scenes of the game's folder, for "ir a otra escena".
+fn draft_editor(
+    ui: &mut egui::Ui,
+    draft: &mut Draft,
+    world: &World,
+    scenes: &[String],
+) -> Option<bool> {
     let vars: Vec<String> = world.vars.iter().map(|v| v.name.clone()).collect();
     let elements: Vec<String> = world.elements.iter().map(|d| d.name.clone()).collect();
     let mut result = None;
@@ -606,6 +639,18 @@ fn draft_editor(ui: &mut egui::Ui, draft: &mut Draft, world: &World) -> Option<b
                         )
                         .on_hover_text("Los mismos cambios que en el inspector, escritos en el lenguaje de escenas");
                     }
+                    ActionKind::Goto => {
+                        text_combo(ui, (i, "action_scene"), &mut a.scene, scenes);
+                        ui.label("aparecer en");
+                        ui.add(
+                            egui::TextEdit::singleline(&mut a.at)
+                                .hint_text("donde empieza")
+                                .desired_width(70.0),
+                        )
+                        .on_hover_text(
+                            "Opcional: el nombre de algo de la otra escena (por ejemplo, una puerta). El jugador aparece ahí.",
+                        );
+                    }
                     ActionKind::Win | ActionKind::Lose => {}
                 }
                 if ui.small_button("×").on_hover_text("Quitar esta acción").clicked() {
@@ -635,7 +680,7 @@ fn draft_editor(ui: &mut egui::Ui, draft: &mut Draft, world: &World) -> Option<b
 // Panel
 
 /// The rules list, the rule editor and the variables of the scene.
-pub fn ui(ui: &mut egui::Ui, session: &mut EditSession, status: &mut String) {
+pub fn ui(ui: &mut egui::Ui, session: &mut EditSession, status: &mut String, scenes: &[String]) {
     let draft_id = egui::Id::new("rule_draft");
     let mut draft: Option<Draft> = ui.data(|d| d.get_temp(draft_id));
     let mut patches: Vec<(Change, String)> = Vec::new();
@@ -665,7 +710,7 @@ pub fn ui(ui: &mut egui::Ui, session: &mut EditSession, status: &mut String) {
             draft = Some(Draft::new(world));
         }
         if let Some(d) = &mut draft {
-            match draft_editor(ui, d, world) {
+            match draft_editor(ui, d, world, scenes) {
                 Some(true) => match d.patch() {
                     Ok(patch) => patches.push((Change::Apply, patch)),
                     Err(msg) => *status = msg,
@@ -797,6 +842,22 @@ mod tests {
             "Cuando heroe1 toque algo con la etiqueta pinchos: quitar 2 de vida a eso, restar 1 a monedas"
         );
         assert_eq!(sentence(&rule("on goal -> win")), "Al tocar la meta: ganar");
+        assert_eq!(
+            sentence(&rule("on touch(:heroe puerta) -> goto(nivel2 at=entrada)")),
+            "Cuando un heroe toque puerta: ir a la escena nivel2 (en entrada)"
+        );
+        assert_eq!(
+            sentence(&rule("on goal -> goto(fin)")),
+            "Al tocar la meta: ir a la escena fin"
+        );
+    }
+
+    #[test]
+    fn goto_draft_needs_a_scene() {
+        let world = parse_dsl(BASE).unwrap();
+        let mut draft = Draft::from_rule(&rule("on goal -> goto(fin)"), &world);
+        draft.actions[0].scene.clear();
+        assert!(draft.patch().unwrap_err().contains("escena"));
     }
 
     #[test]
@@ -848,6 +909,8 @@ mod tests {
             "on every(0.5) -> spawn(:moneda)",
             "on dead(:heroe) -> respawn(self), hurt(heroe1)",
             "on oob -> respawn(self)",
+            "on goal -> goto(nivel2)",
+            "on interact(:heroe puerta) -> goto(nivel2 at=puerta)",
         ] {
             let r = rule(line);
             let draft = Draft::from_rule(&r, &world);

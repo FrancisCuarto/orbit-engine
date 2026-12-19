@@ -674,14 +674,18 @@ impl StudioState {
                         if !idle {
                             ui.disable();
                         }
+                        let env = crate::scene_panel::PanelEnv {
+                            pin_path: &pin_path,
+                            spawn_at,
+                            files: self.assets.files(),
+                            scenes: &[],
+                        };
                         if let Some(element) = crate::scene_panel::ui(
                             ui,
                             &mut self.session,
                             &mut self.selected,
                             &mut self.scene_status,
-                            &pin_path,
-                            spawn_at,
-                            self.assets.files(),
+                            &env,
                         ) {
                             self.elements_tab.selected = Some(element);
                             self.tab = Tab::Elementos;

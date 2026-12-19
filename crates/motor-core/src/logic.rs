@@ -4,6 +4,7 @@ use glam::Vec3;
 
 use crate::dsl::{fmt_f32, parse_f32, parse_pos, strip_func, tokenize_line};
 use crate::element::validate_element_name;
+use crate::project::validate_scene_ref;
 use crate::types::{CmpOp, Rule, RuleAction, RuleEvent, Selector, Target, Var, VarCond, World};
 
 /// Variable names: letters (accents and `ñ` too), digits and `_`; not starting with a digit.
@@ -261,6 +262,8 @@ fn parse_action(s: &str) -> Result<RuleAction, String> {
                 RuleAction::Heal(t, n)
             } else if let Some(inner) = strip_func(s, "spawn") {
                 parse_spawn(inner)?
+            } else if let Some(inner) = strip_func(s, "goto") {
+                parse_goto(inner)?
             } else if let Some(inner) = strip_func(s, "p") {
                 let mut tokens = tokenize_line(inner.trim())?;
                 if tokens.len() < 2 {
@@ -272,10 +275,24 @@ fn parse_action(s: &str) -> Result<RuleAction, String> {
                 RuleAction::Patch { target, tokens }
             } else {
                 return Err(format!(
-                    "unknown rule action '{s}', expected win|lose|respawn|set|add|destroy|spawn|p|hurt|heal"
+                    "unknown rule action '{s}', expected win|lose|respawn|set|add|destroy|spawn|p|hurt|heal|goto"
                 ));
             }
         }
+    })
+}
+
+fn parse_goto(inner: &str) -> Result<RuleAction, String> {
+    const USAGE: &str = "goto(...) needs '<scene> [at=<id>]'";
+    let parts: Vec<&str> = inner.split_whitespace().collect();
+    let (scene, at) = match parts[..] {
+        [scene] => (scene, None),
+        [scene, at] => (scene, Some(plain_id(at.strip_prefix("at=").ok_or(USAGE)?)?)),
+        _ => return Err(USAGE.to_string()),
+    };
+    Ok(RuleAction::Goto {
+        scene: validate_scene_ref(scene)?,
+        at,
     })
 }
 
@@ -381,6 +398,11 @@ pub fn format_action(a: &RuleAction) -> String {
         }
         RuleAction::Hurt(t, n) => format!("hurt({})", format_amount(t, *n)),
         RuleAction::Heal(t, n) => format!("heal({})", format_amount(t, *n)),
+        RuleAction::Goto { scene, at: None } => format!("goto({scene})"),
+        RuleAction::Goto {
+            scene,
+            at: Some(at),
+        } => format!("goto({scene} at={at})"),
     }
 }
 
