@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use glam::{Vec2, Vec3};
 
-use crate::assets::validate_asset_path;
+use crate::assets::{validate_asset_path, validate_model_path};
 use crate::element::{override_tokens, validate_element_name};
 use crate::error::MotorError;
 use crate::library::{parse_library, validate_library_name};
@@ -10,8 +10,8 @@ use crate::logic::{
     format_rule, format_var, parse_rule, parse_var_tokens, validate_rules, VarLine,
 };
 use crate::types::{
-    BasicController, ElementDef, Entity, Health, Library, Patrol, Rule, SceneConfig, SceneMode,
-    Shape, Sprite, World,
+    BasicController, ElementDef, Entity, Health, Library, ModelFit, ModelRef, Patrol, Rule,
+    SceneConfig, SceneMode, Shape, Sprite, World,
 };
 
 /// Parses an Orbit Engine DSL v0.1 string into a `World`. A `use` line fails: reading the
@@ -432,6 +432,9 @@ pub fn format_def(def: &ElementDef) -> String {
     if let Some(sprite) = &def.sprite {
         parts.push(format_sprite(sprite));
     }
+    if let Some(model) = &def.model {
+        parts.push(format_model(model));
+    }
     for (on, comp) in [
         (def.is_static, "+static"),
         (def.is_dynamic, "+dyn"),
@@ -459,6 +462,10 @@ pub(crate) fn apply_look_token(e: &mut Entity, tok: &str) -> Result<bool, String
         e.sprite = Some(parse_sprite(inner)?);
     } else if tok == "-img" {
         e.sprite = None;
+    } else if let Some(inner) = strip_func(tok, "mdl") {
+        e.model = Some(parse_model(inner)?);
+    } else if tok == "-mdl" {
+        e.model = None;
     } else if let Some(comp) = tok.strip_prefix('+') {
         apply_add_component(comp, e)?;
     } else if let Some(comp) = tok.strip_prefix('-') {
@@ -484,6 +491,7 @@ pub(crate) fn apply_remove_component(e: &mut Entity, comp: &str) -> Result<(), S
         "patrol" => e.patrol = None,
         "hp" => e.hp = None,
         "img" => e.sprite = None,
+        "mdl" => e.model = None,
         tag => e.tags.retain(|t| t != tag),
     }
     Ok(())
@@ -515,6 +523,36 @@ pub(crate) fn parse_sprite(inner: &str) -> Result<Sprite, String> {
         }
     }
     Ok(sprite)
+}
+
+/// Parses the inside of `mdl(<file>.glb [fit=contain|stretch|none])`.
+pub(crate) fn parse_model(inner: &str) -> Result<ModelRef, String> {
+    let mut parts = inner.split_whitespace();
+    let file = parts.next().unwrap_or("");
+    validate_model_path(file)?;
+    let mut model = ModelRef::new(file);
+    for part in parts {
+        model.fit = match part.strip_prefix("fit=") {
+            Some("contain") => ModelFit::Contain,
+            Some("stretch") => ModelFit::Stretch,
+            Some("none") => ModelFit::None,
+            _ => {
+                return Err(format!(
+                    "unknown mdl option '{part}', expected fit=contain, fit=stretch or fit=none"
+                ))
+            }
+        };
+    }
+    Ok(model)
+}
+
+/// Formats a model as its DSL token: `mdl(a.glb)` or `mdl(a.glb fit=stretch)`.
+pub fn format_model(m: &ModelRef) -> String {
+    match m.fit {
+        ModelFit::Contain => format!("mdl({})", m.file),
+        ModelFit::Stretch => format!("mdl({} fit=stretch)", m.file),
+        ModelFit::None => format!("mdl({} fit=none)", m.file),
+    }
 }
 
 /// Formats a sprite as its DSL token: `img(a.png)`, `img(a.png frames=4)` or
@@ -793,6 +831,9 @@ fn format_entity(entity: &Entity, world: &World) -> String {
     }
     if let Some(sprite) = &entity.sprite {
         parts.push(format_sprite(sprite));
+    }
+    if let Some(model) = &entity.model {
+        parts.push(format_model(model));
     }
 
     if entity.physics.is_static {

@@ -3,9 +3,11 @@
 
 mod defs;
 mod exec;
+mod model;
 
 pub use defs::{tool_defs, ToolDef, ToolSet};
 pub use exec::{
     apply_patch, base64_encode, format_sim_summary, get_dsl_slice, get_entity, list_assets, probe,
     project_info, read_feedback, require_str, simulate, SimReport, DEFAULT_DT,
 };
+pub use model::{find_sculta, make_model, ModelMade};

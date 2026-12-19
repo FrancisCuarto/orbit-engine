@@ -3,7 +3,7 @@ use motor_core::{parse_dsl, GameStatus};
 use motor_tools::{apply_patch, project_info, simulate, tool_defs, ToolSet};
 use serde_json::json;
 
-const ASSISTANT_TOOLS: [&str; 8] = [
+const ASSISTANT_TOOLS: [&str; 9] = [
     "get_dsl_slice",
     "apply_patch",
     "simulate",
@@ -11,6 +11,7 @@ const ASSISTANT_TOOLS: [&str; 8] = [
     "get_entity",
     "get_feedback",
     "list_assets",
+    "make_model",
     "capture_frame",
 ];
 
@@ -35,7 +36,7 @@ fn assistant_set_has_only_game_tools() {
     assert_eq!(names(ToolSet::Assistant { images: true }), ASSISTANT_TOOLS);
     assert_eq!(
         names(ToolSet::Assistant { images: false }),
-        ASSISTANT_TOOLS[..7]
+        ASSISTANT_TOOLS[..8]
     );
     for images in [true, false] {
         for prop in property_names(ToolSet::Assistant { images }) {
@@ -48,9 +49,16 @@ fn assistant_set_has_only_game_tools() {
 }
 
 #[test]
-fn mcp_set_keeps_all_ten_tools() {
+fn mcp_set_keeps_all_eleven_tools() {
     let defs = tool_defs(ToolSet::Mcp);
-    assert_eq!(defs.len(), 10);
+    assert_eq!(defs.len(), 11);
+    assert_eq!(
+        defs.iter()
+            .find(|d| d.name == "make_model")
+            .unwrap()
+            .input_schema["required"],
+        json!(["name"])
+    );
     let find = |name: &str| defs.iter().find(|d| d.name == name).unwrap();
     assert_eq!(find("load_scene").input_schema["required"], json!(["path"]));
     assert!(find("capture_frame").input_schema["properties"]

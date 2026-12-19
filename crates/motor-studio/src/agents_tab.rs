@@ -122,6 +122,22 @@ pub struct AgentsTab {
 }
 
 /// Asks the provider for its models on a background thread.
+/// Where Sculta (the 3D modeler the AI uses) was found; looked up once.
+fn sculta_path() -> Option<&'static std::path::Path> {
+    static PATH: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
+    PATH.get_or_init(motor_tools::find_sculta).as_deref()
+}
+
+/// One line telling the person whether the AI can make 3D models.
+fn sculta_status(path: Option<&std::path::Path>) -> String {
+    match path {
+        Some(_) => "Modelos 3D con IA: la IA puede crear modelos 3D con Sculta.".to_string(),
+        None => "Sculta no está instalado: la IA no puede crear modelos 3D; arma los objetos \
+                 con formas o importa tus propios modelos .glb."
+            .to_string(),
+    }
+}
+
 fn fetch_models(conn: &Connection, key: Option<String>) -> Receiver<ModelList> {
     let (tx, rx) = mpsc::channel();
     let conn = conn.clone();
@@ -382,6 +398,8 @@ impl AgentsTab {
                     changed |= self.form_ui(ui, settings, keys);
                 }
                 ui.separator();
+                ui.label(sculta_status(sculta_path()));
+                ui.add_space(4.0);
                 ui.label(PRIVACY);
                 ui.add_space(8.0);
                 egui::CollapsingHeader::new(
@@ -576,6 +594,15 @@ mod tests {
     use motor_agent::testing::{FakeResponse, FakeServer};
 
     use super::*;
+
+    #[test]
+    fn sculta_status_says_what_the_ai_can_do() {
+        let found = sculta_status(Some(std::path::Path::new("/opt/orbit/sculta")));
+        assert!(found.contains("puede crear modelos 3D"), "{found}");
+        let missing = sculta_status(None);
+        assert!(missing.contains("no puede crear modelos 3D"), "{missing}");
+        assert!(missing.contains("formas"), "{missing}");
+    }
     use crate::assistant::settings::MemoryKeys;
 
     const MODELS: &str = r#"{"data":[{"id":"m1"},{"id":"m2"}]}"#;

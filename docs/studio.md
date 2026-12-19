@@ -313,6 +313,31 @@ La escena (con sus elementos) es texto y las imágenes están en `assets/`: sube
 cosas a git. El `.gitignore` de Orbit Engine ignora los PNG sueltos (capturas), pero **no**
 los que están dentro de una carpeta `assets/`.
 
+### 7. Modelos 3D
+
+Además de imágenes, una entidad puede verse como un **modelo 3D** (`.glb`). El modelo es
+solo el aspecto: el **cuerpo** sigue siendo su figura (caja, esfera…), y con él choca, se
+apoya o toca la meta.
+
+- **Traer tus modelos:** igual que las imágenes. **Importar…** acepta archivos `.glb`, y
+  también puedes copiarlos en `assets/` o soltarlos sobre la ventana. Exporta desde Blender
+  (u otro programa) como *glTF binario (.glb)*.
+- **Crear un elemento:** junto a un modelo de la lista, pulsa **Crear elemento**. Studio usa
+  las medidas del modelo para el tamaño del cuerpo.
+- **Elegir el modelo:** en el inspector (de la Escena o de un elemento), **Modelo 3D** dice
+  qué modelo se ve y cómo se acomoda:
+  - **Dentro del cuerpo:** se agranda o achica sin deformarse hasta caber en el cuerpo.
+  - **Estirado al cuerpo:** se estira para llenarlo justo.
+  - **Tamaño original:** las medidas del modelo, en metros.
+- **Ajustar el cuerpo al modelo** (en el inspector de la Escena) le da al cuerpo las
+  proporciones del modelo, sin cambiar su altura.
+- **Que lo haga la IA:** si no tienes un modelo, pídeselo al asistente (*«hazme una casa
+  de madera»*). Lo arma con **Sculta** y lo guarda en `assets/`. La pestaña **Agentes** dice
+  si Sculta está instalado; si no lo está, la IA arma los objetos con figuras.
+
+Si un modelo falta o está roto, la entidad se dibuja con su imagen o su color, como con las
+imágenes. Los `.glb` dentro de `assets/` se suben a git junto con la escena.
+
 ## Asistente de IA
 
 Puedes pedirle cambios a una IA sin salir de Studio: "agrega tres monedas arriba de la
