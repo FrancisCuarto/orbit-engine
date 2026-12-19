@@ -185,7 +185,12 @@ pub(crate) fn run_logic(world: &mut World) {
     }
 
     world.logic.pending_dead = t.dead_now;
-    world.logic.touching = touching_pairs(world);
+    // Remember the contacts measured after physics, not after the rules: something a rule
+    // created on top of something else must still start touching it next tick.
+    world.logic.touching = touching
+        .into_iter()
+        .filter(|(a, b)| world.get_entity(a).is_some() && world.get_entity(b).is_some())
+        .collect();
     world.logic.prev_act = world.input.act;
 }
 

@@ -253,3 +253,13 @@ fn logic_examples_can_be_lost() {
     simulate(&mut w, 60 * 40, DT);
     assert_eq!(w.status, GameStatus::Lost);
 }
+
+#[test]
+fn spawned_on_top_is_touched_next_tick() {
+    let mut w = scene(
+        "var c=0\ndef moneda @circle(0.3) +moneda\non start -> spawn(:moneda at(0,1))\non touch(heroe +moneda) -> add(c 1), destroy(other)",
+    );
+    simulate(&mut w, 5, DT);
+    assert_eq!(var(&w, "c"), 1.0, "a coin created on the hero is picked up");
+    assert!(w.get_entity("moneda_1").is_none());
+}
