@@ -2,6 +2,7 @@
 
 pub mod camera;
 pub mod mesh;
+pub mod models;
 pub mod renderer;
 pub mod sprite;
 mod textures;
