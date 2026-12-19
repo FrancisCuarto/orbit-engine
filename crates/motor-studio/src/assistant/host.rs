@@ -33,7 +33,7 @@ pub fn execute_tool(
                 .group_apply(patch)
                 .map_err(|e| format!("patch error: {e}"))
         }),
-        "simulate" => motor_tools::simulate(session.world(), input).map(|report| report.text),
+        "simulate" => motor_tools::simulate(session.world(), input, None).map(|report| report.text),
         "get_entity" => motor_tools::get_entity(session.world(), input),
         "probe_spatial" => Ok(motor_tools::probe(session.world())),
         "list_assets" => Ok(match tools.assets_dir() {

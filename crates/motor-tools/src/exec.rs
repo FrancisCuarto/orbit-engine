@@ -8,9 +8,11 @@ use std::path::Path;
 
 use motor_core::assets::{list_png_assets, AssetInfo};
 use motor_core::feedback::{INTENT_IR_FILE, PIN_FEEDBACK_FILE};
+use motor_core::logic::format_action;
+use motor_core::project::{check_project, simulate_game, DirSource, ProjectIssue, SceneSource};
 use motor_core::{
     fmt_f32, get_entity_state, probe_spatial, serialize_dsl_filtered, simulate_with_inputs,
-    status_str, GameStatus, InputScript, SceneMode, SimEvent, World,
+    status_str, GameStatus, InputScript, RuleAction, SceneMode, SimEvent, World,
 };
 use serde_json::Value;
 
@@ -42,8 +44,12 @@ pub const MAX_TRIES: usize = 20;
 
 /// `simulate`: play-tests a copy of `world` (the scene never changes). With `tries`, runs each
 /// input script from the same start and returns one short line per try; `status` is then the
-/// first try's.
-pub fn simulate(world: &World, args: &Value) -> Result<SimReport, String> {
+/// first try's. With `src` (the game's folder), `goto` actions move the copy to other scenes.
+pub fn simulate(
+    world: &World,
+    args: &Value,
+    src: Option<&dyn SceneSource>,
+) -> Result<SimReport, String> {
     let ticks_u64 = args
         .get("ticks")
         .and_then(Value::as_u64)
@@ -66,26 +72,27 @@ pub fn simulate(world: &World, args: &Value) -> Result<SimReport, String> {
         }
         let mut lines = Vec::with_capacity(tries.len());
         let mut first = None;
-        for (i, src) in tries.iter().enumerate() {
+        for (i, input) in tries.iter().enumerate() {
             let n = i + 1;
-            let src = src
+            let input = input
                 .as_str()
                 .ok_or_else(|| format!("'tries' item {n} is not a string"))?;
-            let script = parse_script(src).map_err(|e| format!("try{n}: {e}"))?;
+            let script = parse_script(input).map_err(|e| format!("try{n}: {e}"))?;
             let mut copy = world.clone();
-            let events = simulate_with_inputs(&mut copy, ticks, dt, &script);
+            let events = play(&mut copy, ticks, dt, &script, src);
             first.get_or_insert(copy.status);
-            let label = if src.trim().is_empty() {
+            let label = if input.trim().is_empty() {
                 "none"
             } else {
-                src.trim()
+                input.trim()
             };
             lines.push(format!(
-                "try{n} [{label}] status={} tick={} events: {}{}",
+                "try{n} [{label}] status={} tick={} events: {}{}{}",
                 status_str(copy.status),
                 copy.tick,
                 summarize_events(&events, false),
-                player_states(&copy)
+                player_states(&copy),
+                unfollowed_goto(&copy)
             ));
         }
         return Ok(SimReport {
@@ -100,16 +107,74 @@ pub fn simulate(world: &World, args: &Value) -> Result<SimReport, String> {
         None => InputScript::default(),
     };
     let mut copy = world.clone();
-    let events = simulate_with_inputs(&mut copy, ticks, dt, &script);
+    let events = play(&mut copy, ticks, dt, &script, src);
     Ok(SimReport {
         status: copy.status,
         ticks,
         text: format!(
-            "{}{}",
+            "{}{}{}",
             format_sim_summary(&copy, ticks, dt, &events),
-            player_states(&copy)
+            player_states(&copy),
+            unfollowed_goto(&copy)
         ),
     })
+}
+
+fn play(
+    world: &mut World,
+    ticks: u32,
+    dt: f32,
+    script: &InputScript,
+    src: Option<&dyn SceneSource>,
+) -> Vec<SimEvent> {
+    match src {
+        Some(src) => simulate_game(world, ticks, dt, script, src),
+        None => simulate_with_inputs(world, ticks, dt, script),
+    }
+}
+
+/// A `goto` that could not happen because the host has no folder for the game.
+fn unfollowed_goto(world: &World) -> String {
+    match &world.logic.goto {
+        Some(g) => format!(
+            "; {} not followed: save the scene in the game's folder first",
+            format_action(&RuleAction::Goto {
+                scene: g.scene.clone(),
+                at: g.at.clone(),
+            })
+        ),
+        None => String::new(),
+    }
+}
+
+/// One line about the game the folder belongs to, for `load_scene`; `None` without a
+/// `proyecto.orbit`. Lists the scenes and any problems between them.
+pub fn project_info(src: &DirSource) -> Option<String> {
+    let p = src.project()?;
+    let mut line = format!(
+        "project {} start={} keep={} scenes={}",
+        p.name,
+        p.start,
+        p.keep.join(","),
+        src.scenes().join(",")
+    );
+    let issues: Vec<String> = check_project(src).iter().map(issue_text).collect();
+    if !issues.is_empty() {
+        line.push_str(&format!("; warn: {}", issues.join("; ")));
+    }
+    Some(line)
+}
+
+fn issue_text(i: &ProjectIssue) -> String {
+    match i {
+        ProjectIssue::MissingStart(s) => format!("start {s}: no scene"),
+        ProjectIssue::BrokenScene { scene, msg } => format!("{scene}: {msg}"),
+        ProjectIssue::MissingScene { from, to } => format!("{from} goto({to}): no scene"),
+        ProjectIssue::MissingEntry { from, scene, at } => {
+            format!("{from} goto({scene} at={at}): no entity")
+        }
+        ProjectIssue::UnusedKeep(k) => format!("keep {k}: no scene declares it"),
+    }
 }
 
 fn parse_script(src: &str) -> Result<InputScript, String> {
