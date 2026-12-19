@@ -219,7 +219,7 @@ def moneda @circle(0.3) col(#ffd54f)
 - Saving writes both files. The shared file keeps the elements other scenes put there; a
   shared element deleted with `d :<name>` is removed from it.
 - The scene file is written as `scene`, `use`, `var`, `def`, `e`, `on`. The agents' view
-  (`get_scene`) shows every element and names the shared ones on the `use` line:
+  (`get_dsl_slice`) shows every element and names the shared ones on the `use` line:
   `use elementos.dsl moneda pinchos`. Those names are optional and checked when parsing.
 - Patch `share <name>` moves an element to the shared file (`elementos.dsl` when the scene
   has none yet). `def <name> ...` on a shared element replaces it in the shared file.

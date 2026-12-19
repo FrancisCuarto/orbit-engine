@@ -188,7 +188,7 @@ pub fn serialize_dsl(world: &World) -> String {
     serialize(world, None, false)
 }
 
-/// Serializes the `World` for reading (agents' `get_scene`), optionally filtering entities
+/// Serializes the `World` for reading (agents' `get_dsl_slice`), optionally filtering entities
 /// whose `id` or `tags` contain `filter`. Always includes the `scene` header. Unlike the
 /// scene file it shows every element; the unfiltered `use` line names the shared ones.
 pub fn serialize_dsl_filtered(world: &World, filter: Option<&str>) -> String {

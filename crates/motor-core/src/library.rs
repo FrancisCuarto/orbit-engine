@@ -1,7 +1,9 @@
 //! Shared elements: a scene's `use <file>.dsl` file holds `def` lines that every scene of a
 //! game can use.
 
-use crate::dsl::{format_def, parse_def_tokens, tokenize_line};
+use std::path::Path;
+
+use crate::dsl::{format_def, parse_def_tokens, parse_dsl_with, serialize_dsl, tokenize_line};
 use crate::types::{ElementDef, World};
 
 /// The file name Studio and the `share` patch use when a scene has no shared elements yet.
@@ -61,4 +63,82 @@ pub fn serialize_library(world: &World) -> Option<String> {
             .map(|d| format_def(d) + "\n")
             .collect(),
     )
+}
+
+/// Whether a `.dsl` file is a shared elements file rather than a scene: the default name, or
+/// a file with only `def` lines.
+pub fn is_library_file(name: &str, text: &str) -> bool {
+    if name == DEFAULT_LIBRARY {
+        return true;
+    }
+    let mut lines = text
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .peekable();
+    lines.peek().is_some() && lines.all(|l| l.starts_with("def "))
+}
+
+fn folder_of(path: &Path) -> &Path {
+    match path.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p,
+        _ => Path::new("."),
+    }
+}
+
+/// Reads a scene file and, if it has a `use` line, its shared elements file from the same
+/// folder.
+pub fn read_scene_file(path: &Path) -> Result<World, String> {
+    let text = std::fs::read_to_string(path)
+        .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    let dir = folder_of(path);
+    parse_dsl_with(&text, &mut |file| {
+        std::fs::read_to_string(dir.join(file)).map_err(|e| {
+            if e.kind() == std::io::ErrorKind::NotFound {
+                format!("{file} not found next to the scene")
+            } else {
+                format!("cannot read {file}: {e}")
+            }
+        })
+    })
+    .map_err(|e| e.to_string())
+}
+
+/// Writes a scene file and, if it has shared elements, their file next to it. The shared file
+/// keeps the elements other scenes put there (unless this scene deleted them); when both have
+/// an element with the same name, this scene's version wins.
+pub fn write_scene_file(path: &Path, world: &World) -> Result<(), String> {
+    if let Some(lib) = &world.library {
+        let lib_path = folder_of(path).join(&lib.file);
+        let mut text = serialize_library(world).unwrap_or_default();
+        match std::fs::read_to_string(&lib_path) {
+            Ok(old) => {
+                let old = parse_library(&lib.file, &old)
+                    .map_err(|e| format!("cannot update {}: {e}", lib.file))?;
+                for def in old {
+                    match world.element(&def.name) {
+                        Some(d) if d.shared => {}
+                        Some(_) => {
+                            return Err(format!(
+                                "element '{}' is already in {}: share it (share {}) to replace \
+                                 that one, or rename it",
+                                def.name, lib.file, def.name
+                            ))
+                        }
+                        None if lib.removed.contains(&def.name) => {}
+                        None => {
+                            text.push_str(&format_def(&def));
+                            text.push('\n');
+                        }
+                    }
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(format!("cannot read {}: {e}", lib.file)),
+        }
+        std::fs::write(&lib_path, text).map_err(|e| format!("cannot write {}: {e}", lib.file))?;
+    }
+    let mut text = serialize_dsl(world);
+    text.push('\n');
+    std::fs::write(path, text).map_err(|e| format!("cannot write {}: {e}", path.display()))
 }

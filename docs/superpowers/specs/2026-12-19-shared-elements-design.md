@@ -21,7 +21,7 @@ en tokens que hoy.
 - Studio: en Elementos, **Compartir con todas las escenas** y la marca "compartido"; un botón
   para empezar a usar los elementos compartidos del juego en una escena que todavía no los
   usa; las escenas nuevas de un juego con biblioteca ya los usan.
-- Agentes: `share <nombre>` en `apply_patch`; `get_scene` muestra qué elementos son
+- Agentes: `share <nombre>` en `apply_patch`; `get_dsl_slice` muestra qué elementos son
   compartidos.
 
 ## No objetivos
@@ -82,7 +82,7 @@ en tokens que hoy.
 
 - `serialize_dsl` (archivo de escena): `use x.dsl` después de `scene`, sin los `def`
   compartidos. `serialize_library(world)` da el archivo de la biblioteca.
-- Vista para agentes (`serialize_dsl_filtered`, `get_scene`): igual que hoy, con todos los
+- Vista para agentes (`serialize_dsl_filtered`, `get_dsl_slice`): igual que hoy, con todos los
   `def`, y la línea `use elementos.dsl moneda pinchos` que nombra los compartidos. El
   analizador acepta esos nombres y comprueba que estén en la biblioteca.
 
@@ -112,7 +112,7 @@ en tokens que hoy.
 ### Agentes
 
 - `apply_patch`: la descripción suma `share <name> (element used by every scene of the game)`.
-- `get_scene` muestra la línea `use … nombres`.
+- `get_dsl_slice` muestra la línea `use … nombres`.
 
 ## Ejemplo
 

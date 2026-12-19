@@ -178,3 +178,112 @@ fn view_lists_shared_names() {
     assert!(err.contains("nadie"), "{err}");
     assert!(parse_with_lib("scene s\nuse elementos.dsl moneda", LIB).is_ok());
 }
+
+// ---------------------------------------------------------------------------------------
+// Files
+
+use motor_core::library::{read_scene_file, write_scene_file};
+use motor_core::project::{DirSource, MemSource, SceneSource};
+
+fn temp_dir(tag: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("orbit-lib-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn read_write_roundtrip_in_temp_dir() {
+    let dir = temp_dir("rt");
+    let w = sample();
+    write_scene_file(&dir.join("nivel1.dsl"), &w).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(dir.join("elementos.dsl")).unwrap(),
+        "def moneda @circle(0.3) col(#ffd54f)\n"
+    );
+    assert!(!std::fs::read_to_string(dir.join("nivel1.dsl"))
+        .unwrap()
+        .contains("def moneda"));
+    assert_eq!(read_scene_file(&dir.join("nivel1.dsl")).unwrap(), w);
+}
+
+#[test]
+fn write_keeps_other_scenes_elements() {
+    let dir = temp_dir("keep");
+    std::fs::write(
+        dir.join("elementos.dsl"),
+        "def moneda @circle(0.3) col(#ffd54f)\ndef llave @rect(0.5,0.2)\n",
+    )
+    .unwrap();
+    // Scene B never loaded the file: it shares its own element.
+    let mut b = parse_dsl("scene b mode=2d bg=#121218\ndef cofre @rect(1,1)").unwrap();
+    apply_patch(&mut b, "share cofre\ndef llave @rect(0.6,0.2)\nshare llave").unwrap();
+    write_scene_file(&dir.join("b.dsl"), &b).unwrap();
+    let lib = std::fs::read_to_string(dir.join("elementos.dsl")).unwrap();
+    assert_eq!(
+        lib,
+        "def cofre @rect(1,1)\ndef llave @rect(0.6,0.2)\ndef moneda @circle(0.3) col(#ffd54f)\n"
+    );
+}
+
+#[test]
+fn write_drops_removed_shared() {
+    let dir = temp_dir("drop");
+    let path = dir.join("nivel1.dsl");
+    write_scene_file(&path, &sample()).unwrap();
+    let mut w = read_scene_file(&path).unwrap();
+    apply_patch(&mut w, "d :moneda").unwrap();
+    write_scene_file(&path, &w).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(dir.join("elementos.dsl")).unwrap(),
+        ""
+    );
+    assert!(read_scene_file(&path).unwrap().element("moneda").is_none());
+}
+
+#[test]
+fn missing_library_is_a_clear_error() {
+    let dir = temp_dir("missing");
+    let path = dir.join("nivel1.dsl");
+    std::fs::write(&path, "scene s\nuse elementos.dsl\n").unwrap();
+    let err = read_scene_file(&path).unwrap_err();
+    assert!(
+        err.contains("elementos.dsl not found next to the scene"),
+        "{err}"
+    );
+}
+
+#[test]
+fn sources_resolve_use_and_skip_the_library() {
+    let dir = temp_dir("src");
+    write_scene_file(&dir.join("nivel1.dsl"), &sample()).unwrap();
+    let src = DirSource::open(&dir).unwrap();
+    assert_eq!(src.scenes(), ["nivel1"]);
+    assert!(src.load("nivel1").unwrap().element("moneda").is_some());
+
+    let mem = MemSource {
+        scenes: vec![
+            (
+                "n".into(),
+                "scene n\nuse elementos.dsl\ne m :moneda at(0,0)".into(),
+            ),
+            ("elementos".into(), LIB.into()),
+        ],
+        keep: vec![],
+    };
+    assert!(mem.load("n").unwrap().element("moneda").unwrap().shared);
+}
+
+#[test]
+fn local_element_clashing_with_the_file_stops_the_save() {
+    let dir = temp_dir("clash");
+    std::fs::write(dir.join("elementos.dsl"), "def llave @rect(0.5,0.2)\n").unwrap();
+    let mut b = parse_dsl("scene b\ndef llave @rect(1,1)\ndef cofre @rect(1,1)").unwrap();
+    apply_patch(&mut b, "share cofre").unwrap();
+    let err = write_scene_file(&dir.join("b.dsl"), &b).unwrap_err();
+    assert!(err.contains("'llave' is already in elementos.dsl"), "{err}");
+    assert!(!dir.join("b.dsl").exists());
+    apply_patch(&mut b, "share llave").unwrap();
+    write_scene_file(&dir.join("b.dsl"), &b).unwrap();
+    assert!(read_scene_file(&dir.join("b.dsl")).is_ok());
+}

@@ -20,7 +20,10 @@ pub use dsl::{
 };
 pub use element::{has_overrides, override_tokens, validate_element_name};
 pub use error::MotorError;
-pub use library::{parse_library, serialize_library, validate_library_name, DEFAULT_LIBRARY};
+pub use library::{
+    parse_library, read_scene_file, serialize_library, validate_library_name, write_scene_file,
+    DEFAULT_LIBRARY,
+};
 pub use patch::apply_patch;
 pub use probe::{
     check_overlaps, get_entity_state, inspect_world_summary, probe_spatial, status_str,
