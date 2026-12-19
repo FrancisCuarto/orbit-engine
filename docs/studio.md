@@ -169,6 +169,29 @@ El jugador aparece ahí, y si se cae vuelve ahí.
 Hay un ejemplo de tres escenas en `examples/proyecto/`: un nivel 2D, un nivel 3D visto desde
 arriba al que entras por una puerta, y una pantalla final.
 
+## Elementos compartidos
+
+Los elementos de un juego (el héroe, la moneda, los pinchos) se pueden definir **una sola vez**
+para todas sus escenas. Así, si cambias el color de la moneda, cambia en todos los niveles.
+
+- En la pestaña **Elementos**, elige un elemento y pulsa **Compartir con todas las escenas**.
+  Desde entonces dice **Compartido con todas las escenas del juego**, y en la lista aparece
+  "· compartido". Al guardar, Studio lo escribe en `elementos.dsl`, junto a la escena.
+- En otra escena del juego que todavía no los usa, pulsa **Usar los elementos compartidos del
+  juego** (arriba de la lista de Elementos). Si esa escena tenía un elemento con el mismo
+  nombre, toma la forma del compartido; cada copia conserva sus propios ajustes.
+- Las escenas nuevas que crees con **Nueva escena…** ya usan los elementos compartidos.
+- Cada copia puede seguir siendo distinta: por ejemplo, la moneda del ejemplo es un círculo en
+  el nivel 2D y una caja en el nivel 3D.
+- No puedes borrar un elemento compartido mientras otra escena tenga copias: Studio te dice
+  cuáles son para que las borres allí primero.
+- Si una escena tiene un elemento propio con el nombre de uno compartido, Studio no la guarda
+  y te pide que lo compartas (reemplaza al compartido) o le cambies el nombre.
+
+Compartir es un cambio de la escena como cualquier otro: **Deshacer** lo revierte antes de
+guardar. Por ahora un elemento compartido no se puede volver a hacer propio de una escena; si
+quieres una versión distinta, crea otro elemento.
+
 ## Abrir y guardar
 
 - **📂 Abrir…** abre otra escena. Escribe la ruta del archivo `.dsl` o pulsa **Buscar…** para

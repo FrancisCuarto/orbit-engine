@@ -9,8 +9,8 @@ use motor_core::project::{change_scene, DirSource, SceneSource};
 
 use crate::project_panel::{FolderView, ProjectAction};
 use motor_core::{
-    parse_dsl, serialize_dsl, step, GameStatus, InputState, SceneMode, SimEvent, World,
-    PROJECT_FILE,
+    parse_dsl, read_scene_file, step, write_scene_file, GameStatus, InputState, SceneMode,
+    SimEvent, World, PROJECT_FILE,
 };
 use motor_render::{pick_entity, Camera, MotorRenderer};
 use winit::application::ApplicationHandler;
@@ -671,8 +671,7 @@ impl StudioState {
     }
 
     fn save_to(&mut self, path: PathBuf) {
-        let dsl = serialize_dsl(self.session.scene_to_save());
-        match std::fs::write(&path, dsl) {
+        match write_scene_file(&path, self.session.scene_to_save()) {
             Ok(()) => {
                 self.session.mark_saved();
                 // Our own write must not look like an external change.
@@ -683,7 +682,7 @@ impl StudioState {
                 self.refresh_folder();
             }
             Err(err) => {
-                self.scene_status = format!("No se pudo guardar {}: {err}", path.display());
+                self.scene_status = save_error_text(&path, &err);
             }
         }
     }
@@ -869,12 +868,18 @@ impl StudioState {
                         if self.assistant.is_busy() {
                             ui.disable();
                         }
+                        let current = self
+                            .scene_path
+                            .as_deref()
+                            .and_then(Path::file_stem)
+                            .and_then(|s| s.to_str());
                         self.elements_tab.ui(
                             ui,
                             &mut self.session,
                             &mut self.assets,
                             &mut self.scene_status,
                             spawn_at,
+                            (self.folder.as_ref(), current),
                         )
                     })
                     .inner;
@@ -1549,13 +1554,28 @@ fn missing_assets_label(missing: &[String]) -> Option<String> {
     }
 }
 
+/// Why a save failed, said simply. A scene element named like one already in the shared
+/// elements file gets its own advice.
+fn save_error_text(path: &Path, err: &str) -> String {
+    if let Some(name) = err
+        .strip_prefix("element '")
+        .and_then(|rest| rest.split('\'').next())
+        .filter(|_| err.contains("is already in"))
+    {
+        return format!(
+            "No se pudo guardar: ya hay un elemento compartido «{name}». En Elementos, \
+             compártelo para reemplazar al compartido o cámbiale el nombre."
+        );
+    }
+    format!("No se pudo guardar {}: {err}", path.display())
+}
+
 fn file_mtime(path: &Path) -> Option<SystemTime> {
     std::fs::metadata(path).ok()?.modified().ok()
 }
 
 fn load_world_from_file(path: &Path) -> Result<(World, Option<SystemTime>), String> {
-    let content = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
-    let world = parse_dsl(&content).map_err(|e| e.to_string())?;
+    let world = read_scene_file(path)?;
     let mtime = std::fs::metadata(path).ok().and_then(|m| m.modified().ok());
     Ok((world, mtime))
 }
@@ -1864,5 +1884,35 @@ mod tests {
         );
         assert!(down, "the controller still sees Space held down");
         assert!(!press_on_focused_button(Key::Enter, true).0);
+    }
+
+    #[test]
+    fn save_writes_library_and_reopen_matches() {
+        let dir = scene_dir("libsave");
+        let a = dir.join("a.dsl");
+        std::fs::write(&a, "scene a mode=2d bg=#121218\ndef moneda @circle(0.3)\n").unwrap();
+        let mut state = StudioApp::new(Some(a.clone())).state;
+        state.session.apply("share moneda").unwrap();
+        state.save_to(a.clone());
+        assert_eq!(
+            std::fs::read_to_string(dir.join("elementos.dsl")).unwrap(),
+            "def moneda @circle(0.3)\n"
+        );
+        let saved = state.session.scene_to_save().clone();
+        assert!(state.open_scene(a.clone()));
+        assert_eq!(state.session.world(), &saved);
+        assert_eq!(state.folder.as_ref().unwrap().shared.len(), 1);
+    }
+
+    #[test]
+    fn save_error_for_a_clashing_element_gives_advice() {
+        let path = Path::new("a.dsl");
+        let text = save_error_text(
+            path,
+            "element 'llave' is already in elementos.dsl: share it (share llave) to replace that one, or rename it",
+        );
+        assert!(text.contains("«llave»"), "{text}");
+        assert!(text.contains("compártelo"), "{text}");
+        assert!(save_error_text(path, "disk full").contains("disk full"));
     }
 }

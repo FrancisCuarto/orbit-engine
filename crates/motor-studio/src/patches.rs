@@ -109,6 +109,20 @@ pub fn delete_element_patch(name: &str) -> String {
     format!("d :{name}")
 }
 
+/// Moves an element to the game's shared elements file (every scene can use it).
+pub fn share_element(name: &str) -> String {
+    format!("share {name}")
+}
+
+/// Brings the game's shared elements into a scene that does not use them yet: each one is
+/// defined (replacing a scene element with the same name) and shared.
+pub fn adopt_library(defs: &[ElementDef]) -> String {
+    defs.iter()
+        .map(|d| format!("{}\nshare {}", format_def(d), d.name))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// Sets (`Some`) or removes (`None`) the image of an entity.
 pub fn sprite_patch(id: &str, sprite: Option<&Sprite>) -> String {
     match sprite {
@@ -290,6 +304,43 @@ mod tests {
         assert_eq!(
             new_element_name_error("heroe", &w).unwrap(),
             "Ya existe un elemento 'heroe'"
+        );
+    }
+
+    #[test]
+    fn share_element_is_one_undo_step() {
+        let mut s =
+            crate::edit::EditSession::new(parse_dsl("scene t\ndef heroe @rect(1,1)").unwrap());
+        s.apply(&share_element("heroe")).unwrap();
+        assert!(s.world().element("heroe").unwrap().shared);
+        assert!(s.undo());
+        assert!(!s.world().element("heroe").unwrap().shared);
+        assert!(s.world().library.is_none());
+    }
+
+    #[test]
+    fn adopt_library_patch_loads_defs() {
+        let lib = motor_core::parse_library(
+            "elementos.dsl",
+            "def moneda @circle(0.3) col(#ffd54f)\ndef llave @rect(0.5,0.2)",
+        )
+        .unwrap();
+        let mut w =
+            parse_dsl("scene t\ndef moneda @rect(1,1)\ne m :moneda at(0,0)\ndef cofre @rect(1,1)")
+                .unwrap();
+        apply_patch(&mut w, &adopt_library(&lib)).unwrap();
+        let shared: Vec<_> = w
+            .elements
+            .iter()
+            .filter(|d| d.shared)
+            .map(|d| d.name.as_str())
+            .collect();
+        assert_eq!(shared, ["moneda", "llave"]);
+        assert!(!w.element("cofre").unwrap().shared);
+        // The local coin took the shared coin's shape, and its copy followed.
+        assert_eq!(
+            w.get_entity("m").unwrap().shape,
+            Shape::Circle { radius: 0.3 }
         );
     }
 }
