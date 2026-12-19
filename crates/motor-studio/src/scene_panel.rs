@@ -14,6 +14,7 @@ use crate::patches::{
     pos_patch, rot_patch, shape_patch, sprite_patch, tag_patch,
 };
 use crate::pin_feedback::PinFeedback;
+use crate::project_panel::{FolderView, ProjectAction};
 use crate::templates::{next_free_id, EntityTemplate};
 use crate::widgets::{
     behavior_editor, classify, shape_editor, sprite_editor, tag_list_editor, vec3_editor, Change,
@@ -27,18 +28,21 @@ pub struct PanelEnv<'a> {
     pub spawn_at: Vec3,
     /// The PNGs in `assets/`.
     pub files: &'a [AssetInfo],
-    /// The scenes of the game's folder.
-    pub scenes: &'a [String],
+    /// The game's folder, when the scene has a file.
+    pub folder: Option<&'a FolderView>,
+    /// The open scene's name (its file name without `.dsl`).
+    pub current: Option<&'a str>,
 }
 
 /// Side panel content for the Escena tab. Returns the element to show when the user asks to
-/// see it.
+/// see it; `project` gets what "Escenas del juego" asks the app to do.
 pub fn ui(
     ui: &mut egui::Ui,
     session: &mut EditSession,
     selected: &mut Option<String>,
     status: &mut String,
     env: &PanelEnv,
+    project: &mut Option<ProjectAction>,
 ) -> Option<String> {
     // Continuous edits end when the mouse button is released.
     if !ui.input(|i| i.pointer.any_down()) {
@@ -53,7 +57,11 @@ pub fn ui(
         .show(ui, |ui| {
             let show_element = inspector(ui, session, selected, status, env.pin_path, env.files);
             ui.separator();
-            crate::rules_panel::ui(ui, session, status, env.scenes);
+            let scenes = env.folder.map_or(&[][..], |f| &f.scenes[..]);
+            crate::rules_panel::ui(ui, session, status, scenes);
+            ui.separator();
+            *project =
+                crate::project_panel::ui(ui, session.world(), env.folder, env.current, status);
             show_element
         })
         .inner

@@ -6,6 +6,8 @@ use egui::{Color32, Key, Modifiers, Sense, Vec2 as EguiVec2};
 use glam::{Vec2, Vec3};
 use motor_core::feedback::{assets_dir, feedback_dir, INTENT_IR_FILE, PIN_FEEDBACK_FILE};
 use motor_core::project::{change_scene, DirSource, SceneSource};
+
+use crate::project_panel::{FolderView, ProjectAction};
 use motor_core::{
     parse_dsl, serialize_dsl, step, GameStatus, InputState, SceneMode, SimEvent, World,
     PROJECT_FILE,
@@ -86,7 +88,9 @@ pub struct StudioState {
     last_frame_time: Instant,
     scene_path: Option<PathBuf>,
     /// The scene's folder: the other scenes of the game and its `proyecto.orbit`.
-    folder: Option<DirSource>,
+    folder: Option<FolderView>,
+    /// A scene picked in "Escenas del juego" while there were unsaved edits.
+    pending_open: Option<PathBuf>,
     last_mtime: Option<SystemTime>,
     last_poll: Instant,
     scene_status: String,
@@ -218,6 +222,7 @@ impl StudioApp {
                 accumulator: 0.0,
                 last_frame_time: Instant::now(),
                 folder: None,
+                pending_open: None,
                 scene_path: resolved_path,
                 last_mtime,
                 last_poll: Instant::now(),
@@ -271,7 +276,7 @@ impl StudioApp {
         let mut tools = GpuTools {
             renderer: &mut gpu.motor_renderer,
             camera: &self.state.camera,
-            folder: self.state.folder.as_ref(),
+            folder: self.state.folder.as_ref().map(|f| &f.source),
             assets_dir: self.state.assets.dir().map(Path::to_path_buf),
             feedback_dir: self
                 .state
@@ -525,7 +530,7 @@ impl StudioState {
 
     /// Moves the game to the scene a `goto` asked for this tick, if any.
     fn follow_goto(&mut self) {
-        let Some(folder) = &self.folder else {
+        let Some(folder) = self.folder.as_ref().map(|f| &f.source) else {
             if let Some(g) = self.session.world_mut().logic.goto.take() {
                 self.scene_status = format!(
                     "Guarda la escena para poder ir a la escena {} (las escenas de un juego van en la misma carpeta)",
@@ -564,7 +569,9 @@ impl StudioState {
         if self.blocked_by_assistant() {
             return;
         }
-        let Some(folder) = &self.folder else { return };
+        let Some(folder) = self.folder.as_ref().map(|f| &f.source) else {
+            return;
+        };
         let Some(start) = folder.project().map(|p| p.start.clone()) else {
             return;
         };
@@ -583,10 +590,59 @@ impl StudioState {
         }
     }
 
+    /// Opens a scene picked in "Escenas del juego", asking first when there are unsaved edits.
+    fn open_from_project(&mut self, path: PathBuf) {
+        if self.session.is_dirty() {
+            self.pending_open = Some(path);
+        } else {
+            self.open_scene(path);
+        }
+    }
+
+    fn pending_open_window(&mut self, ctx: &egui::Context) {
+        let Some(path) = self.pending_open.clone() else {
+            return;
+        };
+        let mut choice = None;
+        egui::Window::new("Cambios sin guardar")
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .show(ctx, |ui| {
+                ui.label("Tienes cambios sin guardar en esta escena.");
+                ui.horizontal(|ui| {
+                    if ui.button("Guardar y abrir").clicked() {
+                        choice = Some(true);
+                    }
+                    if ui.button("Abrir sin guardar").clicked() {
+                        choice = Some(false);
+                    }
+                    if ui.button("Cancelar").clicked() {
+                        self.pending_open = None;
+                    }
+                });
+            });
+        match choice {
+            Some(true) => {
+                self.save();
+                self.pending_open = None;
+                // Open only if the save went through.
+                if !self.session.is_dirty() {
+                    self.open_scene(path);
+                }
+            }
+            Some(false) => {
+                self.pending_open = None;
+                self.open_scene(path);
+            }
+            None => {}
+        }
+    }
+
     /// Re-reads the scene's folder (its scenes and `proyecto.orbit`).
     fn refresh_folder(&mut self) {
         self.folder = match self.scene_path.as_deref().map(DirSource::for_scene) {
-            Some(Ok(folder)) => Some(folder),
+            Some(Ok(folder)) => Some(FolderView::read(folder)),
             Some(Err(e)) => {
                 self.scene_status = format!("El archivo {PROJECT_FILE} tiene un error: {e}");
                 None
@@ -771,21 +827,35 @@ impl StudioState {
                         if !idle {
                             ui.disable();
                         }
+                        let current = self
+                            .scene_path
+                            .as_deref()
+                            .and_then(Path::file_stem)
+                            .and_then(|s| s.to_str())
+                            .map(str::to_string);
                         let env = crate::scene_panel::PanelEnv {
                             pin_path: &pin_path,
                             spawn_at,
                             files: self.assets.files(),
-                            scenes: &[],
+                            folder: self.folder.as_ref(),
+                            current: current.as_deref(),
                         };
+                        let mut project_action = None;
                         if let Some(element) = crate::scene_panel::ui(
                             ui,
                             &mut self.session,
                             &mut self.selected,
                             &mut self.scene_status,
                             &env,
+                            &mut project_action,
                         ) {
                             self.elements_tab.selected = Some(element);
                             self.tab = Tab::Elementos;
+                        }
+                        match project_action {
+                            Some(ProjectAction::Open(path)) => self.open_from_project(path),
+                            Some(ProjectAction::Changed) => self.refresh_folder(),
+                            None => {}
                         }
                     });
                 if self.assistant_open {
@@ -849,6 +919,7 @@ impl StudioState {
         }
 
         self.save_window(ctx);
+        self.pending_open_window(ctx);
         self.open_window(ctx);
         self.exit_window(ctx);
     }
@@ -934,7 +1005,10 @@ impl StudioState {
                 {
                     self.reset();
                 }
-                if self.folder.as_ref().is_some_and(|f| f.project().is_some())
+                if self
+                    .folder
+                    .as_ref()
+                    .is_some_and(|f| f.source.project().is_some())
                     && ui
                         .add_enabled(idle, egui::Button::new("▶ Probar juego"))
                         .on_hover_text("Jugar desde la escena de inicio del juego")
@@ -1690,7 +1764,7 @@ mod tests {
         std::fs::write(dir.join("b.dsl"), "scene b mode=3d\n").unwrap();
         std::fs::write(dir.join("proyecto.orbit"), "game J start=b\n").unwrap();
         let mut state = StudioApp::new(Some(a.clone())).state;
-        assert!(state.folder.as_ref().unwrap().project().is_some());
+        assert!(state.folder.as_ref().unwrap().source.project().is_some());
         state.play_game();
         assert!(state.playing);
         assert_eq!(state.session.world().config.name, "b");

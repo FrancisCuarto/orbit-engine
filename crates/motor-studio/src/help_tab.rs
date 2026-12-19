@@ -57,6 +57,23 @@ pub fn ui(ui: &mut egui::Ui) {
     );
     section(
         ui,
+        "Varias escenas",
+        &[
+            "Un juego puede tener varias escenas (niveles, habitaciones, una pantalla final). \
+             Van todas en la misma carpeta y comparten assets/.",
+            "En «Escenas del juego», «Nueva escena…» crea otra y la abre. Haz clic en una \
+             escena para abrirla.",
+            "La regla «ir a otra escena» pasa a esa escena. «Aparecer en» pone al jugador sobre \
+             algo de la otra escena, por ejemplo una puerta.",
+            "Marca qué se conserva al cambiar de escena: variables como monedas, o la vida del \
+             jugador.",
+            "«Usar como inicio» elige la primera escena del juego. «▶ Probar juego» juega desde \
+             ahí; Reset vuelve a la escena que editabas.",
+            "Estos ajustes se guardan al instante en proyecto.orbit y no se deshacen con Deshacer.",
+        ],
+    );
+    section(
+        ui,
         "Elementos e imágenes",
         &[
             "Un elemento (héroe, enemigo, moneda…) se define una vez y se coloca muchas veces: \
