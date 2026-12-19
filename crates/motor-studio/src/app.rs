@@ -5,7 +5,11 @@ use std::time::{Duration, Instant, SystemTime};
 use egui::{Color32, Key, Modifiers, Sense, Vec2 as EguiVec2};
 use glam::{Vec2, Vec3};
 use motor_core::feedback::{assets_dir, feedback_dir, INTENT_IR_FILE, PIN_FEEDBACK_FILE};
-use motor_core::{parse_dsl, serialize_dsl, step, GameStatus, InputState, SceneMode, World};
+use motor_core::project::{change_scene, DirSource, SceneSource};
+use motor_core::{
+    parse_dsl, serialize_dsl, step, GameStatus, InputState, SceneMode, SimEvent, World,
+    PROJECT_FILE,
+};
 use motor_render::{pick_entity, Camera, MotorRenderer};
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
@@ -81,6 +85,8 @@ pub struct StudioState {
     accumulator: f32,
     last_frame_time: Instant,
     scene_path: Option<PathBuf>,
+    /// The scene's folder: the other scenes of the game and its `proyecto.orbit`.
+    folder: Option<DirSource>,
     last_mtime: Option<SystemTime>,
     last_poll: Instant,
     scene_status: String,
@@ -123,6 +129,7 @@ struct OpenDialog {
 struct GpuTools<'a> {
     renderer: &'a mut MotorRenderer,
     camera: &'a Camera,
+    folder: Option<&'a DirSource>,
     assets_dir: Option<PathBuf>,
     feedback_dir: Option<PathBuf>,
 }
@@ -142,6 +149,10 @@ impl StudioTools for GpuTools<'_> {
 
     fn feedback_dir(&self) -> Option<PathBuf> {
         self.feedback_dir.clone()
+    }
+
+    fn scenes(&self) -> Option<&dyn SceneSource> {
+        self.folder.map(|f| f as &dyn SceneSource)
     }
 }
 
@@ -196,7 +207,7 @@ impl StudioApp {
             .map(AssistantSettings::load)
             .unwrap_or_default();
 
-        Self {
+        let mut app = Self {
             gpu: None,
             state: StudioState {
                 session: EditSession::new(world),
@@ -206,6 +217,7 @@ impl StudioApp {
                 playing: false,
                 accumulator: 0.0,
                 last_frame_time: Instant::now(),
+                folder: None,
                 scene_path: resolved_path,
                 last_mtime,
                 last_poll: Instant::now(),
@@ -230,7 +242,9 @@ impl StudioApp {
                 ai_settings_path,
                 keys: SystemKeys::new(),
             },
-        }
+        };
+        app.state.refresh_folder();
+        app
     }
 
     fn render_frame(&mut self) {
@@ -247,13 +261,7 @@ impl StudioApp {
         self.state.last_frame_time = now;
 
         if self.state.playing {
-            let world = self.state.session.world_mut();
-            world.input = self.state.input;
-            self.state.accumulator += dt;
-            while self.state.accumulator >= FIXED_DT {
-                step(world, FIXED_DT);
-                self.state.accumulator -= FIXED_DT;
-            }
+            self.state.advance_play(dt);
         }
 
         let Some(gpu) = self.gpu.as_mut() else {
@@ -263,6 +271,7 @@ impl StudioApp {
         let mut tools = GpuTools {
             renderer: &mut gpu.motor_renderer,
             camera: &self.state.camera,
+            folder: self.state.folder.as_ref(),
             assets_dir: self.state.assets.dir().map(Path::to_path_buf),
             feedback_dir: self
                 .state
@@ -499,6 +508,91 @@ impl StudioState {
         let world = self.session.world_mut();
         world.input = self.input;
         step(world, FIXED_DT);
+        self.follow_goto();
+    }
+
+    /// Runs the fixed-step simulation for `dt` seconds of Play, following scene changes.
+    fn advance_play(&mut self, dt: f32) {
+        self.accumulator += dt;
+        while self.accumulator >= FIXED_DT {
+            let world = self.session.world_mut();
+            world.input = self.input;
+            step(world, FIXED_DT);
+            self.accumulator -= FIXED_DT;
+            self.follow_goto();
+        }
+    }
+
+    /// Moves the game to the scene a `goto` asked for this tick, if any.
+    fn follow_goto(&mut self) {
+        let Some(folder) = &self.folder else {
+            if let Some(g) = self.session.world_mut().logic.goto.take() {
+                self.scene_status = format!(
+                    "Guarda la escena para poder ir a la escena {} (las escenas de un juego van en la misma carpeta)",
+                    g.scene
+                );
+            }
+            return;
+        };
+        let world = self.session.world_mut();
+        let wanted = world.logic.goto.as_ref().map(|g| g.scene.clone());
+        match change_scene(world, folder) {
+            Some(SimEvent::SceneChanged { scene }) => {
+                self.scene_status = format!("Ahora en la escena {scene}");
+                self.match_camera_to_scene();
+            }
+            Some(SimEvent::ActionFailed { msg, .. }) => {
+                self.scene_status = format!(
+                    "No se pudo ir a la escena {}: {msg}",
+                    wanted.unwrap_or_default()
+                );
+            }
+            _ => {}
+        }
+    }
+
+    fn match_camera_to_scene(&mut self) {
+        let mode = self.session.world().config.mode;
+        if self.camera.mode != mode {
+            self.camera = Camera::for_mode(mode);
+        }
+    }
+
+    /// "Probar juego": a Play session from the game's start scene. The open scene stays what
+    /// is edited and saved; Reset comes back to it.
+    fn play_game(&mut self) {
+        if self.blocked_by_assistant() {
+            return;
+        }
+        let Some(folder) = &self.folder else { return };
+        let Some(start) = folder.project().map(|p| p.start.clone()) else {
+            return;
+        };
+        match folder.load(&start) {
+            Ok(world) => {
+                self.session.start_play();
+                *self.session.world_mut() = world;
+                self.accumulator = 0.0;
+                self.playing = true;
+                self.match_camera_to_scene();
+                self.scene_status = format!("Probando el juego desde la escena {start}");
+            }
+            Err(e) => {
+                self.scene_status = format!("No se pudo abrir la escena de inicio {start}: {e}");
+            }
+        }
+    }
+
+    /// Re-reads the scene's folder (its scenes and `proyecto.orbit`).
+    fn refresh_folder(&mut self) {
+        self.folder = match self.scene_path.as_deref().map(DirSource::for_scene) {
+            Some(Ok(folder)) => Some(folder),
+            Some(Err(e)) => {
+                self.scene_status = format!("El archivo {PROJECT_FILE} tiene un error: {e}");
+                None
+            }
+            None => None,
+        };
     }
 
     fn reset(&mut self) {
@@ -508,6 +602,7 @@ impl StudioState {
         self.playing = false;
         self.accumulator = 0.0;
         self.session.reset_play();
+        self.match_camera_to_scene();
         self.scene_status = "Escena restaurada a como estaba antes de Play".to_string();
     }
 
@@ -529,6 +624,7 @@ impl StudioState {
                 self.scene_status = format!("Guardado: {}", path.display());
                 self.assets.set_dir(scene_assets_dir(Some(&path)));
                 self.scene_path = Some(path);
+                self.refresh_folder();
             }
             Err(err) => {
                 self.scene_status = format!("No se pudo guardar {}: {err}", path.display());
@@ -555,6 +651,7 @@ impl StudioState {
                 self.assets.set_dir(scene_assets_dir(Some(&path)));
                 self.scene_status = format!("Cargado: {}", path.display());
                 self.scene_path = Some(path);
+                self.refresh_folder();
                 self.assistant.new_conversation(&mut self.session);
                 true
             }
@@ -836,6 +933,15 @@ impl StudioState {
                     .clicked()
                 {
                     self.reset();
+                }
+                if self.folder.as_ref().is_some_and(|f| f.project().is_some())
+                    && ui
+                        .add_enabled(idle, egui::Button::new("▶ Probar juego"))
+                        .on_hover_text("Jugar desde la escena de inicio del juego")
+                        .on_disabled_hover_text(ASSISTANT_BUSY)
+                        .clicked()
+                {
+                    self.play_game();
                 }
                 ui.separator();
 
@@ -1520,6 +1626,86 @@ mod tests {
             "unsaved edits survive a failed open"
         );
         assert!(state.scene_status.starts_with("No se pudo abrir"));
+    }
+
+    #[test]
+    fn play_follows_goto_and_reset_comes_back() {
+        let dir = scene_dir("goto");
+        let a = dir.join("a.dsl");
+        std::fs::write(&a, "scene a mode=2d\non start -> goto(b)\n").unwrap();
+        std::fs::write(
+            dir.join("b.dsl"),
+            "scene b mode=3d\ne dos @box(1,1,1) at(0,0,0)\n",
+        )
+        .unwrap();
+        let mut state = StudioApp::new(Some(a.clone())).state;
+        state.play_pause();
+        state.advance_play(FIXED_DT * 1.5);
+        assert_eq!(state.session.world().config.name, "b");
+        assert_eq!(state.scene_status, "Ahora en la escena b");
+        assert_eq!(state.camera.mode, SceneMode::D3);
+        assert_eq!(state.session.scene_to_save().config.name, "a");
+        state.reset();
+        assert_eq!(state.session.world().config.name, "a");
+        assert_eq!(state.camera.mode, SceneMode::D2);
+        assert_eq!(state.scene_path.as_deref(), Some(a.as_path()));
+    }
+
+    #[test]
+    fn play_reports_a_goto_that_cannot_happen() {
+        let dir = scene_dir("goto-bad");
+        let a = dir.join("a.dsl");
+        std::fs::write(&a, "scene a mode=2d\non start -> goto(nada)\n").unwrap();
+        let mut state = StudioApp::new(Some(a)).state;
+        state.play_pause();
+        state.advance_play(FIXED_DT * 1.5);
+        assert_eq!(state.session.world().config.name, "a");
+        assert!(
+            state
+                .scene_status
+                .starts_with("No se pudo ir a la escena nada"),
+            "{}",
+            state.scene_status
+        );
+
+        // A scene without a file cannot reach the others.
+        let mut state = StudioApp::new(None).state;
+        state.scene_path = None;
+        state.folder = None;
+        state.session.apply("on start -> goto(b)").unwrap();
+        state.play_pause();
+        state.advance_play(FIXED_DT * 1.5);
+        assert!(
+            state.scene_status.contains("Guarda la escena"),
+            "{}",
+            state.scene_status
+        );
+    }
+
+    #[test]
+    fn play_game_starts_from_the_start_scene() {
+        let dir = scene_dir("probar");
+        let a = dir.join("a.dsl");
+        std::fs::write(&a, "scene a mode=2d\n").unwrap();
+        std::fs::write(dir.join("b.dsl"), "scene b mode=3d\n").unwrap();
+        std::fs::write(dir.join("proyecto.orbit"), "game J start=b\n").unwrap();
+        let mut state = StudioApp::new(Some(a.clone())).state;
+        assert!(state.folder.as_ref().unwrap().project().is_some());
+        state.play_game();
+        assert!(state.playing);
+        assert_eq!(state.session.world().config.name, "b");
+        assert_eq!(state.session.scene_to_save().config.name, "a");
+        assert_eq!(state.scene_path.as_deref(), Some(a.as_path()));
+        assert_eq!(state.camera.mode, SceneMode::D3);
+        state.reset();
+        assert_eq!(state.session.world().config.name, "a");
+
+        // A start scene that does not exist says so and leaves the scene alone.
+        std::fs::write(dir.join("proyecto.orbit"), "game J start=zz\n").unwrap();
+        state.refresh_folder();
+        state.play_game();
+        assert!(!state.playing && !state.session.is_play_session());
+        assert!(state.scene_status.contains("zz"), "{}", state.scene_status);
     }
 
     #[test]
