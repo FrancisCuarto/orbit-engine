@@ -5,13 +5,13 @@ use std::path::Path;
 
 use egui::{Color32, RichText};
 use glam::Vec3;
-use motor_core::{has_overrides, Entity, Patrol, RuleAction, RuleEvent, Shape};
+use motor_core::{has_overrides, Entity, Patrol, Shape};
 
 use crate::asset_library::AssetInfo;
 use crate::edit::EditSession;
 use crate::patches::{
-    color_patch, component_patch, delete_patch, instance_patch, link_patch, patrol_patch,
-    pos_patch, rot_patch, rule_patch, shape_patch, sprite_patch, tag_patch,
+    color_patch, component_patch, delete_patch, hp_patch, instance_patch, link_patch, patrol_patch,
+    pos_patch, rot_patch, shape_patch, sprite_patch, tag_patch,
 };
 use crate::pin_feedback::PinFeedback;
 use crate::templates::{next_free_id, EntityTemplate};
@@ -45,7 +45,7 @@ pub fn ui(
         .show(ui, |ui| {
             let show_element = inspector(ui, session, selected, status, pin_path, files);
             ui.separator();
-            rules(ui, session, status);
+            crate::rules_panel::ui(ui, session, status);
             show_element
         })
         .inner
@@ -288,6 +288,24 @@ fn inspector(
             edits.push((Change::Apply, component_patch(&id, comp, value)));
         }
 
+        let mut has_hp = entity.hp.is_some();
+        ui.horizontal(|ui| {
+            if ui
+                .checkbox(&mut has_hp, "Vida")
+                .on_hover_text("Puede recibir daño; los peligros le quitan 1")
+                .changed()
+            {
+                edits.push((Change::Apply, hp_patch(&id, has_hp.then_some(3))));
+            }
+            if let Some(h) = entity.hp {
+                let mut max = h.max;
+                let resp = ui.add(egui::DragValue::new(&mut max).range(1..=999));
+                if classify(&resp) != Change::None {
+                    edits.push((Change::Preview, hp_patch(&id, Some(max))));
+                }
+            }
+        });
+
         let mut has_patrol = entity.patrol.is_some();
         if ui
             .checkbox(&mut has_patrol, "Patrulla (va y viene)")
@@ -401,54 +419,6 @@ fn pin_note(ui: &mut egui::Ui, entity: &Entity, status: &mut String, pin_path: &
         }
     }
     ui.data_mut(|d| d.insert_temp(note_id, note));
-}
-
-fn rules(ui: &mut egui::Ui, session: &mut EditSession, status: &mut String) {
-    ui.label(RichText::new("Reglas del juego").strong());
-    let mut patches = Vec::new();
-    ui.add_enabled_ui(session.can_edit(), |ui| {
-        egui::Grid::new("rules_grid").num_columns(2).show(ui, |ui| {
-            for (event, label) in [
-                (RuleEvent::Goal, "Al tocar la meta"),
-                (RuleEvent::Hazard, "Al tocar un peligro"),
-                (RuleEvent::Oob, "Al caerse"),
-            ] {
-                ui.label(label);
-                let current = session.world().rule_for(event);
-                let mut choice = current;
-                egui::ComboBox::from_id_salt(("rule", label))
-                    .selected_text(action_label(choice))
-                    .show_ui(ui, |ui| {
-                        for option in [
-                            None,
-                            Some(RuleAction::Win),
-                            Some(RuleAction::Lose),
-                            Some(RuleAction::Respawn),
-                        ] {
-                            ui.selectable_value(&mut choice, option, action_label(option));
-                        }
-                    });
-                if choice != current {
-                    patches.push(rule_patch(event, choice));
-                }
-                ui.end_row();
-            }
-        });
-    });
-    for patch in patches {
-        if let Err(err) = session.apply(&patch) {
-            *status = err;
-        }
-    }
-}
-
-fn action_label(action: Option<RuleAction>) -> &'static str {
-    match action {
-        None => "nada",
-        Some(RuleAction::Win) => "ganar",
-        Some(RuleAction::Lose) => "perder",
-        Some(RuleAction::Respawn) => "reaparecer",
-    }
 }
 
 fn shape_name(shape: &Shape) -> &'static str {

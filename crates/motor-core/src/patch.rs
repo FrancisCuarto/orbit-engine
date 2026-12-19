@@ -1,9 +1,10 @@
 use crate::dsl::{
     apply_look_token, parse_def_tokens, parse_entity_tokens, parse_f32, parse_hex_color, parse_pos,
-    parse_rule_tokens, parse_scene_tokens, parse_vec3, strip_func, tokenize_line,
+    parse_scene_tokens, parse_vec3, strip_func, tokenize_line,
 };
 use crate::element::rebase;
 use crate::error::MotorError;
+use crate::logic::{parse_rule, parse_var_tokens, validate_rules, VarLine};
 use crate::types::{ElementDef, Rule, World};
 
 /// Applies a single-line or multi-line patch to `world` atomically: either every line
@@ -15,8 +16,9 @@ use crate::types::{ElementDef, Rule, World};
 /// - `p <id> ...` (patch existing entity, incl. `@shape(...)`, `img(...)`, `-img`, and
 ///   `:<element>` to link it to an element and reset it to the element's look)
 /// - `d <id>` (delete entity) / `d :<element>` (delete element; its copies become plain)
+/// - `var <name>=<n> [max=<n>]` / `var <name> none` (set or remove a scene variable)
 /// - `scene <name> [mode=2d|3d] [bg=#rrggbb]` (update scene config)
-/// - `on <goal|hazard|oob> -> <win|lose|respawn|none>` (set/remove gameplay rule)
+/// - `on <event> -> <action>[, <action>…]` / `on <event> -> none` (set/remove a rule)
 pub fn apply_patch(world: &mut World, patch: &str) -> Result<String, MotorError> {
     let mut staged = world.clone();
     let summary = apply_patch_in_place(&mut staged, patch)?;
@@ -31,6 +33,7 @@ fn apply_patch_in_place(world: &mut World, patch: &str) -> Result<String, MotorE
     let mut scene_updated = false;
     let mut rules: usize = 0;
     let mut defs: usize = 0;
+    let mut vars: usize = 0;
 
     for (idx, raw_line) in patch.lines().enumerate() {
         let line_num = idx + 1;
@@ -60,6 +63,30 @@ fn apply_patch_in_place(world: &mut World, patch: &str) -> Result<String, MotorE
                 }
                 world.entities.push(entity);
                 added += 1;
+            }
+            "var" => {
+                let line =
+                    parse_var_tokens(&tokens[1..]).map_err(|msg| MotorError::InvalidPatch {
+                        line: line_num,
+                        msg,
+                    })?;
+                match line {
+                    VarLine::Set(var) => match world.vars.iter_mut().find(|v| v.name == var.name) {
+                        Some(slot) => *slot = var,
+                        None => world.vars.push(var),
+                    },
+                    VarLine::Remove(name) => {
+                        let before = world.vars.len();
+                        world.vars.retain(|v| v.name != name);
+                        if world.vars.len() == before {
+                            return Err(MotorError::InvalidPatch {
+                                line: line_num,
+                                msg: format!("variable '{name}' does not exist"),
+                            });
+                        }
+                    }
+                }
+                vars += 1;
             }
             "def" => {
                 let def =
@@ -108,13 +135,13 @@ fn apply_patch_in_place(world: &mut World, patch: &str) -> Result<String, MotorE
                 scene_updated = true;
             }
             "on" => {
-                let (event, action) =
-                    parse_rule_tokens(&tokens[1..]).map_err(|msg| MotorError::InvalidPatch {
+                let (event, actions) =
+                    parse_rule(&tokens[1..]).map_err(|msg| MotorError::InvalidPatch {
                         line: line_num,
                         msg,
                     })?;
-                match action {
-                    Some(action) => world.set_rule(Rule { event, action }),
+                match actions {
+                    Some(actions) => world.set_rule(Rule { event, actions }),
                     None => world.rules.retain(|r| r.event != event),
                 }
                 rules += 1;
@@ -124,6 +151,8 @@ fn apply_patch_in_place(world: &mut World, patch: &str) -> Result<String, MotorE
             }
         }
     }
+
+    validate_rules(world).map_err(MotorError::RuleError)?;
 
     let mut summary = Vec::new();
     if added > 0 {
@@ -143,6 +172,9 @@ fn apply_patch_in_place(world: &mut World, patch: &str) -> Result<String, MotorE
     }
     if defs > 0 {
         summary.push(format!("defs:{defs}"));
+    }
+    if vars > 0 {
+        summary.push(format!("vars:{vars}"));
     }
 
     if summary.is_empty() {
@@ -185,7 +217,7 @@ fn delete_element(world: &mut World, name: &str) -> Result<(), MotorError> {
     Ok(())
 }
 
-fn apply_entity_patch(
+pub(crate) fn apply_entity_patch(
     world: &mut World,
     tokens: &[String],
     line_num: usize,

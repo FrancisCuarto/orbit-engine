@@ -1,0 +1,902 @@
+//! "Reglas del juego" and "Variables" in the Escena panel. Rules read as Spanish sentences;
+//! the editor builds an `on …` line and applies it through [`EditSession`], so every change
+//! is one undo step.
+
+use egui::RichText;
+use motor_core::logic::{cmp_op_str, format_event, format_selector, format_target};
+use motor_core::{fmt_f32, CmpOp, Rule, RuleAction, RuleEvent, Selector, Target, World};
+
+use crate::edit::EditSession;
+use crate::patches::{rule_remove, var_line, var_remove};
+use crate::widgets::{classify, Change};
+
+// ---------------------------------------------------------------------------------------
+// Sentences
+
+fn who(s: &Selector) -> String {
+    match s {
+        Selector::Id(id) => id.clone(),
+        Selector::Element(name) => format!("un {name}"),
+        Selector::Tag(tag) => format!("algo con la etiqueta {tag}"),
+    }
+}
+
+fn target_name(t: &Target) -> String {
+    match t {
+        Target::This => "eso".to_string(),
+        Target::Other => "lo tocado".to_string(),
+        Target::Id(id) => id.clone(),
+    }
+}
+
+fn op_word(op: CmpOp) -> &'static str {
+    match op {
+        CmpOp::Lt => "<",
+        CmpOp::Le => "≤",
+        CmpOp::Gt => ">",
+        CmpOp::Ge => "≥",
+        CmpOp::Eq => "=",
+        CmpOp::Ne => "≠",
+    }
+}
+
+fn event_sentence(e: &RuleEvent) -> String {
+    match e {
+        RuleEvent::Start => "Al empezar".to_string(),
+        RuleEvent::Touch(a, b) => format!("Cuando {} toque {}", who(a), who(b)),
+        RuleEvent::Interact(a, b) => format!("Cuando {} interactúe con {}", who(a), who(b)),
+        RuleEvent::Var(c) => format!("Cuando {} {} {}", c.var, op_word(c.op), fmt_f32(c.value)),
+        RuleEvent::Timer(s) => format!("A los {} s", fmt_f32(*s)),
+        RuleEvent::Every(s) => format!("Cada {} s", fmt_f32(*s)),
+        RuleEvent::Dead(a) => format!("Cuando {} se quede sin vida", who(a)),
+        RuleEvent::Goal => "Al tocar la meta".to_string(),
+        RuleEvent::Hazard => "Al tocar un peligro".to_string(),
+        RuleEvent::Oob => "Al caerse".to_string(),
+    }
+}
+
+fn action_sentence(a: &RuleAction) -> String {
+    match a {
+        RuleAction::Win => "ganar".to_string(),
+        RuleAction::Lose => "perder".to_string(),
+        RuleAction::Respawn(None) => "volver al inicio".to_string(),
+        RuleAction::Respawn(Some(t)) => format!("volver al inicio a {}", target_name(t)),
+        RuleAction::Set(v, n) => format!("poner {v} en {}", fmt_f32(*n)),
+        RuleAction::Add(v, n) if *n < 0.0 => format!("restar {} a {v}", fmt_f32(-n)),
+        RuleAction::Add(v, n) => format!("sumar {} a {v}", fmt_f32(*n)),
+        RuleAction::Destroy(t) => format!("borrar {}", target_name(t)),
+        RuleAction::Spawn { element, at: None } => format!("crear un {element}"),
+        RuleAction::Spawn {
+            element,
+            at: Some(p),
+        } => format!("crear un {element} en ({}, {})", fmt_f32(p.x), fmt_f32(p.y)),
+        RuleAction::Patch { target, tokens } => {
+            format!("cambiar {} ({})", target_name(target), tokens.join(" "))
+        }
+        RuleAction::Hurt(t, n) => format!("quitar {n} de vida a {}", target_name(t)),
+        RuleAction::Heal(t, n) => format!("dar {n} de vida a {}", target_name(t)),
+    }
+}
+
+/// The rule as a sentence: "Cuando un heroe toque un moneda: borrar lo tocado, …".
+pub fn sentence(rule: &Rule) -> String {
+    let actions: Vec<String> = rule.actions.iter().map(action_sentence).collect();
+    format!("{}: {}", event_sentence(&rule.event), actions.join(", "))
+}
+
+/// Variables and the player's health while playing: "monedas 2 · vida 3/3".
+pub fn play_status(world: &World) -> String {
+    let mut parts: Vec<String> = world
+        .vars
+        .iter()
+        .map(|v| format!("{} {}", v.name, fmt_f32(v.value)))
+        .collect();
+    if let Some(h) = world
+        .entities
+        .iter()
+        .find(|e| e.controller.is_some() && e.hp.is_some())
+        .and_then(|e| e.hp)
+    {
+        parts.push(format!("vida {}/{}", h.current, h.max));
+    }
+    parts.join(" · ")
+}
+
+// ---------------------------------------------------------------------------------------
+// Editor
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum EventKind {
+    Start,
+    Touch,
+    Interact,
+    Var,
+    Timer,
+    Every,
+    Dead,
+    Goal,
+    Hazard,
+    Oob,
+}
+
+const EVENT_KINDS: [(EventKind, &str); 10] = [
+    (EventKind::Start, "Al empezar"),
+    (EventKind::Touch, "Cuando algo toque algo"),
+    (EventKind::Interact, "Cuando alguien interactúe (tecla E)"),
+    (EventKind::Var, "Cuando una variable llegue a un valor"),
+    (EventKind::Timer, "A los … segundos"),
+    (EventKind::Every, "Cada … segundos"),
+    (EventKind::Dead, "Cuando algo se quede sin vida"),
+    (EventKind::Goal, "Al tocar la meta"),
+    (EventKind::Hazard, "Al tocar un peligro"),
+    (EventKind::Oob, "Al caerse"),
+];
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum ActionKind {
+    Win,
+    Lose,
+    Respawn,
+    Set,
+    Add,
+    Destroy,
+    Spawn,
+    Patch,
+    Hurt,
+    Heal,
+}
+
+const ACTION_KINDS: [(ActionKind, &str); 10] = [
+    (ActionKind::Win, "ganar"),
+    (ActionKind::Lose, "perder"),
+    (ActionKind::Respawn, "volver al inicio"),
+    (ActionKind::Add, "sumar a una variable"),
+    (ActionKind::Set, "poner una variable en"),
+    (ActionKind::Destroy, "borrar"),
+    (ActionKind::Spawn, "crear un elemento"),
+    (ActionKind::Hurt, "quitar vida"),
+    (ActionKind::Heal, "dar vida"),
+    (ActionKind::Patch, "cambiar algo"),
+];
+
+#[derive(Debug, Clone)]
+struct ActionDraft {
+    kind: ActionKind,
+    target: Target,
+    var: String,
+    amount: f32,
+    element: String,
+    changes: String,
+}
+
+impl ActionDraft {
+    fn new(world: &World) -> Self {
+        Self {
+            kind: ActionKind::Add,
+            target: Target::Other,
+            var: world
+                .vars
+                .first()
+                .map(|v| v.name.clone())
+                .unwrap_or_default(),
+            amount: 1.0,
+            element: world
+                .elements
+                .first()
+                .map(|d| d.name.clone())
+                .unwrap_or_default(),
+            changes: String::new(),
+        }
+    }
+
+    fn from_action(a: &RuleAction, world: &World) -> Self {
+        let mut d = Self::new(world);
+        match a {
+            RuleAction::Win => d.kind = ActionKind::Win,
+            RuleAction::Lose => d.kind = ActionKind::Lose,
+            RuleAction::Respawn(t) => {
+                d.kind = ActionKind::Respawn;
+                d.target = t.clone().unwrap_or(Target::This);
+            }
+            RuleAction::Set(v, n) | RuleAction::Add(v, n) => {
+                d.kind = if matches!(a, RuleAction::Set(..)) {
+                    ActionKind::Set
+                } else {
+                    ActionKind::Add
+                };
+                d.var = v.clone();
+                d.amount = *n;
+            }
+            RuleAction::Destroy(t) => {
+                d.kind = ActionKind::Destroy;
+                d.target = t.clone();
+            }
+            RuleAction::Spawn { element, at } => {
+                d.kind = ActionKind::Spawn;
+                d.element = element.clone();
+                // The position is edited as text "x,y[,z]" (empty: where `self` is).
+                if let Some(p) = at {
+                    d.changes = if p.z == 0.0 {
+                        format!("{},{}", fmt_f32(p.x), fmt_f32(p.y))
+                    } else {
+                        format!("{},{},{}", fmt_f32(p.x), fmt_f32(p.y), fmt_f32(p.z))
+                    };
+                }
+            }
+            RuleAction::Patch { target, tokens } => {
+                d.kind = ActionKind::Patch;
+                d.target = target.clone();
+                d.changes = tokens.join(" ");
+            }
+            RuleAction::Hurt(t, n) | RuleAction::Heal(t, n) => {
+                d.kind = if matches!(a, RuleAction::Hurt(..)) {
+                    ActionKind::Hurt
+                } else {
+                    ActionKind::Heal
+                };
+                d.target = t.clone();
+                d.amount = *n as f32;
+            }
+        }
+        d
+    }
+
+    fn to_dsl(&self) -> Result<String, String> {
+        let t = format_target(&self.target);
+        let whole = (self.amount.round().max(1.0)) as u32;
+        let need_var = || {
+            if self.var.is_empty() {
+                Err("Elige una variable (créala abajo, en Variables)".to_string())
+            } else {
+                Ok(())
+            }
+        };
+        Ok(match self.kind {
+            ActionKind::Win => "win".to_string(),
+            ActionKind::Lose => "lose".to_string(),
+            ActionKind::Respawn => format!("respawn({t})"),
+            ActionKind::Set => {
+                need_var()?;
+                format!("set({} {})", self.var, fmt_f32(self.amount))
+            }
+            ActionKind::Add => {
+                need_var()?;
+                format!("add({} {})", self.var, fmt_f32(self.amount))
+            }
+            ActionKind::Destroy => format!("destroy({t})"),
+            ActionKind::Spawn => {
+                if self.element.is_empty() {
+                    return Err("Elige qué elemento crear".to_string());
+                }
+                let at = self.changes.trim();
+                if at.is_empty() {
+                    format!("spawn(:{})", self.element)
+                } else {
+                    format!("spawn(:{} at({at}))", self.element)
+                }
+            }
+            ActionKind::Patch => {
+                if self.changes.trim().is_empty() {
+                    return Err("Escribe qué cambiar, por ejemplo -col".to_string());
+                }
+                format!("p({t} {})", self.changes.trim())
+            }
+            ActionKind::Hurt if whole == 1 => format!("hurt({t})"),
+            ActionKind::Hurt => format!("hurt({t} {whole})"),
+            ActionKind::Heal if whole == 1 => format!("heal({t})"),
+            ActionKind::Heal => format!("heal({t} {whole})"),
+        })
+    }
+}
+
+#[derive(Debug, Clone)]
+struct Draft {
+    /// The rule being edited (its event), or `None` for a new rule.
+    original: Option<RuleEvent>,
+    kind: EventKind,
+    a: Option<Selector>,
+    b: Option<Selector>,
+    var: String,
+    op: CmpOp,
+    value: f32,
+    seconds: f32,
+    actions: Vec<ActionDraft>,
+}
+
+impl Draft {
+    fn new(world: &World) -> Self {
+        Self {
+            original: None,
+            kind: EventKind::Touch,
+            a: None,
+            b: None,
+            var: world
+                .vars
+                .first()
+                .map(|v| v.name.clone())
+                .unwrap_or_default(),
+            op: CmpOp::Ge,
+            value: 1.0,
+            seconds: 1.0,
+            actions: vec![ActionDraft::new(world)],
+        }
+    }
+
+    fn from_rule(rule: &Rule, world: &World) -> Self {
+        let mut d = Self::new(world);
+        d.original = Some(rule.event.clone());
+        d.kind = match &rule.event {
+            RuleEvent::Start => EventKind::Start,
+            RuleEvent::Touch(a, b) | RuleEvent::Interact(a, b) => {
+                d.a = Some(a.clone());
+                d.b = Some(b.clone());
+                if matches!(rule.event, RuleEvent::Touch(..)) {
+                    EventKind::Touch
+                } else {
+                    EventKind::Interact
+                }
+            }
+            RuleEvent::Var(c) => {
+                d.var = c.var.clone();
+                d.op = c.op;
+                d.value = c.value;
+                EventKind::Var
+            }
+            RuleEvent::Timer(s) => {
+                d.seconds = *s;
+                EventKind::Timer
+            }
+            RuleEvent::Every(s) => {
+                d.seconds = *s;
+                EventKind::Every
+            }
+            RuleEvent::Dead(a) => {
+                d.a = Some(a.clone());
+                EventKind::Dead
+            }
+            RuleEvent::Goal => EventKind::Goal,
+            RuleEvent::Hazard => EventKind::Hazard,
+            RuleEvent::Oob => EventKind::Oob,
+        };
+        d.actions = rule
+            .actions
+            .iter()
+            .map(|a| ActionDraft::from_action(a, world))
+            .collect();
+        d
+    }
+
+    fn event_dsl(&self) -> Result<String, String> {
+        let sel = |s: &Option<Selector>| {
+            s.as_ref()
+                .map(format_selector)
+                .ok_or_else(|| "Elige con qué cosas funciona la regla".to_string())
+        };
+        let secs = || {
+            if self.seconds > 0.0 {
+                Ok(fmt_f32(self.seconds))
+            } else {
+                Err("Los segundos tienen que ser más que 0".to_string())
+            }
+        };
+        Ok(match self.kind {
+            EventKind::Start => "start".to_string(),
+            EventKind::Touch => format!("touch({} {})", sel(&self.a)?, sel(&self.b)?),
+            EventKind::Interact => format!("interact({} {})", sel(&self.a)?, sel(&self.b)?),
+            EventKind::Var => {
+                if self.var.is_empty() {
+                    return Err("Crea primero una variable, abajo en Variables".to_string());
+                }
+                format!(
+                    "var({}{}{})",
+                    self.var,
+                    cmp_op_str(self.op),
+                    fmt_f32(self.value)
+                )
+            }
+            EventKind::Timer => format!("timer({})", secs()?),
+            EventKind::Every => format!("every({})", secs()?),
+            EventKind::Dead => format!("dead({})", sel(&self.a)?),
+            EventKind::Goal => "goal".to_string(),
+            EventKind::Hazard => "hazard".to_string(),
+            EventKind::Oob => "oob".to_string(),
+        })
+    }
+
+    /// The patch that saves this draft: the new `on …` line, after removing the edited rule
+    /// when its event changed (one undo step either way).
+    fn patch(&self) -> Result<String, String> {
+        let event = self.event_dsl()?;
+        if self.actions.is_empty() {
+            return Err("Añade al menos una acción".to_string());
+        }
+        let actions = self
+            .actions
+            .iter()
+            .map(ActionDraft::to_dsl)
+            .collect::<Result<Vec<_>, _>>()?;
+        let line = format!("on {event} -> {}", actions.join(", "));
+        Ok(match &self.original {
+            Some(old) if format_event(old) != event => format!("{}\n{line}", rule_remove(old)),
+            _ => line,
+        })
+    }
+}
+
+/// Everything a selector combo can pick: entities, `:elements` and `+tags` of the scene.
+fn selector_options(world: &World) -> Vec<Selector> {
+    let mut out: Vec<Selector> = world
+        .elements
+        .iter()
+        .map(|d| Selector::Element(d.name.clone()))
+        .collect();
+    let mut tags: Vec<String> = world
+        .entities
+        .iter()
+        .flat_map(|e| e.tags.iter().cloned())
+        .chain(world.elements.iter().flat_map(|d| d.tags.iter().cloned()))
+        .collect();
+    tags.sort();
+    tags.dedup();
+    out.extend(tags.into_iter().map(Selector::Tag));
+    out.extend(world.entities.iter().map(|e| Selector::Id(e.id.clone())));
+    out
+}
+
+fn selector_combo(ui: &mut egui::Ui, salt: &str, value: &mut Option<Selector>, world: &World) {
+    let text = value.as_ref().map_or("elige…".to_string(), who);
+    egui::ComboBox::from_id_salt(salt)
+        .selected_text(text)
+        .show_ui(ui, |ui| {
+            for option in selector_options(world) {
+                let label = who(&option);
+                ui.selectable_value(value, Some(option), label);
+            }
+        });
+}
+
+fn target_combo(ui: &mut egui::Ui, salt: (usize, &str), value: &mut Target, world: &World) {
+    egui::ComboBox::from_id_salt(salt)
+        .selected_text(target_name(value))
+        .show_ui(ui, |ui| {
+            ui.selectable_value(value, Target::This, "eso (quien provoca la regla)");
+            ui.selectable_value(value, Target::Other, "lo tocado");
+            for e in &world.entities {
+                ui.selectable_value(value, Target::Id(e.id.clone()), &e.id);
+            }
+        });
+}
+
+fn text_combo(ui: &mut egui::Ui, salt: (usize, &str), value: &mut String, options: &[String]) {
+    let text = if value.is_empty() {
+        "elige…".to_string()
+    } else {
+        value.clone()
+    };
+    egui::ComboBox::from_id_salt(salt)
+        .selected_text(text)
+        .show_ui(ui, |ui| {
+            for o in options {
+                ui.selectable_value(value, o.clone(), o);
+            }
+        });
+}
+
+fn draft_editor(ui: &mut egui::Ui, draft: &mut Draft, world: &World) -> Option<bool> {
+    let vars: Vec<String> = world.vars.iter().map(|v| v.name.clone()).collect();
+    let elements: Vec<String> = world.elements.iter().map(|d| d.name.clone()).collect();
+    let mut result = None;
+    egui::Frame::group(ui.style()).show(ui, |ui| {
+        let current = EVENT_KINDS
+            .iter()
+            .find(|(k, _)| *k == draft.kind)
+            .map_or("", |(_, l)| l);
+        egui::ComboBox::from_id_salt("rule_event")
+            .selected_text(current)
+            .width(240.0)
+            .show_ui(ui, |ui| {
+                for (k, label) in EVENT_KINDS {
+                    ui.selectable_value(&mut draft.kind, k, label);
+                }
+            });
+        match draft.kind {
+            EventKind::Touch | EventKind::Interact => {
+                ui.horizontal(|ui| {
+                    ui.label("Quién");
+                    selector_combo(ui, "rule_a", &mut draft.a, world);
+                });
+                ui.horizontal(|ui| {
+                    ui.label(if draft.kind == EventKind::Touch {
+                        "toca a"
+                    } else {
+                        "con"
+                    });
+                    selector_combo(ui, "rule_b", &mut draft.b, world);
+                });
+            }
+            EventKind::Dead => {
+                ui.horizontal(|ui| {
+                    ui.label("Quién");
+                    selector_combo(ui, "rule_a", &mut draft.a, world);
+                });
+            }
+            EventKind::Var => {
+                ui.horizontal(|ui| {
+                    text_combo(ui, (0, "rule_var"), &mut draft.var, &vars);
+                    egui::ComboBox::from_id_salt("rule_op")
+                        .selected_text(op_word(draft.op))
+                        .width(40.0)
+                        .show_ui(ui, |ui| {
+                            for op in [
+                                CmpOp::Ge,
+                                CmpOp::Le,
+                                CmpOp::Eq,
+                                CmpOp::Ne,
+                                CmpOp::Gt,
+                                CmpOp::Lt,
+                            ] {
+                                ui.selectable_value(&mut draft.op, op, op_word(op));
+                            }
+                        });
+                    ui.add(egui::DragValue::new(&mut draft.value).speed(0.1));
+                });
+            }
+            EventKind::Timer | EventKind::Every => {
+                ui.horizontal(|ui| {
+                    ui.add(
+                        egui::DragValue::new(&mut draft.seconds)
+                            .speed(0.1)
+                            .range(0.1..=3600.0),
+                    );
+                    ui.label("segundos");
+                });
+            }
+            _ => {}
+        }
+
+        ui.label(RichText::new("Entonces").weak());
+        let mut remove = None;
+        for (i, a) in draft.actions.iter_mut().enumerate() {
+            ui.horizontal_wrapped(|ui| {
+                let current = ACTION_KINDS
+                    .iter()
+                    .find(|(k, _)| *k == a.kind)
+                    .map_or("", |(_, l)| l);
+                egui::ComboBox::from_id_salt((i, "action_kind"))
+                    .selected_text(current)
+                    .show_ui(ui, |ui| {
+                        for (k, label) in ACTION_KINDS {
+                            ui.selectable_value(&mut a.kind, k, label);
+                        }
+                    });
+                match a.kind {
+                    ActionKind::Set | ActionKind::Add => {
+                        text_combo(ui, (i, "action_var"), &mut a.var, &vars);
+                        ui.add(egui::DragValue::new(&mut a.amount).speed(0.1));
+                    }
+                    ActionKind::Respawn | ActionKind::Destroy => {
+                        target_combo(ui, (i, "action_target"), &mut a.target, world);
+                    }
+                    ActionKind::Hurt | ActionKind::Heal => {
+                        ui.add(
+                            egui::DragValue::new(&mut a.amount)
+                                .speed(0.1)
+                                .range(1.0..=999.0)
+                                .fixed_decimals(0),
+                        );
+                        ui.label("a");
+                        target_combo(ui, (i, "action_target"), &mut a.target, world);
+                    }
+                    ActionKind::Spawn => {
+                        text_combo(ui, (i, "action_element"), &mut a.element, &elements);
+                        ui.label("en x,y");
+                        ui.add(
+                            egui::TextEdit::singleline(&mut a.changes)
+                                .hint_text("donde está")
+                                .desired_width(70.0),
+                        )
+                        .on_hover_text("Vacío: aparece donde está quien provoca la regla");
+                    }
+                    ActionKind::Patch => {
+                        target_combo(ui, (i, "action_target"), &mut a.target, world);
+                        ui.add(
+                            egui::TextEdit::singleline(&mut a.changes)
+                                .hint_text("-col col(#00ff00)")
+                                .desired_width(120.0),
+                        )
+                        .on_hover_text("Los mismos cambios que en el inspector, escritos en el lenguaje de escenas");
+                    }
+                    ActionKind::Win | ActionKind::Lose => {}
+                }
+                if ui.small_button("×").on_hover_text("Quitar esta acción").clicked() {
+                    remove = Some(i);
+                }
+            });
+        }
+        if let Some(i) = remove {
+            draft.actions.remove(i);
+        }
+        if ui.button("Añadir acción").clicked() {
+            draft.actions.push(ActionDraft::new(world));
+        }
+        ui.horizontal(|ui| {
+            if ui.button("Guardar regla").clicked() {
+                result = Some(true);
+            }
+            if ui.button("Cancelar").clicked() {
+                result = Some(false);
+            }
+        });
+    });
+    result
+}
+
+// ---------------------------------------------------------------------------------------
+// Panel
+
+/// The rules list, the rule editor and the variables of the scene.
+pub fn ui(ui: &mut egui::Ui, session: &mut EditSession, status: &mut String) {
+    let draft_id = egui::Id::new("rule_draft");
+    let mut draft: Option<Draft> = ui.data(|d| d.get_temp(draft_id));
+    let mut patches: Vec<(Change, String)> = Vec::new();
+
+    ui.label(RichText::new("Reglas del juego").strong());
+    ui.add_enabled_ui(session.can_edit(), |ui| {
+        let world = session.world();
+        if world.rules.is_empty() {
+            ui.label(RichText::new("Todavía no hay reglas.").weak());
+        }
+        for rule in &world.rules {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(sentence(rule));
+                if ui.small_button("✏").on_hover_text("Editar").clicked() {
+                    draft = Some(Draft::from_rule(rule, world));
+                }
+                if ui
+                    .small_button("×")
+                    .on_hover_text("Borrar la regla")
+                    .clicked()
+                {
+                    patches.push((Change::Apply, rule_remove(&rule.event)));
+                }
+            });
+        }
+        if draft.is_none() && ui.button("Añadir regla").clicked() {
+            draft = Some(Draft::new(world));
+        }
+        if let Some(d) = &mut draft {
+            match draft_editor(ui, d, world) {
+                Some(true) => match d.patch() {
+                    Ok(patch) => patches.push((Change::Apply, patch)),
+                    Err(msg) => *status = msg,
+                },
+                Some(false) => draft = None,
+                None => {}
+            }
+        }
+    });
+
+    ui.add_space(6.0);
+    ui.label(RichText::new("Variables").strong())
+        .on_hover_text("Números del juego: monedas, vidas, llaves… Las reglas los cambian");
+    ui.add_enabled_ui(session.can_edit(), |ui| {
+        let world = session.world();
+        egui::Grid::new("vars_grid").num_columns(4).show(ui, |ui| {
+            for v in &world.vars {
+                ui.label(&v.name);
+                let mut initial = v.initial;
+                let resp = ui
+                    .add(egui::DragValue::new(&mut initial).speed(0.1))
+                    .on_hover_text("Valor al empezar");
+                let c = classify(&resp);
+                let mut has_max = v.max.is_some();
+                let mut max = v.max.unwrap_or(initial.max(1.0));
+                let toggled = ui.checkbox(&mut has_max, "máximo").changed();
+                let resp_max = ui.add_enabled(has_max, egui::DragValue::new(&mut max).speed(0.1));
+                let c = c.max(classify(&resp_max));
+                if toggled {
+                    patches.push((Change::Apply, var_line(&v.name, initial, has_max.then_some(max))));
+                } else if c != Change::None {
+                    patches.push((c, var_line(&v.name, initial, has_max.then_some(max))));
+                }
+                if ui.small_button("×").on_hover_text("Borrar la variable").clicked() {
+                    patches.push((Change::Apply, var_remove(&v.name)));
+                }
+                ui.end_row();
+            }
+        });
+        let name_id = egui::Id::new("new_var_name");
+        let mut name: String = ui.data(|d| d.get_temp(name_id)).unwrap_or_default();
+        ui.horizontal(|ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut name)
+                    .hint_text("monedas")
+                    .desired_width(100.0),
+            );
+            if ui.button("Añadir variable").clicked() {
+                let clean = name.trim();
+                if motor_core::logic::validate_var_name(clean).is_err() {
+                    *status =
+                        "El nombre de la variable solo puede tener letras, números y _, y no empezar por un número".to_string();
+                } else if world.var(clean).is_some() {
+                    *status = format!("Ya hay una variable llamada {clean}");
+                } else {
+                    patches.push((Change::Apply, var_line(clean, 0.0, None)));
+                    name.clear();
+                }
+            }
+        });
+        ui.data_mut(|d| d.insert_temp(name_id, name));
+    });
+
+    let saving_rule = patches.iter().any(|(_, p)| {
+        p.lines()
+            .last()
+            .is_some_and(|l| l.starts_with("on ") && !l.ends_with("-> none"))
+    });
+    for (change, patch) in patches {
+        let result = match change {
+            Change::Preview => session.preview(&patch),
+            Change::Apply => session.apply(&patch),
+            Change::None => continue,
+        };
+        match result {
+            Ok(_) if saving_rule => {
+                *status = "Regla guardada".to_string();
+                draft = None;
+            }
+            Ok(_) => {}
+            Err(err) => *status = format!("No se pudo aplicar el cambio: {err}"),
+        }
+    }
+    ui.data_mut(|d| match draft {
+        Some(d2) => d.insert_temp(draft_id, d2),
+        None => d.remove::<Draft>(draft_id),
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::edit::EditSession;
+    use crate::patches::{hp_patch, rule_remove, var_line, var_remove};
+    use motor_core::logic::format_rule as rule_line;
+    use motor_core::parse_dsl;
+
+    const BASE: &str = "scene s mode=2d\nvar monedas=0\ndef heroe @rect(1,1)\ndef moneda @circle(0.3)\ndef murcielago @rect(1,1)\ne heroe1 :heroe at(0,0)\ne puerta @rect(1,2) at(5,1) +col";
+
+    fn rule(line: &str) -> motor_core::Rule {
+        parse_dsl(&format!("{BASE}\n{line}"))
+            .unwrap()
+            .rules
+            .remove(0)
+    }
+
+    #[test]
+    fn sentences_read_like_spanish() {
+        assert_eq!(
+            sentence(&rule(
+                "on touch(:heroe :moneda) -> destroy(other), add(monedas 1)"
+            )),
+            "Cuando un heroe toque un moneda: borrar lo tocado, sumar 1 a monedas"
+        );
+        assert_eq!(
+            sentence(&rule("on every(10) -> spawn(:murcielago)")),
+            "Cada 10 s: crear un murcielago"
+        );
+        assert_eq!(
+            sentence(&rule("on var(monedas>=5) -> p(puerta -col)")),
+            "Cuando monedas ≥ 5: cambiar puerta (-col)"
+        );
+        assert_eq!(
+            sentence(&rule("on dead(heroe1) -> lose")),
+            "Cuando heroe1 se quede sin vida: perder"
+        );
+        assert_eq!(
+            sentence(&rule("on touch(heroe1 +pinchos) -> hurt(self 2), add(monedas -1)")),
+            "Cuando heroe1 toque algo con la etiqueta pinchos: quitar 2 de vida a eso, restar 1 a monedas"
+        );
+        assert_eq!(sentence(&rule("on goal -> win")), "Al tocar la meta: ganar");
+    }
+
+    #[test]
+    fn builders_apply_and_undo() {
+        let r = rule("on start -> set(monedas 2), spawn(:moneda at(1,2))");
+        assert_eq!(
+            rule_line(&r),
+            "on start -> set(monedas 2), spawn(:moneda at(1,2))"
+        );
+        assert_eq!(rule_remove(&r.event), "on start -> none");
+        assert_eq!(var_line("vidas", 3.0, None), "var vidas=3");
+        assert_eq!(var_line("vidas", 3.0, Some(5.0)), "var vidas=3 max=5");
+        assert_eq!(var_remove("monedas"), "var monedas none");
+        assert_eq!(hp_patch("heroe1", Some(3)), "p heroe1 +hp(3)");
+        assert_eq!(hp_patch("heroe1", None), "p heroe1 -hp");
+
+        // (scene before, line): each line changes the scene and one undo restores it.
+        let with_rule = format!("{BASE}\n{}", rule_line(&r));
+        let with_hp = format!("{BASE}\ne h @rect(1,1) at(2,0) +hp(2)");
+        for (src, line) in [
+            (BASE.to_string(), rule_line(&r)),
+            (with_rule, rule_remove(&r.event)),
+            (BASE.to_string(), var_line("vidas", 3.0, Some(5.0))),
+            (BASE.to_string(), var_remove("monedas")),
+            (BASE.to_string(), hp_patch("heroe1", Some(3))),
+            (with_hp, hp_patch("h", None)),
+        ] {
+            let mut session = EditSession::new(parse_dsl(&src).unwrap());
+            let before = session.world().clone();
+            session
+                .apply(&line)
+                .unwrap_or_else(|e| panic!("{line}: {e}"));
+            assert_ne!(*session.world(), before, "{line} changed nothing");
+            assert!(session.undo());
+            assert_eq!(*session.world(), before, "{line} undone");
+        }
+    }
+
+    #[test]
+    fn editing_a_rule_and_saving_keeps_it_the_same() {
+        let world = parse_dsl(BASE).unwrap();
+        for line in [
+            "on start -> set(monedas 0)",
+            "on touch(:heroe :moneda) -> destroy(other), add(monedas 1)",
+            "on interact(:heroe puerta) -> p(puerta -col), heal(self 2)",
+            "on var(monedas!=2) -> win",
+            "on timer(2.5) -> lose",
+            "on every(10) -> spawn(:moneda at(4,3))",
+            "on every(0.5) -> spawn(:moneda)",
+            "on dead(:heroe) -> respawn(self), hurt(heroe1)",
+            "on oob -> respawn(self)",
+        ] {
+            let r = rule(line);
+            let draft = Draft::from_rule(&r, &world);
+            assert_eq!(draft.patch().unwrap(), line);
+        }
+    }
+
+    #[test]
+    fn changing_the_event_replaces_the_old_rule() {
+        let world = parse_dsl(BASE).unwrap();
+        let mut draft = Draft::from_rule(&rule("on timer(2) -> win"), &world);
+        draft.kind = EventKind::Start;
+        assert_eq!(
+            draft.patch().unwrap(),
+            "on timer(2) -> none\non start -> win"
+        );
+        let mut session =
+            EditSession::new(parse_dsl(&format!("{BASE}\non timer(2) -> win")).unwrap());
+        session.apply(&draft.patch().unwrap()).unwrap();
+        assert_eq!(session.world().rules.len(), 1);
+        assert_eq!(session.world().rules[0].event, RuleEvent::Start);
+    }
+
+    #[test]
+    fn incomplete_drafts_explain_what_is_missing() {
+        let world = parse_dsl("scene s mode=2d").unwrap();
+        let mut draft = Draft::new(&world);
+        assert!(draft.patch().unwrap_err().contains("Elige"));
+        draft.kind = EventKind::Start;
+        assert!(draft.patch().unwrap_err().contains("variable"));
+        draft.actions.clear();
+        assert!(draft.patch().unwrap_err().contains("acción"));
+    }
+
+    #[test]
+    fn play_status_lists_vars_and_player_hp() {
+        let w =
+            parse_dsl("scene s mode=2d\nvar monedas=2\ne p @rect(1,1) at(0,0) +ctrl_basic +hp(3)")
+                .unwrap();
+        assert_eq!(play_status(&w), "monedas 2 · vida 3/3");
+        assert_eq!(play_status(&parse_dsl("scene s").unwrap()), "");
+    }
+
+    #[test]
+    fn unknown_action_kinds_still_have_a_sentence() {
+        let r = rule("on start -> heal(heroe1 2), respawn(heroe1), destroy(self)");
+        assert_eq!(
+            sentence(&r),
+            "Al empezar: dar 2 de vida a heroe1, volver al inicio a heroe1, borrar eso"
+        );
+    }
+}

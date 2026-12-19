@@ -33,7 +33,7 @@ enum Commands {
         /// Number of simulation ticks to run
         #[arg(long, default_value_t = 600)]
         ticks: u32,
-        /// Scripted input, e.g. "0-90:right,40-42:right+jump" (keys: left|right|fwd|back|jump)
+        /// Scripted input, e.g. "0-90:right,40-42:right+jump" (keys: left|right|fwd|back|jump|act)
         #[arg(long)]
         inputs: Option<String>,
     },

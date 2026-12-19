@@ -433,6 +433,7 @@ impl StudioState {
             forward: i.key_down(Key::W) || i.key_down(Key::ArrowUp),
             back: i.key_down(Key::S) || i.key_down(Key::ArrowDown),
             jump: i.key_down(Key::Space),
+            act: i.key_down(Key::E),
         });
     }
 
@@ -950,7 +951,12 @@ impl StudioState {
                 ui.separator();
                 ui.label(format!("{} entidades", world.entities.len()));
                 ui.separator();
-                ui.small("WASD/flechas + Espacio para jugar");
+                let game = crate::rules_panel::play_status(world);
+                if !game.is_empty() {
+                    ui.label(egui::RichText::new(game).strong());
+                    ui.separator();
+                }
+                ui.small("WASD/flechas + Espacio para jugar, E para interactuar");
                 ui.separator();
                 if let Some(warning) = missing_assets_label(&self.missing_assets) {
                     ui.colored_label(Color32::from_rgb(240, 190, 80), warning)

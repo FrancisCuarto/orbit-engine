@@ -218,7 +218,13 @@ pub fn format_sim_summary(world: &World, ticks: u32, dt: f32, events: &[SimEvent
 /// Deduplicated events with counts; overlaps only when `overlaps` is set.
 fn summarize_events(events: &[SimEvent], overlaps: bool) -> String {
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
-    for ev in events {
+    // Each variable shows only its last value.
+    let last_var = |i: usize, name: &str| {
+        !events[i + 1..]
+            .iter()
+            .any(|e| matches!(e, SimEvent::VarChanged { name: n, .. } if n == name))
+    };
+    for (i, ev) in events.iter().enumerate() {
         let key = match ev {
             SimEvent::Overlap { .. } if !overlaps => continue,
             SimEvent::Overlap { a, b } => format!("overlap({a}<->{b})"),
@@ -227,6 +233,16 @@ fn summarize_events(events: &[SimEvent], overlaps: bool) -> String {
             SimEvent::OutOfBounds { entity } => format!("oob({entity})"),
             SimEvent::Respawned { entity } => format!("respawn({entity})"),
             SimEvent::GameOver { status } => format!("gameover({})", status_str(*status)),
+            // Touches are what rules react to; their effects are listed instead.
+            SimEvent::Touch { .. } => continue,
+            SimEvent::Interact { a, b } => format!("interact({a}->{b})"),
+            SimEvent::VarChanged { name, .. } if !last_var(i, name) => continue,
+            SimEvent::VarChanged { name, value } => format!("var({name}={})", fmt_f32(*value)),
+            SimEvent::Destroyed { entity } => format!("destroyed({entity})"),
+            SimEvent::Spawned { entity } => format!("spawned({entity})"),
+            SimEvent::Hurt { entity, hp, max } => format!("hurt({entity} {hp}/{max})"),
+            SimEvent::Dead { entity } => format!("dead({entity})"),
+            SimEvent::ActionFailed { rule, msg } => format!("failed({rule}: {msg})"),
         };
         *counts.entry(key).or_insert(0) += 1;
     }
