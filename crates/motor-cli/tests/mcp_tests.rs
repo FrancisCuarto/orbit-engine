@@ -158,6 +158,7 @@ fn mcp_stdio_roundtrip_and_tools() {
         "probe_spatial",
         "capture_frame",
         "list_assets",
+        "make_model",
     ] {
         assert!(names.contains(&expected), "missing tool {expected}");
     }
@@ -166,7 +167,7 @@ fn mcp_stdio_roundtrip_and_tools() {
         .find(|t| t["name"] == "apply_patch")
         .and_then(|t| t["description"].as_str())
         .expect("apply_patch description");
-    for needle in ["def <name>", "e <id> :<name>", "img(", "d :<name>"] {
+    for needle in ["def <name>", "e <id> :<name>", "img(", "mdl(", "d :<name>"] {
         assert!(patch_doc.contains(needle), "apply_patch doc lacks {needle}");
     }
 
@@ -238,4 +239,41 @@ fn cli_run_subcommand_simulates_scene() {
     );
     assert!(stdout.contains("+60 ticks"), "missing sim ticks: {stdout}");
     assert!(stdout.contains("ball"), "missing probe output: {stdout}");
+}
+
+/// Sends `requests` to a fresh `motor-cli mcp` and returns the responses with an id.
+fn mcp_session(requests: &[Value]) -> Vec<Value> {
+    let mut child = Command::new(motor_cli_bin())
+        .arg("mcp")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("failed to spawn motor-cli");
+    {
+        let stdin = child.stdin.as_mut().unwrap();
+        for r in requests {
+            writeln!(stdin, "{r}").unwrap();
+        }
+    }
+    drop(child.stdin.take());
+    let out = child.wait_with_output().unwrap();
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .filter(|v| v.get("id").is_some())
+        .collect()
+}
+
+#[test]
+fn make_model_needs_a_scene_file_first() {
+    let call = |id: u64| {
+        json!({"jsonrpc": "2.0", "id": id, "method": "tools/call",
+               "params": {"name": "make_model", "arguments": {"name": "casa", "code": "x = box(1,1,1)"}}})
+    };
+    let responses = mcp_session(&[call(1)]);
+    let result = &responses[0]["result"];
+    assert_eq!(result["isError"], true);
+    let text = result["content"][0]["text"].as_str().unwrap();
+    assert!(text.contains("load_scene"), "{text}");
 }

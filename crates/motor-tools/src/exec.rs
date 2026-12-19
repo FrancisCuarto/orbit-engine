@@ -6,7 +6,7 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
-use motor_core::assets::{list_png_assets, AssetInfo};
+use motor_core::assets::{list_assets as list_asset_files, AssetInfo, AssetKind};
 use motor_core::feedback::{INTENT_IR_FILE, PIN_FEEDBACK_FILE};
 use motor_core::{
     fmt_f32, get_entity_state, probe_spatial, serialize_dsl_filtered, simulate_with_inputs,
@@ -151,7 +151,7 @@ pub fn probe(world: &World) -> String {
 
 /// `list_assets`: a count line, then `<file> <w>x<h>` (or `invalid PNG`) per file.
 pub fn list_assets(dir: &Path) -> String {
-    format_asset_list(&dir.display().to_string(), &list_png_assets(dir))
+    format_asset_list(&dir.display().to_string(), &list_asset_files(dir))
 }
 
 /// `get_feedback`: viewport pins and Intent Board lines saved in `dir`; `clear` deletes them.
@@ -296,15 +296,24 @@ fn format_pin(pin: &Value) -> String {
 
 fn format_asset_list(dir: &str, assets: &[AssetInfo]) -> String {
     if assets.is_empty() {
-        return format!("assets in {dir}: 0 (add PNG files there)");
+        return format!("assets in {dir}: 0 (add PNG images or .glb models there)");
     }
     let mut lines = vec![format!("assets in {dir}: {}", assets.len())];
     for a in assets {
-        if a.is_valid() {
-            lines.push(format!("{} {}x{}", a.file, a.width, a.height));
-        } else {
-            lines.push(format!("{} invalid PNG", a.file));
-        }
+        lines.push(match (a.kind, &a.model) {
+            (AssetKind::Image, _) if a.is_valid() => format!("{} {}x{}", a.file, a.width, a.height),
+            (AssetKind::Image, _) => format!("{} invalid PNG", a.file),
+            (AssetKind::Model, Some(m)) => {
+                let [x, y, z] = m.size.map(|v| (v * 100.0).round() / 100.0);
+                let clips = if m.animations > 0 {
+                    format!(", {} clips", m.animations)
+                } else {
+                    String::new()
+                };
+                format!("{} model {} meshes{clips}, {x}x{y}x{z}", a.file, m.meshes)
+            }
+            (AssetKind::Model, None) => format!("{} invalid GLB", a.file),
+        });
     }
     lines.join("\n")
 }

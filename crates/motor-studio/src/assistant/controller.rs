@@ -100,6 +100,8 @@ struct Running {
     committed_progress: usize,
     needs_break: bool,
     new_progress: bool,
+    /// Whether this connection takes images; tool images are dropped when it doesn't.
+    images: bool,
 }
 
 /// The assistant's state for one Studio window.
@@ -256,6 +258,7 @@ impl Assistant {
             committed_progress: 0,
             needs_break: false,
             new_progress: true,
+            images: conn.images,
         });
         self.status = Some(THINKING.to_string());
         if spawned.is_err() {
@@ -283,7 +286,10 @@ impl Assistant {
             match msg {
                 Msg::Event(event) => self.on_event(event, session),
                 Msg::Tool { name, input, reply } => {
-                    let outcome = execute_tool(&name, &input, session, tools);
+                    let mut outcome = execute_tool(&name, &input, session, tools);
+                    if !self.running.as_ref().is_some_and(|r| r.images) {
+                        outcome.image_png = None;
+                    }
                     let _ = reply.send(outcome);
                 }
                 Msg::End(end, profile) => {
@@ -642,6 +648,45 @@ mod tests {
     }
 
     #[test]
+    fn make_model_needs_a_saved_scene() {
+        struct Unsaved;
+        impl StudioTools for Unsaved {
+            fn capture(&mut self, _world: &motor_core::World) -> Result<Vec<u8>, String> {
+                Err("no".into())
+            }
+            fn assets_dir(&self) -> Option<PathBuf> {
+                None
+            }
+            fn feedback_dir(&self) -> Option<PathBuf> {
+                None
+            }
+        }
+        let mut s = session();
+        let out = execute_tool(
+            "make_model",
+            &json!({"name": "casa", "code": "x = box(1,1,1)"}),
+            &mut s,
+            &mut Unsaved,
+        );
+        assert!(out.is_error);
+        assert!(out.text.contains("saved"), "{}", out.text);
+    }
+
+    #[test]
+    fn make_model_checks_names_inside_the_assets_folder() {
+        let mut s = session();
+        let mut tools = FakeTools::new("make_model");
+        let out = execute_tool(
+            "make_model",
+            &json!({"name": "../fuera", "code": "x = box(1,1,1)"}),
+            &mut s,
+            &mut tools,
+        );
+        assert!(out.is_error);
+        assert!(out.text.contains("invalid model name"), "{}", out.text);
+    }
+
+    #[test]
     fn action_lines_are_plain_spanish() {
         let patch = json!({"patch_str": "e coin2 @circle(0.5) at(1,1)\np hero at(2,0)\nd :bat"});
         let line = action_line("apply_patch", &patch, &ok("ok"));
@@ -678,6 +723,24 @@ mod tests {
         assert_eq!(
             action_line("get_feedback", &json!({}), &ok("")).text,
             "Leyó tus notas"
+        );
+        let made = action_line(
+            "make_model",
+            &json!({"name": "casa", "code": "x"}),
+            &ok("saved"),
+        );
+        assert_eq!(made.text, "Creó el modelo 3D casa");
+        assert_eq!(made.kind, ActionKind::Change);
+        let help = action_line("make_model", &json!({"name": "casa"}), &ok("reference"));
+        assert_eq!(help.kind, ActionKind::Read);
+        let bad = ToolOutcome {
+            text: "Sculta could not build the model".into(),
+            image_png: None,
+            is_error: true,
+        };
+        assert_eq!(
+            action_line("make_model", &json!({"name": "casa"}), &bad).text,
+            "Un modelo 3D no salió; la IA lo corrige"
         );
         let looked = action_line("get_entity", &json!({"id": "hero"}), &ok(""));
         assert_eq!(looked.text, "Miró hero");

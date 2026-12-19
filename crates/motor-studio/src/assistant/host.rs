@@ -38,9 +38,27 @@ pub fn execute_tool(
         "probe_spatial" => Ok(motor_tools::probe(session.world())),
         "list_assets" => Ok(match tools.assets_dir() {
             Some(dir) => motor_tools::list_assets(&dir),
-            None => "0 images: the scene has not been saved yet, so it has no assets/ folder."
+            None => "0 assets: the scene has not been saved yet, so it has no assets/ folder."
                 .to_string(),
         }),
+        "make_model" => {
+            let Some(dir) = tools.assets_dir() else {
+                return error(
+                    "the scene has not been saved yet, so it has no assets/ folder: ask the \
+                     person to save it (Guardar) first"
+                        .to_string(),
+                );
+            };
+            return match motor_tools::make_model(&dir, input, motor_tools::find_sculta().as_deref())
+            {
+                Ok(made) => ToolOutcome {
+                    text: made.text,
+                    image_png: made.preview_png,
+                    is_error: false,
+                },
+                Err(e) => error(e),
+            };
+        }
         "get_feedback" => match tools.feedback_dir() {
             Some(dir) => motor_tools::read_feedback(&dir, false),
             None => Ok("feedback: none".to_string()),

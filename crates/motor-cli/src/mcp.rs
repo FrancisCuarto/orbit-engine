@@ -162,6 +162,7 @@ impl McpServer {
             "get_feedback" => self.tool_get_feedback(args).map(text_content),
             "capture_frame" => self.tool_capture_frame(args),
             "list_assets" => Ok(text_content(self.tool_list_assets(args))),
+            "make_model" => self.tool_make_model(args),
             unknown => Err(format!("unknown tool: {unknown}")),
         };
 
@@ -214,6 +215,26 @@ impl McpServer {
             None => assets_dir(self.scene_path.as_deref()),
         };
         motor_tools::list_assets(&dir)
+    }
+
+    fn tool_make_model(&self, args: &Value) -> Result<Vec<Value>, String> {
+        if self.scene_path.is_none() {
+            return Err(
+                "no scene file yet: call load_scene or save_scene first (models go to the \
+                 scene's assets/ folder)"
+                    .to_string(),
+            );
+        }
+        let dir = assets_dir(self.scene_path.as_deref());
+        let made = motor_tools::make_model(&dir, args, motor_tools::find_sculta().as_deref())?;
+        let mut content = Vec::new();
+        if let Some(png) = &made.preview_png {
+            content.push(
+                json!({ "type": "image", "data": base64_encode(png), "mimeType": "image/png" }),
+            );
+        }
+        content.push(json!({ "type": "text", "text": made.text }));
+        Ok(content)
     }
 
     fn tool_get_feedback(&self, args: &Value) -> Result<String, String> {
