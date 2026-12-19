@@ -21,6 +21,33 @@ Se repitieron las 6 corridas de Orbit Engine con los mismos pedidos (Godot no ca
   entrada nueva, que es la más cara de la caché. Hay que mirarlo con más corridas.
 - Los 6 juegos nuevos se volvieron a comprobar aparte: se ganan y se pierde contra los pinchos.
 
+## Con otro modelo: Gemini 4 Carbon (Antigravity)
+
+Los mismos pedidos, con la CLI de Antigravity (`agy`) y el modelo Gemini 4 Carbon
+(esfuerzo medio), usando una suscripción en lugar de pagar por token. Cada corrida arrancó
+con una carpeta de usuario vacía: solo el MCP de Orbit Engine en las corridas de Orbit, ninguno
+en las de Godot. Scripts: `correr-agy.sh` y `metricas-agy.py`.
+
+| Las dos tareas juntas (promedio) | Orbit Engine (3 pares) | Godot (2 pares) |
+| --- | ---: | ---: |
+| Tokens totales (entrada + caché + salida) | **690.085** | 894.798 |
+| Tokens de salida (incluye razonamiento) | **18.915** | 46.907 |
+| Pasos del modelo | 33,3 | 31,0 |
+| Llamadas a herramientas | 62,0 | 58,0 |
+| Tiempo (s) | **376** | 680 |
+
+- Con Gemini, Orbit Engine usó **un 23 % menos de tokens**, **un 60 % menos de salida** y
+  tardó **un 45 % menos**. La dirección coincide con la medición con Claude.
+- Ojo: un par de Godot gastó 700.603 tokens, casi lo mismo que el par de Orbit Engine más
+  caro (714.983). La ventaja que se mantiene en todos los pares es la salida: Orbit Engine
+  escribe una escena corta en vez de escenas y scripts.
+- Faltó el tercer par de Godot: se cortó para no agotar la cuota de la suscripción.
+- Antigravity carga unos 13.000 tokens de instrucciones propias en cada paso; por eso los
+  totales son unas 3 veces los de Claude Code. Pesa igual en los dos motores.
+- Los 5 juegos se volvieron a comprobar aparte (Orbit Engine con `motor-cli run`, Godot con
+  los comandos de cada `solucion.txt`): se ganan, se pierde contra los pinchos, y los cambios
+  (pinchos en x=3 y x=-2, plataforma a velocidad 4) están aplicados.
+
 Lo que sigue (abajo) es la medición original.
 
 ## Resultado corto (medición original)
