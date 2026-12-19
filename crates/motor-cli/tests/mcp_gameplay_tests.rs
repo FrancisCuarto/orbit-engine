@@ -98,6 +98,12 @@ fn play_test_feedback_and_inline_frame_via_mcp() {
     );
     assert!(sim.contains("status=won"), "{sim}");
     assert!(sim.contains("gameover(won)"), "{sim}");
+    // The play-test ran on a copy: the same test again needs no reload.
+    let again = s.call_text(
+        "simulate",
+        json!({ "ticks": 600, "inputs": "0-500:right,60-70:jump" }),
+    );
+    assert_eq!(again, sim);
 
     let player = s.call_text("get_entity", json!({ "id": "player" }));
     assert!(player.starts_with("player shape=box"), "{player}");

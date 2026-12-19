@@ -9,8 +9,8 @@ use std::path::Path;
 use motor_core::assets::{list_png_assets, AssetInfo};
 use motor_core::feedback::{INTENT_IR_FILE, PIN_FEEDBACK_FILE};
 use motor_core::{
-    get_entity_state, probe_spatial, serialize_dsl_filtered, simulate_with_inputs, status_str,
-    GameStatus, InputScript, SimEvent, World,
+    fmt_f32, get_entity_state, probe_spatial, serialize_dsl_filtered, simulate_with_inputs,
+    status_str, GameStatus, InputScript, SceneMode, SimEvent, World,
 };
 use serde_json::Value;
 
@@ -37,8 +37,13 @@ pub fn apply_patch(world: &mut World, args: &Value) -> Result<String, String> {
     motor_core::apply_patch(world, patch).map_err(|e| format!("patch error: {e}"))
 }
 
-/// `simulate`: advances `world` (callers that must not change the scene pass a copy).
-pub fn simulate(world: &mut World, args: &Value) -> Result<SimReport, String> {
+/// Most input scripts one `simulate` call may try.
+pub const MAX_TRIES: usize = 20;
+
+/// `simulate`: play-tests a copy of `world` (the scene never changes). With `tries`, runs each
+/// input script from the same start and returns one short line per try; `status` is then the
+/// first try's.
+pub fn simulate(world: &World, args: &Value) -> Result<SimReport, String> {
     let ticks_u64 = args
         .get("ticks")
         .and_then(Value::as_u64)
@@ -50,17 +55,87 @@ pub fn simulate(world: &mut World, args: &Value) -> Result<SimReport, String> {
         .and_then(Value::as_f64)
         .map(|v| v as f32)
         .unwrap_or(DEFAULT_DT);
+
+    if let Some(tries) = args.get("tries") {
+        let tries = tries
+            .as_array()
+            .filter(|t| !t.is_empty())
+            .ok_or_else(|| "'tries' must be a non-empty array of input strings".to_string())?;
+        if tries.len() > MAX_TRIES {
+            return Err(format!("at most {MAX_TRIES} tries per call"));
+        }
+        let mut lines = Vec::with_capacity(tries.len());
+        let mut first = None;
+        for (i, src) in tries.iter().enumerate() {
+            let n = i + 1;
+            let src = src
+                .as_str()
+                .ok_or_else(|| format!("'tries' item {n} is not a string"))?;
+            let script = parse_script(src).map_err(|e| format!("try{n}: {e}"))?;
+            let mut copy = world.clone();
+            let events = simulate_with_inputs(&mut copy, ticks, dt, &script);
+            first.get_or_insert(copy.status);
+            let label = if src.trim().is_empty() {
+                "none"
+            } else {
+                src.trim()
+            };
+            lines.push(format!(
+                "try{n} [{label}] status={} tick={} events: {}{}",
+                status_str(copy.status),
+                copy.tick,
+                summarize_events(&events, false),
+                player_states(&copy)
+            ));
+        }
+        return Ok(SimReport {
+            status: first.unwrap_or(GameStatus::Playing),
+            ticks,
+            text: lines.join("\n"),
+        });
+    }
+
     let script = match args.get("inputs").and_then(Value::as_str) {
-        Some(src) => InputScript::parse(src).map_err(|e| format!("inputs error: {e}"))?,
+        Some(src) => parse_script(src)?,
         None => InputScript::default(),
     };
-
-    let events = simulate_with_inputs(world, ticks, dt, &script);
+    let mut copy = world.clone();
+    let events = simulate_with_inputs(&mut copy, ticks, dt, &script);
     Ok(SimReport {
-        status: world.status,
+        status: copy.status,
         ticks,
-        text: format_sim_summary(world, ticks, dt, &events),
+        text: format!(
+            "{}{}",
+            format_sim_summary(&copy, ticks, dt, &events),
+            player_states(&copy)
+        ),
     })
+}
+
+fn parse_script(src: &str) -> Result<InputScript, String> {
+    InputScript::parse(src).map_err(|e| format!("inputs error: {e}"))
+}
+
+/// `; end: <id> pos=(x,y[,z]) grounded=..` for each player-controlled entity.
+fn player_states(world: &World) -> String {
+    let parts: Vec<String> = world
+        .entities
+        .iter()
+        .filter(|e| e.controller.is_some())
+        .map(|e| {
+            let p = e.transform.pos;
+            let pos = match world.config.mode {
+                SceneMode::D2 => format!("{},{}", fmt_f32(p.x), fmt_f32(p.y)),
+                SceneMode::D3 => format!("{},{},{}", fmt_f32(p.x), fmt_f32(p.y), fmt_f32(p.z)),
+            };
+            format!("{} pos=({pos}) grounded={}", e.id, e.physics.grounded)
+        })
+        .collect();
+    if parts.is_empty() {
+        String::new()
+    } else {
+        format!("; end: {}", parts.join(", "))
+    }
 }
 
 /// `get_entity`: compact state of one entity.
@@ -131,9 +206,21 @@ pub fn read_feedback(dir: &Path, clear: bool) -> Result<String, String> {
 
 /// Formats a compact, deduplicated summary of simulation ticks and emitted events.
 pub fn format_sim_summary(world: &World, ticks: u32, dt: f32, events: &[SimEvent]) -> String {
+    format!(
+        "sim: +{ticks} ticks (tick={}, dt={dt:.4}) status={} events({}): {}",
+        world.tick,
+        status_str(world.status),
+        events.len(),
+        summarize_events(events, true)
+    )
+}
+
+/// Deduplicated events with counts; overlaps only when `overlaps` is set.
+fn summarize_events(events: &[SimEvent], overlaps: bool) -> String {
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
     for ev in events {
         let key = match ev {
+            SimEvent::Overlap { .. } if !overlaps => continue,
             SimEvent::Overlap { a, b } => format!("overlap({a}<->{b})"),
             SimEvent::GoalReached { entity, goal } => format!("goal({entity}->{goal})"),
             SimEvent::HazardHit { entity, hazard } => format!("hazard({entity}->{hazard})"),
@@ -144,22 +231,14 @@ pub fn format_sim_summary(world: &World, ticks: u32, dt: f32, events: &[SimEvent
         *counts.entry(key).or_insert(0) += 1;
     }
 
-    let ev_summary = if counts.is_empty() {
-        "none".to_string()
-    } else {
-        counts
-            .into_iter()
-            .map(|(k, c)| if c > 1 { format!("{k}x{c}") } else { k })
-            .collect::<Vec<_>>()
-            .join(", ")
-    };
-
-    format!(
-        "sim: +{ticks} ticks (tick={}, dt={dt:.4}) status={} events({}): {ev_summary}",
-        world.tick,
-        status_str(world.status),
-        events.len()
-    )
+    if counts.is_empty() {
+        return "none".to_string();
+    }
+    counts
+        .into_iter()
+        .map(|(k, c)| if c > 1 { format!("{k}x{c}") } else { k })
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// Standard base64 (RFC 4648, with padding), for PNG captures.

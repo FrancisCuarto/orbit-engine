@@ -1,0 +1,5 @@
+En esta carpeta hay un juego de plataformas 2D. Haz estos cambios:
+- Mueve los pinchos a x=3.
+- Agrega unos segundos pinchos iguales en x=-2.
+- Haz que la plataforma móvil vaya al doble de velocidad.
+Comprueba sin interfaz gráfica que el nivel todavía se puede ganar y actualiza solucion.txt.
