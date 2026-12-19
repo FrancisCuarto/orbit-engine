@@ -6,6 +6,8 @@ Orbit Engine's DSL is an ultra-compact, line-oriented declarative format designe
 - Lines starting with `#` or empty lines are ignored.
 - Whitespace separates tokens; no JSON braces, quotes, or boilerplate are needed.
 - Default values are omitted on serialization when they match defaults (e.g. `rot(0,0,0)`).
+- Canonical line order: `scene`, `var`, `def`, `e`, `on`. Scenes that use no variables,
+  health or new rule forms serialize exactly as before.
 
 ## 2. Scene Header
 ```text
@@ -42,19 +44,74 @@ A copy of an element (§3c) uses `e <id> :<element> at(...)` instead and may lea
   fwd/back on Z (3D only), jump when grounded. Studio maps WASD/arrows + Space; headless runs
   use scripted input (see §5).
 - `+patrol(x1,y1,z1..x2,y2,z2 v=<speed>)` — Deterministic back-and-forth patrol between two points at `speed` units/sec.
+- `+hp(<n>)` — Health, a whole number >= 1 (written after `+ctrl_basic`, before `+patrol`).
+  Starts full. An actor with health overlapping a `+hazard` loses 1 and is invulnerable for
+  1 s. At 0 it fires `dead(...)` (§3b). May go in a `def`; copies override with `+hp(n)` or
+  `-hp`. Current health is part of the running game, not of the file.
 - `+goal` / `+hazard` / `+<custom>` — Semantic gameplay tags. An actor (`+dyn` or
   `+ctrl_basic`) overlapping a `+goal` / `+hazard` emits `goal(...)` / `hazard(...)` events.
 
 Dynamic bodies standing on a moving (`+patrol`) collider are carried along with it.
 
-## 3b. Gameplay Rules
+## 3b. Game Logic: Variables and Rules
 ```text
-on <goal|hazard|oob> -> <win|lose|respawn>
+var <name>=<number> [max=<number>]
+on <event> -> <action>[, <action>…]
 ```
-- `win` / `lose` end the game (`status=won|lost`); the simulation stops advancing.
-- `respawn` moves the actor back to its spawn (`at(...)` of its declaration or last `p ... at(...)`).
-- At most one rule per event; a new rule replaces the old one. `on <event> -> none` removes it.
-- `oob` fires when an actor falls below `y = -50`.
+
+**Variables** are numbers of the game (coins, keys, time). Names use letters (accents and
+`ñ` too), digits and `_`, not starting with a digit. `max` caps `set`/`add`. The file holds
+the starting value; the running game's value changes with rules and resets with the scene.
+
+**Rules.** At most one rule per event (the event with its arguments is the key: a new rule for
+the same event replaces the old one in place; `on <event> -> none` removes it). A rule runs
+its actions in order. Every variable, element and id a rule names must exist; deleting one
+that a rule uses is an error naming the rule.
+
+Selectors `A`/`B`: an id, `:element` (its copies) or `+tag`. Targets `x`: `self`, `other` or
+an id.
+
+| Event | Fires | `self` / `other` |
+| --- | --- | --- |
+| `start` | on the first tick | — |
+| `touch(A B)` | when A and B **start** touching (boxes overlap or are ≤ 0.02 apart) | A / B |
+| `interact(A B)` | when the `act` key is pressed with A within 1 unit (box to box) of B | A / B |
+| `var(<v><op><n>)`, op `< <= > >= == !=` | when the condition **becomes** true | — |
+| `timer(s)` / `every(s)` | once at `s` seconds / every `s` seconds (`round(s×60)` ticks) | — |
+| `dead(A)` | when A's health reaches 0 | A |
+| `goal` / `hazard` | an actor (`+dyn` or `+ctrl_basic`) overlaps a `+goal` / `+hazard` | actor / tagged entity |
+| `oob` | an actor falls below `y = -50` | actor |
+
+| Action | Effect |
+| --- | --- |
+| `win`, `lose` | end the game (status won or lost); the simulation stops advancing |
+| `respawn`, `respawn(x)` | back to its spawn point (`at(...)` of its declaration or last `p ... at(...)`); `self` by default |
+| `set(v n)`, `add(v n)` | change a variable (respects `max`) |
+| `destroy(x)` | remove the entity from the running game |
+| `spawn(:elem [at(x,y[,z])])` | add a copy at `at`, or where `self` is; its id is `<elem>_<k>`, the smallest free `k` |
+| `p(x <p tokens>)` | apply an entity patch (§4) in the running game, e.g. `p(puerta -col)` |
+| `hurt(x [n])` | take `n` (default 1) health unless invulnerable; 1 s invulnerability |
+| `heal(x [n])` | give `n` (default 1) health, up to the maximum |
+
+An action that cannot run in the game (e.g. the entity was destroyed) is skipped and reported
+as `failed(<event>: <reason>)`; the game goes on.
+
+**Evaluation order** (each tick, after physics; deterministic):
+1. invulnerability counts down; `+hazard` hits hurt actors with health;
+2. every rule except `var` and `dead`, in file order, each over its matches in entity order;
+3. `dead` rules for what reached 0 health so far this tick;
+4. `var` rules whose condition just became true.
+Deaths caused in steps 3–4 fire `dead` on the next tick.
+
+```text
+var monedas=0 max=3
+on touch(:heroe :moneda) -> destroy(other), add(monedas 1)
+on interact(:heroe cofre) -> spawn(:moneda at(8.5,1))
+on var(monedas>=3) -> p(puerta -col)
+on every(1) -> add(tiempo -1)
+on dead(:heroe) -> lose
+on goal -> win
+```
 
 ## 3c. Elements (`def`) and Copies
 An **element** is a reusable kind of thing in the game (the hero, a bat, a coin). Define it
@@ -119,10 +176,12 @@ AI agents modify the world using atomic one-line commands (or multi-line patch b
 - **Delete entity:** `d <id>`
 - **Delete element:** `d :<name>` (copies are kept as plain entities)
 - **Scene config:** `scene <name> [mode=2d|3d] [bg=#rrggbb]`
-- **Rule:** `on <event> -> <action|none>`
+- **Variable:** `var <name>=<n> [max=<n>]` (create or replace), `var <name> none` (remove)
+- **Rule:** `on <event> -> <action>[, <action>…]` or `on <event> -> none` (see §3b)
 
 Patches are **atomic**: if any line fails, nothing is applied and the error names the line.
-The patch summary counts elements too (`defs:N`).
+The patch summary counts elements and variables too (`defs:N`, `vars:N`). Rule references
+are checked after all lines, so a patch may declare a variable after the rule that uses it.
 
 ### Assets over MCP
 - `list_assets([dir])` lists the PNG files in the scene's `assets/` folder (or `dir`) with
@@ -134,7 +193,7 @@ The patch summary counts elements too (`defs:N`).
 ## 5. Scripted Input (headless play-testing)
 `simulate(ticks, inputs)` (MCP) and `motor-cli run --inputs` accept comma-separated segments
 `<from>-<to>:<keys>` (inclusive) or `<tick>:<keys>`, with ticks relative to the start of the run
-and keys `left|right|fwd|back|jump` joined by `+`:
+and keys `left|right|fwd|back|jump|act` joined by `+` (`act` = interact, E in Studio):
 ```text
 0-500:right,60-70:jump
 ```
@@ -143,6 +202,11 @@ Over MCP, `simulate` always plays a **copy** of the scene: the scene itself neve
 testing again needs no reload. `tries: ["0-599:right", "0-599:right,10-14:jump"]` runs several
 scripts from the same start in one call and returns one line per try. Every result ends with
 where each `+ctrl_basic` entity stopped, e.g. `; end: player pos=(-3,0.5) grounded=true`.
+
+Rule effects are listed compactly: `var(monedas=3)` (last value only), `destroyed(id)`,
+`spawned(id)`, `interact(a->b)`, `hurt(id 2/3)`, `dead(id)`, `failed(<event>: <reason>)`.
+`inspect_world_summary` adds ` vars:monedas=2,tiempo=28` and `get_entity` adds ` hp=2/3`
+(and ` invuln` while invulnerable).
 
 ## 6. Examples
 A 3D scene with plain entities:
@@ -173,3 +237,7 @@ on goal -> win
 on hazard -> respawn
 on oob -> respawn
 ```
+
+Game logic in 2D (`examples/logica/monedas.dsl`; won with `0-400:right,40-45:act`) and in a
+top-down 3D game with no gravity or jumping (`examples/logica/vista_superior.dsl`; won with
+`0-47:right,48-160:fwd`): the controller moves an entity without `+dyn` freely on X/Z.

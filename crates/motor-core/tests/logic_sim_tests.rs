@@ -202,3 +202,54 @@ fn logic_is_deterministic() {
     assert_eq!(ea, eb);
     assert_eq!(a, b);
 }
+
+/// Winning inputs for `examples/logica/` (also quoted in `docs/dsl-spec.md`).
+const MONEDAS_SCRIPT: &str = "0-400:right,40-45:act";
+const VISTA_SUPERIOR_SCRIPT: &str = "0-47:right,48-160:fwd";
+
+fn example(name: &str) -> World {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/logica")
+        .join(name);
+    let text = std::fs::read_to_string(&path).expect("example exists");
+    let world = parse_dsl(&text).unwrap();
+    let again = parse_dsl(&motor_core::serialize_dsl(&world)).unwrap();
+    assert_eq!(
+        motor_core::serialize_dsl(&again),
+        motor_core::serialize_dsl(&world),
+        "{name} round-trips"
+    );
+    world
+}
+
+#[test]
+fn logic_examples_are_winnable() {
+    let mut w = example("monedas.dsl");
+    let events = run(&mut w, 600, MONEDAS_SCRIPT);
+    assert_eq!(w.status, GameStatus::Won, "{events:?}");
+    assert_eq!(var(&w, "monedas"), 3.0);
+    assert!(events.iter().any(|e| matches!(e, SimEvent::Spawned { .. })));
+    assert!(events.iter().any(|e| matches!(e, SimEvent::Hurt { .. })));
+
+    let mut w = example("vista_superior.dsl");
+    let events = run(&mut w, 600, VISTA_SUPERIOR_SCRIPT);
+    assert_eq!(w.status, GameStatus::Won, "{events:?}");
+    assert!(
+        w.entities.iter().all(|e| !e.physics.is_dynamic),
+        "top-down: nothing falls, nothing jumps"
+    );
+}
+
+#[test]
+fn logic_examples_can_be_lost() {
+    let mut w = example("monedas.dsl");
+    simulate(&mut w, 60 * 40, DT);
+    assert_eq!(
+        w.status,
+        GameStatus::Lost,
+        "standing still runs out the clock"
+    );
+    let mut w = example("vista_superior.dsl");
+    simulate(&mut w, 60 * 40, DT);
+    assert_eq!(w.status, GameStatus::Lost);
+}
