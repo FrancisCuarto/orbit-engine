@@ -5,6 +5,7 @@ pub mod dsl;
 pub mod element;
 pub mod error;
 pub mod feedback;
+pub mod logic;
 pub mod patch;
 pub mod probe;
 pub mod sim;

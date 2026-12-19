@@ -95,6 +95,48 @@ impl Default for BasicController {
     }
 }
 
+/// Health of an entity (`+hp(<max>)`). Only `max` is written in the DSL; `current` and
+/// `invuln` (ticks left without taking damage) belong to the running game.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Health {
+    pub max: u32,
+    pub current: u32,
+    pub invuln: u32,
+}
+
+impl Health {
+    /// Full health, not invulnerable.
+    pub fn full(max: u32) -> Self {
+        Self {
+            max,
+            current: max,
+            invuln: 0,
+        }
+    }
+}
+
+/// A scene variable (`var <name>=<initial> [max=<n>]`). `value` is the running game's value;
+/// it starts at `initial` and is not written in the DSL.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Var {
+    pub name: String,
+    pub initial: f32,
+    pub max: Option<f32>,
+    #[serde(default)]
+    pub value: f32,
+}
+
+impl Var {
+    pub fn new(name: impl Into<String>, initial: f32, max: Option<f32>) -> Self {
+        Self {
+            name: name.into(),
+            initial,
+            max,
+            value: initial,
+        }
+    }
+}
+
 /// A PNG image from the scene's `assets/` folder, optionally a horizontal sprite-sheet strip.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Sprite {
@@ -138,6 +180,9 @@ pub struct Entity {
     /// Element this entity is a copy of (`e <id> :<name>`).
     #[serde(default)]
     pub element: Option<String>,
+    /// Health (`+hp(n)`).
+    #[serde(default)]
+    pub hp: Option<Health>,
     /// Runtime: the sprite is mirrored because the entity last moved left. Not in the DSL.
     #[serde(default)]
     pub facing_left: bool,
@@ -161,6 +206,7 @@ impl Entity {
             tags: Vec::new(),
             sprite: None,
             element: None,
+            hp: None,
             facing_left: false,
         }
     }
@@ -204,6 +250,9 @@ pub struct ElementDef {
     pub is_dynamic: bool,
     pub has_collider: bool,
     pub controller: bool,
+    /// Maximum health of each copy (`+hp(n)`).
+    #[serde(default)]
+    pub hp: Option<u32>,
     pub tags: Vec<String>,
 }
 
@@ -268,6 +317,9 @@ pub enum SimEvent {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct World {
     pub config: SceneConfig,
+    /// Scene variables (`var` lines), in declaration order.
+    #[serde(default)]
+    pub vars: Vec<Var>,
     /// Reusable elements (`def` lines), in definition order.
     #[serde(default)]
     pub elements: Vec<ElementDef>,
@@ -304,6 +356,10 @@ impl World {
             .iter()
             .find(|r| r.event == event)
             .map(|r| r.action)
+    }
+
+    pub fn var(&self, name: &str) -> Option<&Var> {
+        self.vars.iter().find(|v| v.name == name)
     }
 
     pub fn element(&self, name: &str) -> Option<&ElementDef> {

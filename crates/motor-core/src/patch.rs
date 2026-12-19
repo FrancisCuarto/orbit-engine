@@ -4,6 +4,7 @@ use crate::dsl::{
 };
 use crate::element::rebase;
 use crate::error::MotorError;
+use crate::logic::{parse_var_tokens, VarLine};
 use crate::types::{ElementDef, Rule, World};
 
 /// Applies a single-line or multi-line patch to `world` atomically: either every line
@@ -15,6 +16,7 @@ use crate::types::{ElementDef, Rule, World};
 /// - `p <id> ...` (patch existing entity, incl. `@shape(...)`, `img(...)`, `-img`, and
 ///   `:<element>` to link it to an element and reset it to the element's look)
 /// - `d <id>` (delete entity) / `d :<element>` (delete element; its copies become plain)
+/// - `var <name>=<n> [max=<n>]` / `var <name> none` (set or remove a scene variable)
 /// - `scene <name> [mode=2d|3d] [bg=#rrggbb]` (update scene config)
 /// - `on <goal|hazard|oob> -> <win|lose|respawn|none>` (set/remove gameplay rule)
 pub fn apply_patch(world: &mut World, patch: &str) -> Result<String, MotorError> {
@@ -31,6 +33,7 @@ fn apply_patch_in_place(world: &mut World, patch: &str) -> Result<String, MotorE
     let mut scene_updated = false;
     let mut rules: usize = 0;
     let mut defs: usize = 0;
+    let mut vars: usize = 0;
 
     for (idx, raw_line) in patch.lines().enumerate() {
         let line_num = idx + 1;
@@ -60,6 +63,30 @@ fn apply_patch_in_place(world: &mut World, patch: &str) -> Result<String, MotorE
                 }
                 world.entities.push(entity);
                 added += 1;
+            }
+            "var" => {
+                let line =
+                    parse_var_tokens(&tokens[1..]).map_err(|msg| MotorError::InvalidPatch {
+                        line: line_num,
+                        msg,
+                    })?;
+                match line {
+                    VarLine::Set(var) => match world.vars.iter_mut().find(|v| v.name == var.name) {
+                        Some(slot) => *slot = var,
+                        None => world.vars.push(var),
+                    },
+                    VarLine::Remove(name) => {
+                        let before = world.vars.len();
+                        world.vars.retain(|v| v.name != name);
+                        if world.vars.len() == before {
+                            return Err(MotorError::InvalidPatch {
+                                line: line_num,
+                                msg: format!("variable '{name}' does not exist"),
+                            });
+                        }
+                    }
+                }
+                vars += 1;
             }
             "def" => {
                 let def =
@@ -143,6 +170,9 @@ fn apply_patch_in_place(world: &mut World, patch: &str) -> Result<String, MotorE
     }
     if defs > 0 {
         summary.push(format!("defs:{defs}"));
+    }
+    if vars > 0 {
+        summary.push(format!("vars:{vars}"));
     }
 
     if summary.is_empty() {

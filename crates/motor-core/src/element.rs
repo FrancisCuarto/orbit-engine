@@ -2,8 +2,8 @@
 
 use glam::Vec3;
 
-use crate::dsl::{apply_look_token, format_hex_color, format_shape, format_sprite};
-use crate::types::{BasicController, ElementDef, Entity, Shape};
+use crate::dsl::{apply_look_token, format_hex_color, format_hp, format_shape, format_sprite};
+use crate::types::{BasicController, ElementDef, Entity, Health, Shape};
 
 impl ElementDef {
     /// A plain element (`#cccccc`, no image, no components).
@@ -23,6 +23,7 @@ impl ElementDef {
             is_dynamic: e.physics.is_dynamic,
             has_collider: e.physics.has_collider,
             controller: e.controller.is_some(),
+            hp: e.hp.map(|h| h.max),
             tags: e.tags.clone(),
         }
     }
@@ -44,6 +45,9 @@ impl ElementDef {
             e.controller = None;
         } else if e.controller.is_none() {
             e.controller = Some(BasicController::default());
+        }
+        if e.hp.map(|h| h.max) != self.hp {
+            e.hp = self.hp.map(Health::full);
         }
         e.tags = self.tags.clone();
         e.element = Some(self.name.clone());
@@ -86,6 +90,10 @@ pub fn override_tokens(def: &ElementDef, e: &Entity) -> Vec<String> {
         if mine != theirs {
             out.push(format!("{}{comp}", if mine { '+' } else { '-' }));
         }
+    }
+    let my_hp = e.hp.map(|h| h.max);
+    if my_hp != def.hp {
+        out.push(my_hp.map_or_else(|| "-hp".to_string(), format_hp));
     }
     for tag in &def.tags {
         if !e.has_tag(tag) {

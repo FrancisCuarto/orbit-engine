@@ -5,9 +5,10 @@ use glam::{Vec2, Vec3};
 use crate::assets::validate_asset_path;
 use crate::element::{override_tokens, validate_element_name};
 use crate::error::MotorError;
+use crate::logic::{format_var, parse_var_tokens, VarLine};
 use crate::types::{
-    BasicController, ElementDef, Entity, Patrol, PhysicsBody, Rule, RuleAction, RuleEvent,
-    SceneConfig, SceneMode, Shape, Sprite, World,
+    BasicController, ElementDef, Entity, Health, Patrol, Rule, RuleAction, RuleEvent, SceneConfig,
+    SceneMode, Shape, Sprite, World,
 };
 
 /// Parses an Orbit Engine DSL v0.1 string into a `World`.
@@ -38,6 +39,26 @@ pub fn parse_dsl(input: &str) -> Result<World, MotorError> {
                         msg,
                     }
                 })?;
+            }
+            "var" => {
+                let line =
+                    parse_var_tokens(&tokens[1..]).map_err(|msg| MotorError::ParseError {
+                        line: line_num,
+                        msg,
+                    })?;
+                let VarLine::Set(var) = line else {
+                    return Err(MotorError::ParseError {
+                        line: line_num,
+                        msg: "'var <name> none' only works in patches".to_string(),
+                    });
+                };
+                if world.var(&var.name).is_some() {
+                    return Err(MotorError::ParseError {
+                        line: line_num,
+                        msg: format!("variable '{}' declared twice", var.name),
+                    });
+                }
+                world.vars.push(var);
             }
             "def" => {
                 let def = parse_def_tokens(&tokens[1..]).map_err(|msg| MotorError::ParseError {
@@ -79,7 +100,7 @@ pub fn parse_dsl(input: &str) -> Result<World, MotorError> {
                 return Err(MotorError::ParseError {
                     line: line_num,
                     msg: format!(
-                        "unexpected keyword '{other}', expected 'scene', 'def', 'e' or 'on'"
+                        "unexpected keyword '{other}', expected 'scene', 'var', 'def', 'e' or 'on'"
                     ),
                 });
             }
@@ -108,6 +129,9 @@ pub fn serialize_dsl_filtered(world: &World, filter: Option<&str>) -> String {
         mode_str,
         format_hex_color(world.config.bg)
     ));
+    if filter.is_none() {
+        lines.extend(world.vars.iter().map(format_var));
+    }
 
     let entities: Vec<&Entity> = world
         .entities
@@ -383,6 +407,7 @@ pub fn format_def(def: &ElementDef) -> String {
             parts.push(comp.to_string());
         }
     }
+    parts.extend(def.hp.map(format_hp));
     parts.extend(def.tags.iter().map(|t| format!("+{t}")));
     parts.join(" ")
 }
@@ -400,13 +425,7 @@ pub(crate) fn apply_look_token(e: &mut Entity, tok: &str) -> Result<bool, String
     } else if tok == "-img" {
         e.sprite = None;
     } else if let Some(comp) = tok.strip_prefix('+') {
-        apply_add_component(
-            comp,
-            &mut e.physics,
-            &mut e.patrol,
-            &mut e.controller,
-            &mut e.tags,
-        )?;
+        apply_add_component(comp, e)?;
     } else if let Some(comp) = tok.strip_prefix('-') {
         apply_remove_component(e, comp)?;
     } else {
@@ -428,6 +447,7 @@ pub(crate) fn apply_remove_component(e: &mut Entity, comp: &str) -> Result<(), S
         "col" => e.physics.has_collider = false,
         "ctrl_basic" => e.controller = None,
         "patrol" => e.patrol = None,
+        "hp" => e.hp = None,
         "img" => e.sprite = None,
         tag => e.tags.retain(|t| t != tag),
     }
@@ -474,16 +494,17 @@ pub fn format_sprite(s: &Sprite) -> String {
     }
 }
 
-pub(crate) fn apply_add_component(
-    comp: &str,
-    physics: &mut PhysicsBody,
-    patrol: &mut Option<Patrol>,
-    controller: &mut Option<BasicController>,
-    tags: &mut Vec<String>,
-) -> Result<(), String> {
+pub(crate) fn apply_add_component(comp: &str, e: &mut Entity) -> Result<(), String> {
     if comp.is_empty() {
         return Err("empty '+' component".to_string());
     }
+    let Entity {
+        physics,
+        patrol,
+        controller,
+        tags,
+        ..
+    } = e;
     match comp {
         "static" => physics.is_static = true,
         "dyn" => physics.is_dynamic = true,
@@ -497,6 +518,9 @@ pub(crate) fn apply_add_component(
             let inner = &comp["patrol(".len()..comp.len() - 1];
             *patrol = Some(parse_patrol(inner)?);
         }
+        _ if comp.starts_with("hp(") && comp.ends_with(')') => {
+            e.hp = Some(Health::full(parse_hp(&comp["hp(".len()..comp.len() - 1])?));
+        }
         tag => {
             if !tags.iter().any(|t| t == tag) {
                 tags.push(tag.to_string());
@@ -504,6 +528,21 @@ pub(crate) fn apply_add_component(
         }
     }
     Ok(())
+}
+
+/// Parses the `n` of `+hp(n)`: a whole number >= 1.
+fn parse_hp(inner: &str) -> Result<u32, String> {
+    inner
+        .trim()
+        .parse::<u32>()
+        .ok()
+        .filter(|n| *n >= 1)
+        .ok_or_else(|| format!("hp must be a whole number >= 1, got '{inner}'"))
+}
+
+/// `+hp(n)`.
+pub fn format_hp(max: u32) -> String {
+    format!("+hp({max})")
 }
 
 pub(crate) fn strip_func<'a>(tok: &'a str, name: &str) -> Option<&'a str> {
@@ -733,6 +772,7 @@ fn format_entity(entity: &Entity, world: &World) -> String {
     if entity.controller.is_some() {
         parts.push("+ctrl_basic".to_string());
     }
+    parts.extend(entity.hp.map(|h| format_hp(h.max)));
     parts.extend(entity.patrol.as_ref().map(format_patrol));
     for tag in &entity.tags {
         parts.push(format!("+{tag}"));

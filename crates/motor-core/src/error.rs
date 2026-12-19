@@ -24,6 +24,6 @@ pub enum MotorError {
     #[error("element '{0}' not found")]
     ElementNotFound(String),
 
-    #[error("unknown command '{0}', expected scene|def|e|p|d|on")]
+    #[error("unknown command '{0}', expected scene|var|def|e|p|d|on")]
     UnknownCommand(String),
 }
