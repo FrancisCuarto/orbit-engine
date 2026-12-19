@@ -6,6 +6,8 @@ Orbit Engine's DSL is an ultra-compact, line-oriented declarative format designe
 - Lines starting with `#` or empty lines are ignored.
 - Whitespace separates tokens; no JSON braces, quotes, or boilerplate are needed.
 - Default values are omitted on serialization when they match defaults (e.g. `rot(0,0,0)`).
+- Canonical line order: `scene`, `var`, `def`, `e`, `on`. Scenes that use no variables,
+  health or new rule forms serialize exactly as before.
 
 ## 2. Scene Header
 ```text
@@ -17,7 +19,7 @@ scene <name> [mode=2d|3d] [bg=#rrggbb]
 
 ## 3. Entity Declaration
 ```text
-e <id> @<primitive>(<params>) at(<x>,<y>[,<z>]) [rot(<x>,<y>,<z>)] [col(#rrggbb)] [img(...)] [+components...]
+e <id> @<primitive>(<params>) at(<x>,<y>[,<z>]) [rot(<x>,<y>,<z>)] [col(#rrggbb)] [img(...)] [mdl(...)] [+components...]
 ```
 A copy of an element (§3c) uses `e <id> :<element> at(...)` instead and may leave out the shape.
 
@@ -33,6 +35,7 @@ A copy of an element (§3c) uses `e <id> :<element> at(...)` instead and may lea
   axis-aligned box that encloses the rotated shape (no oriented collisions).
 - `col(#rrggbb)` — Albedo hex color (default `#cccccc`). With an image it is only the fallback.
 - `img(<file>.png [frames=N] [fps=F])` — Draw a PNG instead of the flat color (see §3d).
+- `mdl(<file>.glb [fit=contain|stretch|none])` — Draw a 3D model over the shape (see §3g).
 
 ### Components (`+...`)
 - `+static` — Immovable static body.
@@ -42,40 +45,96 @@ A copy of an element (§3c) uses `e <id> :<element> at(...)` instead and may lea
   fwd/back on Z (3D only), jump when grounded. Studio maps WASD/arrows + Space; headless runs
   use scripted input (see §5).
 - `+patrol(x1,y1,z1..x2,y2,z2 v=<speed>)` — Deterministic back-and-forth patrol between two points at `speed` units/sec.
+- `+hp(<n>)` — Health, a whole number >= 1 (written after `+ctrl_basic`, before `+patrol`).
+  Starts full. An actor with health overlapping a `+hazard` loses 1 and is invulnerable for
+  1 s. At 0 it fires `dead(...)` (§3b). May go in a `def`; copies override with `+hp(n)` or
+  `-hp`. Current health is part of the running game, not of the file.
 - `+goal` / `+hazard` / `+<custom>` — Semantic gameplay tags. An actor (`+dyn` or
   `+ctrl_basic`) overlapping a `+goal` / `+hazard` emits `goal(...)` / `hazard(...)` events.
 
 Dynamic bodies standing on a moving (`+patrol`) collider are carried along with it.
 
-## 3b. Gameplay Rules
+## 3b. Game Logic: Variables and Rules
 ```text
-on <goal|hazard|oob> -> <win|lose|respawn>
+var <name>=<number> [max=<number>]
+on <event> -> <action>[, <action>…]
 ```
-- `win` / `lose` end the game (`status=won|lost`); the simulation stops advancing.
-- `respawn` moves the actor back to its spawn (`at(...)` of its declaration or last `p ... at(...)`).
-- At most one rule per event; a new rule replaces the old one. `on <event> -> none` removes it.
-- `oob` fires when an actor falls below `y = -50`.
+
+**Variables** are numbers of the game (coins, keys, time). Names use letters (accents and
+`ñ` too), digits and `_`, not starting with a digit. `max` caps `set`/`add`. The file holds
+the starting value; the running game's value changes with rules and resets with the scene.
+
+**Rules.** At most one rule per event (the event with its arguments is the key: a new rule for
+the same event replaces the old one in place; `on <event> -> none` removes it). A rule runs
+its actions in order. Every variable, element and id a rule names must exist; deleting one
+that a rule uses is an error naming the rule.
+
+Selectors `A`/`B`: an id, `:element` (its copies) or `+tag`. Targets `x`: `self`, `other` or
+an id.
+
+| Event | Fires | `self` / `other` |
+| --- | --- | --- |
+| `start` | on the first tick | — |
+| `touch(A B)` | when A and B **start** touching (boxes overlap or are ≤ 0.02 apart) | A / B |
+| `interact(A B)` | when the `act` key is pressed with A within 1 unit (box to box) of B | A / B |
+| `var(<v><op><n>)`, op `< <= > >= == !=` | when the condition **becomes** true | — |
+| `timer(s)` / `every(s)` | once at `s` seconds / every `s` seconds (`round(s×60)` ticks) | — |
+| `dead(A)` | when A's health reaches 0 | A |
+| `goal` / `hazard` | an actor (`+dyn` or `+ctrl_basic`) overlaps a `+goal` / `+hazard` | actor / tagged entity |
+| `oob` | an actor falls below `y = -50` | actor |
+
+| Action | Effect |
+| --- | --- |
+| `win`, `lose` | end the game (status won or lost); the simulation stops advancing |
+| `respawn`, `respawn(x)` | back to its spawn point (`at(...)` of its declaration or last `p ... at(...)`); `self` by default |
+| `set(v n)`, `add(v n)` | change a variable (respects `max`) |
+| `destroy(x)` | remove the entity from the running game |
+| `spawn(:elem [at(x,y[,z])])` | add a copy at `at`, or where `self` is; its id is `<elem>_<k>`, the smallest free `k` |
+| `p(x <p tokens>)` | apply an entity patch (§4) in the running game, e.g. `p(puerta -col)` |
+| `hurt(x [n])` | take `n` (default 1) health unless invulnerable; 1 s invulnerability |
+| `heal(x [n])` | give `n` (default 1) health, up to the maximum |
+| `goto(scene [at=id])` | after this tick, the game moves to another scene of its folder (§3e) |
+
+An action that cannot run in the game (e.g. the entity was destroyed) is skipped and reported
+as `failed(<event>: <reason>)`; the game goes on.
+
+**Evaluation order** (each tick, after physics; deterministic):
+1. invulnerability counts down; `+hazard` hits hurt actors with health;
+2. every rule except `var` and `dead`, in file order, each over its matches in entity order;
+3. `dead` rules for what reached 0 health so far this tick;
+4. `var` rules whose condition just became true.
+Deaths caused in steps 3–4 fire `dead` on the next tick.
+
+```text
+var monedas=0 max=3
+on touch(:heroe :moneda) -> destroy(other), add(monedas 1)
+on interact(:heroe cofre) -> spawn(:moneda at(8.5,1))
+on var(monedas>=3) -> p(puerta -col)
+on every(1) -> add(tiempo -1)
+on dead(:heroe) -> lose
+on goal -> win
+```
 
 ## 3c. Elements (`def`) and Copies
 An **element** is a reusable kind of thing in the game (the hero, a bat, a coin). Define it
 once, then place as many **copies** as you want:
 ```text
-def <name> @<primitive>(...) [col(#rrggbb)] [img(...)] [+components...] [+tags...]
+def <name> @<primitive>(...) [col(#rrggbb)] [img(...)] [mdl(...)] [+components...] [+tags...]
 e <id> :<name> at(<x>,<y>[,<z>]) [rot(...)] [overrides...] [+patrol(...)]
 ```
 - `<name>`: any text without spaces or parentheses that does not start with `+ - @ # :`
   (e.g. `heroe`, `murcielago_rojo`).
-- A `def` holds what every copy shares: shape, color, image, components and tags.
+- A `def` holds what every copy shares: shape, color, image, model, components and tags.
   Position, rotation and `+patrol` belong to each copy, so `at`, `rot`, `+patrol`, `-<x>` and
   `:<x>` are rejected inside a `def`.
 - In a file, a `def` must come before the copies that use it, and each name is defined once.
   A copy of an unknown element is an error that names the line.
 - **Overrides** on a copy are only the differences from its element: `@shape(...)`,
-  `col(...)`, `img(...)` or `-img` (no image), `+comp`/`-comp`, `+tag`/`-tag`.
+  `col(...)`, `img(...)` or `-img` (no image), `mdl(...)` or `-mdl` (no model), `+comp`/`-comp`, `+tag`/`-tag`.
 
 **Inheritance rules**
 - A copy is "element + its overrides". The serializer writes only the overrides, in this order:
-  shape, `col`, `img`/`-img`, components, removed tags, added tags.
+  shape, `col`, `img`/`-img`, `mdl`/`-mdl`, components, removed tags, added tags.
 - Replacing a `def` (sending `def` again for an existing name) updates every copy: each copy
   keeps its own overrides and takes everything else from the new definition.
 - `p <id> :<name>` links an entity to an element and resets it to the element (position,
@@ -83,7 +142,8 @@ e <id> :<name> at(<x>,<y>[,<z>]) [rot(...)] [overrides...] [+patrol(...)]
 - `d :<name>` deletes the element. Its copies stay in the scene as plain entities with the
   same look and behavior.
 
-The scene file is written in this order: `scene`, `def` lines, `e` lines, `on` rules.
+The scene file is written in this order: `scene`, `use` (§3f), `var`, `def` lines, `e` lines,
+`on` rules.
 
 ## 3d. Images (`img`)
 ```text
@@ -104,13 +164,93 @@ img(<file>.png [frames=N] [fps=F])
 - If the file is missing or is not a valid PNG, the entity is drawn with its shape and color
   and the renderer reports the file as missing. Physics never depends on the image.
 
+## 3e. Several Scenes: `goto` and `proyecto.orbit`
+A game can be several `.dsl` files in one folder (levels, rooms, an end screen), sharing that
+folder's `assets/`. Each scene still opens and plays on its own.
+
+- **Scene names** are file names without `.dsl`: `goto(nivel2)` loads `nivel2.dsl` from the
+  same folder. Letters, digits, `_` and `-` only (no folders); `goto(nivel2.dsl)` is accepted
+  and written as `goto(nivel2)`.
+- `goto(nivel2 at=puerta)` also places every `+ctrl_basic` entity of the new scene on the
+  entity `puerta` of that scene (it becomes their respawn point too).
+- The change happens **after the tick**; if several `goto` run in one tick, the last one wins.
+  The new scene starts from its file (tick 0, so its `timer`s count from the entry). Going to
+  the current scene restarts it. A game already won or lost does not change scene.
+- If the scene does not exist, does not parse, or lacks the `at` entity, the game stays
+  where it is and reports `failed(goto(nivel2): <reason>)`.
+
+The optional **project file** `proyecto.orbit`, in the same folder, names the game, its first
+scene and what carries over from one scene to the next:
+```text
+# comments start with #
+game La_isla_del_faro start=nivel1
+keep monedas hp
+```
+- `game <name> start=<scene>`: required, once. Use `_` instead of spaces in the name.
+- `keep <name>...`: variables whose value passes to the next scene (clamped to its `max`);
+  `hp` is the health of the player (`+ctrl_basic` with `+hp`). A kept variable the next scene
+  does not declare waits for the next scene that does. Without `keep`, every scene starts from
+  its own values.
+
+Agents: `load_scene` adds one line when the scene is part of a project, e.g.
+`project La_isla_del_faro start=nivel1 keep=monedas,hp scenes=fin,nivel1,nivel2`, followed by
+`; warn: ...` for scenes that do not exist, missing entry points or kept variables no scene
+declares. `simulate` follows `goto` into the folder's scenes and lists `scene(<name>)`; a
+scene that was never loaded from or saved to a file cannot follow it and says
+`goto(...) not followed`. `motor-cli run proyecto.orbit` plays the game from its start scene.
+
+## 3f. Shared Elements (`use`)
+The elements of a game can live in one file that every scene uses, so a coin is defined once
+for all levels:
+```text
+scene nivel1 mode=2d
+use elementos.dsl
+e moneda1 :moneda at(3,1)
+```
+`elementos.dsl`, next to the scene, has only `def` lines and `#` comments:
+```text
+def moneda @circle(0.3) col(#ffd54f)
+```
+- `use <file>.dsl`: at most once, before any `def` or `e` line. The file name has letters,
+  digits, `_` or `-` and ends in `.dsl`; it is always in the scene's folder.
+- Its elements work like the scene's own (copies, overrides, `:moneda` in rules). A scene
+  `def` with the same name is an error (`element 'moneda' is already in elementos.dsl`).
+- A missing file, or any other line in it, stops the scene from loading and the error names
+  the file. Parsing scene text without a folder fails with `use needs the scene's folder`.
+- Saving writes both files. The shared file keeps the elements other scenes put there; a
+  shared element deleted with `d :<name>` is removed from it.
+- The scene file is written as `scene`, `use`, `var`, `def`, `e`, `on`. The agents' view
+  (`get_dsl_slice`) shows every element and names the shared ones on the `use` line:
+  `use elementos.dsl moneda pinchos`. Those names are optional and checked when parsing.
+- Patch `share <name>` moves an element to the shared file (`elementos.dsl` when the scene
+  has none yet). `def <name> ...` on a shared element replaces it in the shared file.
+
+## 3g. 3D Models (`mdl`)
+```text
+mdl(<file>.glb [fit=contain|stretch|none])
+```
+- `<file>` follows the same path rules as `img` (relative to `assets/`, no `..`, no spaces)
+  and must end in `.glb` (binary glTF 2.0, any case). `.gltf` with separate files is not
+  supported.
+- The model is only the look. The shape (`@box`, `@sphere`, ...) stays the physical body:
+  collisions, `+goal`/`+hazard` and probes use the shape, never the mesh.
+- `fit` says how the model is scaled to the shape (default `contain`, which is not written):
+  - `contain` — uniform scale so the model fits inside the shape, centered.
+  - `stretch` — scale each axis to fill the shape exactly.
+  - `none` — the model's own size in meters, centered on the entity.
+- glTF is Y-up and in meters, like the engine. Node transforms, base colors and base color
+  textures are drawn; skins, morph targets, animations and lights are ignored for now.
+- When both are set, the model wins over `img` if it loads. If the file is missing or broken,
+  the entity falls back to its image or color and the renderer reports the file as missing.
+- Probes show ` mdl=<file>`.
+
 ## 4. Atomic Patches (`apply_patch`)
 AI agents modify the world using atomic one-line commands (or multi-line patch batches):
 - **Add entity:** `e <id> @<primitive>(...) at(...) ...`
 - **Add a copy:** `e <id> :<element> at(...) [overrides...]`
-- **Patch entity:** `p <id> [@shape(...)] [at(x,y,z)] [rot(x,y,z)] [col(#hex)] [img(...)|-img] [v=<speed>] [+comp] [-comp]`
+- **Patch entity:** `p <id> [@shape(...)] [at(x,y,z)] [rot(x,y,z)] [col(#hex)] [img(...)|-img] [mdl(...)|-mdl] [v=<speed>] [+comp] [-comp]`
   - `@box(w,h,d)` / `@sphere(r)` / `@rect(w,h)` / `@circle(r)` replaces the entity's shape.
-  - `img(...)` sets the image; `-img` removes it.
+  - `img(...)` sets the image; `-img` removes it. `mdl(...)` / `-mdl` do the same for the model.
   - `v=<speed>` updates patrol speed (if entity has `+patrol`) or controller speed.
   - `-<comp>` removes a component or tag (e.g. `-col`, `-patrol`, `-dyn`).
   - On a copy, these become overrides of its element.
@@ -118,23 +258,31 @@ AI agents modify the world using atomic one-line commands (or multi-line patch b
 - **Define or replace an element:** `def <name> ...` (see §3c).
 - **Delete entity:** `d <id>`
 - **Delete element:** `d :<name>` (copies are kept as plain entities)
+- **Share an element:** `share <name>` (every scene of the game can use it; see §3f)
 - **Scene config:** `scene <name> [mode=2d|3d] [bg=#rrggbb]`
-- **Rule:** `on <event> -> <action|none>`
+- **Variable:** `var <name>=<n> [max=<n>]` (create or replace), `var <name> none` (remove)
+- **Rule:** `on <event> -> <action>[, <action>…]` or `on <event> -> none` (see §3b)
 
 Patches are **atomic**: if any line fails, nothing is applied and the error names the line.
-The patch summary counts elements too (`defs:N`).
+The patch summary counts elements and variables too (`defs:N`, `vars:N`). Rule references
+are checked after all lines, so a patch may declare a variable after the rule that uses it.
 
 ### Assets over MCP
-- `list_assets([dir])` lists the PNG files in the scene's `assets/` folder (or `dir`) with
-  their size, e.g. `heroe.png 64x16`, or `invalid PNG` for broken files. Use it before writing
-  `img(...)`.
+- `list_assets([dir])` lists the PNG files and `.glb` models in the scene's `assets/` folder
+  (or `dir`), e.g. `heroe.png 64x16`, `casa.glb model 2 meshes, 2.2x1.5x1.2` (width × height ×
+  depth in meters), or `invalid PNG` / `invalid GLB` for broken files. Use it before writing
+  `img(...)` or `mdl(...)`.
+- `make_model(name, code?, preview?)` builds a model with Sculta (a separate program) and
+  saves it as `assets/<name>.glb`. Without `code` it returns the Sculta-Pipe language
+  reference. It returns a one-line report with the size; it returns an image only with
+  `preview: true`. It never overwrites a `.glb` that Sculta did not make.
 - `capture_frame` loads images from the same folder and appends
   `; missing assets: a.png, ...` when some `img(...)` file cannot be drawn.
 
 ## 5. Scripted Input (headless play-testing)
 `simulate(ticks, inputs)` (MCP) and `motor-cli run --inputs` accept comma-separated segments
 `<from>-<to>:<keys>` (inclusive) or `<tick>:<keys>`, with ticks relative to the start of the run
-and keys `left|right|fwd|back|jump` joined by `+`:
+and keys `left|right|fwd|back|jump|act` joined by `+` (`act` = interact, E in Studio):
 ```text
 0-500:right,60-70:jump
 ```
@@ -143,6 +291,12 @@ Over MCP, `simulate` always plays a **copy** of the scene: the scene itself neve
 testing again needs no reload. `tries: ["0-599:right", "0-599:right,10-14:jump"]` runs several
 scripts from the same start in one call and returns one line per try. Every result ends with
 where each `+ctrl_basic` entity stopped, e.g. `; end: player pos=(-3,0.5) grounded=true`.
+
+Rule effects are listed compactly: `var(monedas=3)` (last value only), `destroyed(id)`,
+`spawned(id)`, `interact(a->b)`, `hurt(id 2/3)`, `dead(id)`, `failed(<event>: <reason>)`,
+`scene(<name>)` (moved to another scene).
+`inspect_world_summary` adds ` vars:monedas=2,tiempo=28` and `get_entity` adds ` hp=2/3`
+(and ` invuln` while invulnerable).
 
 ## 6. Examples
 A 3D scene with plain entities:
@@ -173,3 +327,7 @@ on goal -> win
 on hazard -> respawn
 on oob -> respawn
 ```
+
+Game logic in 2D (`examples/logica/monedas.dsl`; won with `0-400:right,40-45:act`) and in a
+top-down 3D game with no gravity or jumping (`examples/logica/vista_superior.dsl`; won with
+`0-47:right,48-160:fwd`): the controller moves an entity without `+dyn` freely on X/Z.

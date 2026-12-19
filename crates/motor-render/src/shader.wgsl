@@ -65,8 +65,8 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         rgb = texel.rgb;
         alpha = 1.0;
     } else if (camera.mode_2d == 1u) {
-        rgb = in.color.rgb;
-        alpha = in.color.a;
+        rgb = in.color.rgb * texel.rgb;
+        alpha = in.color.a * texel.a;
     } else {
         let n = normalize(in.world_normal);
         let key_dir = normalize(vec3<f32>(0.45, 0.80, 0.50));
@@ -75,8 +75,9 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         let fill = max(dot(n, fill_dir), 0.0) * 0.20;
         let ambient = 0.24;
         let lit = min(ambient + key + fill, 1.0);
-        rgb = in.color.rgb * lit;
-        alpha = in.color.a;
+        // Untextured shapes bind a white texel; models multiply their base color texture.
+        rgb = in.color.rgb * texel.rgb * lit;
+        alpha = in.color.a * texel.a;
     }
     rgb = mix(rgb, vec3<f32>(1.0, 1.0, 1.0), entity.flags.y);
     return vec4<f32>(rgb, alpha);

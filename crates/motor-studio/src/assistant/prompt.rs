@@ -17,8 +17,10 @@ How to work:
 read the error and send a corrected patch.
 - After changes that affect how the game plays, test it with simulate (it runs on a copy; \
 the scene does not change) and fix what does not work.
-- Images are PNG files in the scene's assets/ folder; list them with list_assets before using \
-img(...). get_feedback reads the person's notes and ideas.
+- Images (PNG) and 3D models (.glb) are files in the scene's assets/ folder; list them with \
+list_assets before using img(...) or mdl(...). In 3D scenes, when the game needs an object \
+(a house, a tree, a boat) and no model fits, make one with make_model and show it with \
+mdl(...); keep a simple shape as its body. get_feedback reads the person's notes and ideas.
 - You can only touch the open game. You cannot open or save files: saving is always the \
 person's job (Guardar).
 - Everything you change in one reply is one undo step; the person can undo it with \

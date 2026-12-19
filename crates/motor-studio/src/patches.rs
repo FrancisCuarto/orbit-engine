@@ -2,8 +2,8 @@
 
 use glam::Vec3;
 use motor_core::{
-    fmt_f32, format_def, format_hex_color, format_shape, format_sprite, validate_element_name,
-    ElementDef, Patrol, RuleAction, RuleEvent, Shape, Sprite, World,
+    fmt_f32, format_def, format_hex_color, format_model, format_shape, format_sprite,
+    validate_element_name, ElementDef, ModelRef, Patrol, RuleEvent, Shape, Sprite, World,
 };
 
 /// Smallest size/radius the inspector allows.
@@ -109,12 +109,64 @@ pub fn delete_element_patch(name: &str) -> String {
     format!("d :{name}")
 }
 
+/// Moves an element to the game's shared elements file (every scene can use it).
+pub fn share_element(name: &str) -> String {
+    format!("share {name}")
+}
+
+/// Brings the game's shared elements into a scene that does not use them yet: each one is
+/// defined (replacing a scene element with the same name) and shared.
+pub fn adopt_library(defs: &[ElementDef]) -> String {
+    defs.iter()
+        .map(|d| format!("{}\nshare {}", format_def(d), d.name))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// Sets (`Some`) or removes (`None`) the image of an entity.
 pub fn sprite_patch(id: &str, sprite: Option<&Sprite>) -> String {
     match sprite {
         Some(s) => format!("p {id} {}", format_sprite(s)),
         None => format!("p {id} -img"),
     }
+}
+
+/// Sets (`mdl(...)`) or removes (`-mdl`) an entity's 3D model.
+pub fn model_patch(id: &str, model: Option<&ModelRef>) -> String {
+    match model {
+        Some(m) => format!("p {id} {}", format_model(m)),
+        None => format!("p {id} -mdl"),
+    }
+}
+
+/// Reshapes the body to the model's proportions (`size` = width, height, depth), keeping
+/// the body's current height. Round shapes become boxes/rectangles. `None` when the model
+/// has no size.
+pub fn fit_body_patch(id: &str, shape: &Shape, size: [f32; 3]) -> Option<String> {
+    let model = Vec3::from_array(size);
+    let height = match *shape {
+        Shape::Box { size } => size.y,
+        Shape::Rect { size } => size.y,
+        Shape::Sphere { radius } | Shape::Circle { radius } => 2.0 * radius,
+    };
+    let reference = if model.y > 1e-6 {
+        model.y
+    } else {
+        model.max_element()
+    };
+    if reference <= 1e-6 {
+        return None;
+    }
+    let scaled = model * (height / reference);
+    let new_shape = match shape {
+        Shape::Box { .. } | Shape::Sphere { .. } => Shape::Box {
+            size: scaled.max(Vec3::splat(0.01)),
+        },
+        Shape::Rect { .. } | Shape::Circle { .. } => Shape::Rect {
+            size: scaled.truncate().max(glam::Vec2::splat(0.01)),
+        },
+    };
+    Some(shape_patch(id, &new_shape))
 }
 
 /// Why `name` can't be used for a new element, in Spanish, or `None` if it can.
@@ -137,29 +189,73 @@ pub fn delete_patch(id: &str) -> String {
     format!("d {id}")
 }
 
-pub fn rule_patch(event: RuleEvent, action: Option<RuleAction>) -> String {
-    let event = match event {
-        RuleEvent::Goal => "goal",
-        RuleEvent::Hazard => "hazard",
-        RuleEvent::Oob => "oob",
-    };
-    let action = match action {
-        Some(RuleAction::Win) => "win",
-        Some(RuleAction::Lose) => "lose",
-        Some(RuleAction::Respawn) => "respawn",
-        None => "none",
-    };
-    format!("on {event} -> {action}")
+/// Removes the rule for `event`.
+pub fn rule_remove(event: &RuleEvent) -> String {
+    format!("on {} -> none", motor_core::logic::format_event(event))
+}
+
+/// Creates or changes a scene variable.
+pub fn var_line(name: &str, initial: f32, max: Option<f32>) -> String {
+    motor_core::logic::format_var(&motor_core::Var::new(name, initial, max))
+}
+
+pub fn var_remove(name: &str) -> String {
+    format!("var {name} none")
+}
+
+/// Gives `id` health `n`, or takes its health away.
+pub fn hp_patch(id: &str, hp: Option<u32>) -> String {
+    match hp {
+        Some(n) => format!("p {id} {}", motor_core::format_hp(n)),
+        None => format!("p {id} -hp"),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use glam::Vec3;
-    use motor_core::{apply_patch, parse_dsl, Patrol, RuleAction, RuleEvent, Shape, World};
+    use glam::{Vec2, Vec3};
+    use motor_core::{apply_patch, parse_dsl, Patrol, Shape, World};
 
     fn world() -> World {
         parse_dsl("scene t\ne a @box(1,1,1) at(0,0,0)").unwrap()
+    }
+
+    #[test]
+    fn model_patches_set_remove_and_fit_the_body() {
+        use motor_core::{ModelFit, ModelRef};
+        let mut w = world();
+        let m = ModelRef {
+            file: "casa.glb".into(),
+            fit: ModelFit::Stretch,
+        };
+        assert_eq!(model_patch("a", Some(&m)), "p a mdl(casa.glb fit=stretch)");
+        apply_patch(&mut w, &model_patch("a", Some(&m))).unwrap();
+        assert_eq!(w.get_entity("a").unwrap().model, Some(m));
+        apply_patch(&mut w, &model_patch("a", None)).unwrap();
+        assert_eq!(w.get_entity("a").unwrap().model, None);
+
+        // The body keeps its height and takes the model's proportions.
+        let box2 = Shape::Box {
+            size: Vec3::new(1.0, 2.0, 1.0),
+        };
+        assert_eq!(
+            fit_body_patch("a", &box2, [2.2, 1.0, 0.5]).as_deref(),
+            Some("p a @box(4.4,2,1)")
+        );
+        let ball = Shape::Sphere { radius: 0.5 };
+        assert_eq!(
+            fit_body_patch("a", &ball, [2.0, 1.0, 1.0]).as_deref(),
+            Some("p a @box(2,1,1)")
+        );
+        let rect = Shape::Rect {
+            size: Vec2::new(1.0, 1.0),
+        };
+        assert_eq!(
+            fit_body_patch("a", &rect, [3.0, 1.5, 9.0]).as_deref(),
+            Some("p a @rect(2,1)")
+        );
+        assert_eq!(fit_body_patch("a", &box2, [0.0, 0.0, 0.0]), None);
     }
 
     #[test]
@@ -287,18 +383,39 @@ mod tests {
     }
 
     #[test]
-    fn rule_patch_lines() {
-        assert_eq!(
-            rule_patch(RuleEvent::Goal, Some(RuleAction::Win)),
-            "on goal -> win"
-        );
-        assert_eq!(rule_patch(RuleEvent::Oob, None), "on oob -> none");
-        let mut w = world();
-        apply_patch(
-            &mut w,
-            &rule_patch(RuleEvent::Hazard, Some(RuleAction::Respawn)),
+    fn share_element_is_one_undo_step() {
+        let mut s =
+            crate::edit::EditSession::new(parse_dsl("scene t\ndef heroe @rect(1,1)").unwrap());
+        s.apply(&share_element("heroe")).unwrap();
+        assert!(s.world().element("heroe").unwrap().shared);
+        assert!(s.undo());
+        assert!(!s.world().element("heroe").unwrap().shared);
+        assert!(s.world().library.is_none());
+    }
+
+    #[test]
+    fn adopt_library_patch_loads_defs() {
+        let lib = motor_core::parse_library(
+            "elementos.dsl",
+            "def moneda @circle(0.3) col(#ffd54f)\ndef llave @rect(0.5,0.2)",
         )
         .unwrap();
-        assert_eq!(w.rule_for(RuleEvent::Hazard), Some(RuleAction::Respawn));
+        let mut w =
+            parse_dsl("scene t\ndef moneda @rect(1,1)\ne m :moneda at(0,0)\ndef cofre @rect(1,1)")
+                .unwrap();
+        apply_patch(&mut w, &adopt_library(&lib)).unwrap();
+        let shared: Vec<_> = w
+            .elements
+            .iter()
+            .filter(|d| d.shared)
+            .map(|d| d.name.as_str())
+            .collect();
+        assert_eq!(shared, ["moneda", "llave"]);
+        assert!(!w.element("cofre").unwrap().shared);
+        // The local coin took the shared coin's shape, and its copy followed.
+        assert_eq!(
+            w.get_entity("m").unwrap().shape,
+            Shape::Circle { radius: 0.3 }
+        );
     }
 }

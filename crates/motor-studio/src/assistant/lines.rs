@@ -62,7 +62,16 @@ pub fn action_line(name: &str, input: &Value, outcome: &ToolOutcome) -> ActionLi
             input["id"].as_str().unwrap_or("un elemento")
         )),
         "probe_spatial" => read("Revisó posiciones".into()),
-        "list_assets" => read("Revisó las imágenes".into()),
+        "list_assets" => read("Revisó las imágenes y modelos".into()),
+        "make_model" if outcome.is_error => problem("Un modelo 3D no salió; la IA lo corrige"),
+        "make_model" if input.get("code").is_none() => read("Leyó cómo se hacen modelos 3D".into()),
+        "make_model" => ActionLine {
+            text: format!(
+                "Creó el modelo 3D {}",
+                input["name"].as_str().unwrap_or("nuevo")
+            ),
+            kind: ActionKind::Change,
+        },
         "get_feedback" => read("Leyó tus notas".into()),
         _ => problem("La IA pidió una herramienta que no existe"),
     }
