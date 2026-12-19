@@ -3,7 +3,7 @@
 use glam::Vec3;
 use motor_core::{
     fmt_f32, format_def, format_hex_color, format_shape, format_sprite, validate_element_name,
-    ElementDef, Patrol, RuleAction, RuleEvent, Shape, Sprite, World,
+    ElementDef, Patrol, RuleEvent, Shape, Sprite, World,
 };
 
 /// Smallest size/radius the inspector allows.
@@ -137,20 +137,33 @@ pub fn delete_patch(id: &str) -> String {
     format!("d {id}")
 }
 
-pub fn rule_patch(event: RuleEvent, action: Option<RuleAction>) -> String {
-    let event = motor_core::logic::format_event(&event);
-    let action = action.map_or_else(
-        || "none".to_string(),
-        |a| motor_core::logic::format_action(&a),
-    );
-    format!("on {event} -> {action}")
+/// Removes the rule for `event`.
+pub fn rule_remove(event: &RuleEvent) -> String {
+    format!("on {} -> none", motor_core::logic::format_event(event))
+}
+
+/// Creates or changes a scene variable.
+pub fn var_line(name: &str, initial: f32, max: Option<f32>) -> String {
+    motor_core::logic::format_var(&motor_core::Var::new(name, initial, max))
+}
+
+pub fn var_remove(name: &str) -> String {
+    format!("var {name} none")
+}
+
+/// Gives `id` health `n`, or takes its health away.
+pub fn hp_patch(id: &str, hp: Option<u32>) -> String {
+    match hp {
+        Some(n) => format!("p {id} {}", motor_core::format_hp(n)),
+        None => format!("p {id} -hp"),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use glam::Vec3;
-    use motor_core::{apply_patch, parse_dsl, Patrol, RuleAction, RuleEvent, Shape, World};
+    use motor_core::{apply_patch, parse_dsl, Patrol, Shape, World};
 
     fn world() -> World {
         parse_dsl("scene t\ne a @box(1,1,1) at(0,0,0)").unwrap()
@@ -277,25 +290,6 @@ mod tests {
         assert_eq!(
             new_element_name_error("heroe", &w).unwrap(),
             "Ya existe un elemento 'heroe'"
-        );
-    }
-
-    #[test]
-    fn rule_patch_lines() {
-        assert_eq!(
-            rule_patch(RuleEvent::Goal, Some(RuleAction::Win)),
-            "on goal -> win"
-        );
-        assert_eq!(rule_patch(RuleEvent::Oob, None), "on oob -> none");
-        let mut w = world();
-        apply_patch(
-            &mut w,
-            &rule_patch(RuleEvent::Hazard, Some(RuleAction::Respawn(None))),
-        )
-        .unwrap();
-        assert_eq!(
-            w.rule_for(&RuleEvent::Hazard).unwrap().actions,
-            vec![RuleAction::Respawn(None)]
         );
     }
 }

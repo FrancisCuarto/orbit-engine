@@ -13,8 +13,8 @@ pub mod sim;
 pub mod types;
 
 pub use dsl::{
-    fmt_f32, format_def, format_hex_color, format_shape, format_sprite, parse_dsl, serialize_dsl,
-    serialize_dsl_filtered,
+    fmt_f32, format_def, format_hex_color, format_hp, format_shape, format_sprite, parse_dsl,
+    serialize_dsl, serialize_dsl_filtered,
 };
 pub use element::{has_overrides, override_tokens, validate_element_name};
 pub use error::MotorError;

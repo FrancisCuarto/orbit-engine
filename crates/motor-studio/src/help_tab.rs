@@ -2,12 +2,13 @@
 
 use egui::RichText;
 
-const SHORTCUTS: [(&str, &str); 7] = [
+const SHORTCUTS: [(&str, &str); 8] = [
     ("Ctrl+Z", "Deshacer"),
     ("Ctrl+Shift+Z / Ctrl+Y", "Rehacer"),
     ("Ctrl+S", "Guardar"),
     ("WASD / flechas", "Mover al jugador (en Play)"),
     ("Espacio", "Saltar (en Play)"),
+    ("E", "Interactuar con lo que tienes cerca (en Play)"),
     (
         "Arrastrar en la vista",
         "Girar (3D) o desplazar (2D) la cámara",
@@ -37,8 +38,21 @@ pub fn ui(ui: &mut egui::Ui) {
             "Haz clic en una entidad (en la vista o en la lista) para seleccionarla.",
             "Cambia su posición, tamaño, color o comportamiento en el inspector.",
             "➕ Añadir crea entidades listas para usar: jugador, plataforma móvil, meta, peligro…",
-            "En «Reglas del juego» decides qué pasa al tocar la meta, un peligro o al caerse.",
             "Todo cambio se puede deshacer con ↩ Deshacer o Ctrl+Z.",
+        ],
+    );
+    section(
+        ui,
+        "Reglas del juego",
+        &[
+            "Las reglas dicen qué pasa en el juego: «Cuando el héroe toque una moneda: borrar \
+             lo tocado, sumar 1 a monedas».",
+            "«Añadir regla» elige cuándo (al empezar, al tocar algo, al pulsar E cerca de \
+             alguien, cada tantos segundos, cuando una variable llega a un valor…) y qué hacer.",
+            "Las variables guardan números del juego, como monedas o llaves. Créalas en \
+             «Variables» y úsalas en las reglas.",
+            "«Vida» en el inspector hace que algo pueda recibir daño. Los peligros le quitan 1.",
+            "Mientras juegas, la barra de abajo muestra las variables y tu vida.",
         ],
     );
     section(
