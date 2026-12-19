@@ -160,7 +160,7 @@ A test without its variables returns early and says so.
 **Orbit Engine Studio** is a zero-WebView native editor designed for non-programmers (UI in Spanish):
 
 - **Escena** — Live 2D/3D viewport, entity list, inspector (transform, color, physics, patrol, tags), game rules written as sentences (touch, interact with E, timers, variables, health, go to another scene), scene variables, the **scenes of the game** (levels, what carries over, **Probar juego** from the start scene), **Play / Pause / Step / Reset**, and viewport **Pin notes** (`pin_feedback.json`).
-- **Elementos** — Define reusable game elements once with PNG sprites and horizontal sprite-sheet animations (`assets/`), preview animations live, and place linked copies that preserve per-instance overrides.
+- **Elementos** — Define reusable game elements once with PNG sprites and horizontal sprite-sheet animations (`assets/`), preview animations live, and place linked copies that preserve per-instance overrides. Elements can be **shared by every scene of a game** (`use elementos.dsl`).
 - **Ideas** — Interactive pan/zoom **Intent Board** to organize entities, rules, and aesthetics as connected cards and export compact `intent.ir.txt` files for AI agents.
 - **Asistente** — A side panel where you ask an AI for changes. It uses the person's own account (Claude, ChatGPT, Gemini, OpenRouter or any OpenAI-compatible service) or a local model (Ollama, LM Studio). It can only touch the open game, and each reply is one undo step.
 - **Agentes** — Add, test and remove AI connections. Keys are kept in the system keychain, never in project or settings files.

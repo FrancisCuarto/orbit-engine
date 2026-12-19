@@ -254,6 +254,20 @@ pub struct ElementDef {
     #[serde(default)]
     pub hp: Option<u32>,
     pub tags: Vec<String>,
+    /// Comes from the scene's shared elements file (`use <file>.dsl`), not from a `def` line
+    /// of the scene itself.
+    #[serde(default)]
+    pub shared: bool,
+}
+
+/// The shared elements file of a scene (`use <file>.dsl`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct Library {
+    /// File name next to the scene, e.g. `elementos.dsl`.
+    pub file: String,
+    /// Shared elements deleted since the scene was opened, so saving drops them from the file.
+    #[serde(default)]
+    pub removed: Vec<String>,
 }
 
 /// Player input sampled once per tick. Not part of the DSL; set by Studio or `simulate`.
@@ -471,6 +485,9 @@ pub struct World {
     /// Reusable elements (`def` lines), in definition order.
     #[serde(default)]
     pub elements: Vec<ElementDef>,
+    /// The shared elements file (`use` line), if the scene has one.
+    #[serde(default)]
+    pub library: Option<Library>,
     pub entities: Vec<Entity>,
     pub tick: u64,
     pub events: Vec<SimEvent>,

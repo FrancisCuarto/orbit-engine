@@ -5,6 +5,7 @@ pub mod dsl;
 pub mod element;
 pub mod error;
 pub mod feedback;
+pub mod library;
 pub mod logic;
 mod logic_sim;
 pub mod patch;
@@ -15,10 +16,14 @@ pub mod types;
 
 pub use dsl::{
     fmt_f32, format_def, format_hex_color, format_hp, format_shape, format_sprite, parse_dsl,
-    serialize_dsl, serialize_dsl_filtered,
+    parse_dsl_with, serialize_dsl, serialize_dsl_filtered,
 };
 pub use element::{has_overrides, override_tokens, validate_element_name};
 pub use error::MotorError;
+pub use library::{
+    parse_library, read_scene_file, serialize_library, validate_library_name, write_scene_file,
+    DEFAULT_LIBRARY,
+};
 pub use patch::apply_patch;
 pub use probe::{
     check_overlaps, get_entity_state, inspect_world_summary, probe_spatial, status_str,

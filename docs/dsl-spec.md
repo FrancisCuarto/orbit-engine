@@ -141,7 +141,8 @@ e <id> :<name> at(<x>,<y>[,<z>]) [rot(...)] [overrides...] [+patrol(...)]
 - `d :<name>` deletes the element. Its copies stay in the scene as plain entities with the
   same look and behavior.
 
-The scene file is written in this order: `scene`, `def` lines, `e` lines, `on` rules.
+The scene file is written in this order: `scene`, `use` (§3f), `var`, `def` lines, `e` lines,
+`on` rules.
 
 ## 3d. Images (`img`)
 ```text
@@ -197,6 +198,32 @@ declares. `simulate` follows `goto` into the folder's scenes and lists `scene(<n
 scene that was never loaded from or saved to a file cannot follow it and says
 `goto(...) not followed`. `motor-cli run proyecto.orbit` plays the game from its start scene.
 
+## 3f. Shared Elements (`use`)
+The elements of a game can live in one file that every scene uses, so a coin is defined once
+for all levels:
+```text
+scene nivel1 mode=2d
+use elementos.dsl
+e moneda1 :moneda at(3,1)
+```
+`elementos.dsl`, next to the scene, has only `def` lines and `#` comments:
+```text
+def moneda @circle(0.3) col(#ffd54f)
+```
+- `use <file>.dsl`: at most once, before any `def` or `e` line. The file name has letters,
+  digits, `_` or `-` and ends in `.dsl`; it is always in the scene's folder.
+- Its elements work like the scene's own (copies, overrides, `:moneda` in rules). A scene
+  `def` with the same name is an error (`element 'moneda' is already in elementos.dsl`).
+- A missing file, or any other line in it, stops the scene from loading and the error names
+  the file. Parsing scene text without a folder fails with `use needs the scene's folder`.
+- Saving writes both files. The shared file keeps the elements other scenes put there; a
+  shared element deleted with `d :<name>` is removed from it.
+- The scene file is written as `scene`, `use`, `var`, `def`, `e`, `on`. The agents' view
+  (`get_dsl_slice`) shows every element and names the shared ones on the `use` line:
+  `use elementos.dsl moneda pinchos`. Those names are optional and checked when parsing.
+- Patch `share <name>` moves an element to the shared file (`elementos.dsl` when the scene
+  has none yet). `def <name> ...` on a shared element replaces it in the shared file.
+
 ## 4. Atomic Patches (`apply_patch`)
 AI agents modify the world using atomic one-line commands (or multi-line patch batches):
 - **Add entity:** `e <id> @<primitive>(...) at(...) ...`
@@ -211,6 +238,7 @@ AI agents modify the world using atomic one-line commands (or multi-line patch b
 - **Define or replace an element:** `def <name> ...` (see §3c).
 - **Delete entity:** `d <id>`
 - **Delete element:** `d :<name>` (copies are kept as plain entities)
+- **Share an element:** `share <name>` (every scene of the game can use it; see §3f)
 - **Scene config:** `scene <name> [mode=2d|3d] [bg=#rrggbb]`
 - **Variable:** `var <name>=<n> [max=<n>]` (create or replace), `var <name> none` (remove)
 - **Rule:** `on <event> -> <action>[, <action>…]` or `on <event> -> none` (see §3b)

@@ -5,9 +5,10 @@
 use std::path::{Path, PathBuf};
 
 use egui::{Color32, RichText};
-use motor_core::project::{DirSource, ProjectIssue};
+use motor_core::project::{DirSource, ProjectIssue, SceneSource};
 use motor_core::{
-    parse_project, serialize_project, validate_scene_ref, Project, SceneMode, World, PROJECT_FILE,
+    parse_library, parse_project, serialize_project, validate_scene_ref, ElementDef, Project,
+    SceneMode, World, DEFAULT_LIBRARY, PROJECT_FILE,
 };
 
 /// What the app has to do after the panel was used.
@@ -25,16 +26,39 @@ pub struct FolderView {
     pub source: DirSource,
     pub scenes: Vec<String>,
     pub issues: Vec<ProjectIssue>,
+    /// The elements of the folder's `elementos.dsl` (empty when there is none or it is broken).
+    pub shared: Vec<ElementDef>,
 }
 
 impl FolderView {
     pub fn read(source: DirSource) -> Self {
+        let shared = std::fs::read_to_string(source.dir().join(DEFAULT_LIBRARY))
+            .ok()
+            .and_then(|text| parse_library(DEFAULT_LIBRARY, &text).ok())
+            .unwrap_or_default();
         Self {
             scenes: source.scenes(),
             issues: motor_core::project::check_project(&source),
+            shared,
             source,
         }
     }
+}
+
+/// The other scenes of the folder that have copies of element `name` (sorted).
+pub fn library_users(folder: &FolderView, current: Option<&str>, name: &str) -> Vec<String> {
+    folder
+        .scenes
+        .iter()
+        .filter(|s| Some(s.as_str()) != current)
+        .filter(|s| {
+            folder
+                .source
+                .load(s)
+                .is_ok_and(|w| w.element_use_count(name) > 0)
+        })
+        .cloned()
+        .collect()
 }
 
 /// A problem between scenes, said simply.
@@ -54,13 +78,18 @@ pub fn issue_text(i: &ProjectIssue) -> String {
     }
 }
 
-/// The text of a new, empty scene.
-pub fn new_scene_text(name: &str, mode: SceneMode) -> String {
+/// The text of a new, empty scene; `shared` adds the game's shared elements.
+pub fn new_scene_text(name: &str, mode: SceneMode, shared: bool) -> String {
     let mode = match mode {
         SceneMode::D2 => "2d",
         SceneMode::D3 => "3d",
     };
-    format!("scene {name} mode={mode}\n")
+    let use_line = if shared {
+        format!("use {DEFAULT_LIBRARY}\n")
+    } else {
+        String::new()
+    };
+    format!("scene {name} mode={mode}\n{use_line}")
 }
 
 /// A game name from a folder name: spaces become `_`, other symbols are dropped.
@@ -98,7 +127,8 @@ pub fn create_scene(
     if path.exists() {
         return Err(format!("Ya existe una escena llamada {name}"));
     }
-    std::fs::write(&path, new_scene_text(&name, mode))
+    let shared = dir.join(DEFAULT_LIBRARY).is_file();
+    std::fs::write(&path, new_scene_text(&name, mode, shared))
         .map_err(|e| format!("No se pudo crear {name}.dsl: {e}"))?;
     if !dir.join(PROJECT_FILE).exists() {
         let p = Project {
@@ -325,7 +355,7 @@ mod tests {
     #[test]
     fn new_scene_text_parses() {
         for mode in [SceneMode::D2, SceneMode::D3] {
-            let w = parse_dsl(&new_scene_text("nivel2", mode)).unwrap();
+            let w = parse_dsl(&new_scene_text("nivel2", mode, false)).unwrap();
             assert_eq!(w.config.name, "nivel2");
             assert_eq!(w.config.mode, mode);
         }
@@ -377,5 +407,36 @@ mod tests {
         std::fs::write(dir.join(PROJECT_FILE), "roto\n").unwrap();
         assert!(set_keep(&dir, "hp", true).unwrap_err().contains("error"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn library_users_lists_other_scenes() {
+        let dir = temp_dir("users");
+        std::fs::write(dir.join("elementos.dsl"), "def moneda @circle(0.3)\n").unwrap();
+        for (name, copy) in [("nivel1", true), ("nivel2", true), ("nivel3", false)] {
+            let e = if copy { "e m :moneda at(0,0)\n" } else { "" };
+            std::fs::write(
+                dir.join(format!("{name}.dsl")),
+                format!("scene {name}\nuse elementos.dsl\n{e}"),
+            )
+            .unwrap();
+        }
+        let folder = FolderView::read(DirSource::open(&dir).unwrap());
+        assert_eq!(folder.scenes, ["nivel1", "nivel2", "nivel3"]);
+        assert_eq!(folder.shared.len(), 1);
+        assert_eq!(library_users(&folder, Some("nivel1"), "moneda"), ["nivel2"]);
+        assert!(library_users(&folder, Some("nivel1"), "llave").is_empty());
+    }
+
+    #[test]
+    fn new_scene_uses_library_when_present() {
+        let dir = temp_dir("newlib");
+        std::fs::write(dir.join("nivel1.dsl"), "scene nivel1\n").unwrap();
+        let plain = create_scene(&dir, "a", SceneMode::D2, Some("nivel1")).unwrap();
+        assert!(!std::fs::read_to_string(plain).unwrap().contains("use"));
+        std::fs::write(dir.join("elementos.dsl"), "def moneda @circle(0.3)\n").unwrap();
+        let path = create_scene(&dir, "b", SceneMode::D2, Some("nivel1")).unwrap();
+        let w = motor_core::read_scene_file(&path).unwrap();
+        assert!(w.element("moneda").unwrap().shared);
     }
 }

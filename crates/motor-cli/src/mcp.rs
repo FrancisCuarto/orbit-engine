@@ -1,10 +1,10 @@
 use std::fs;
 use std::io::{self, BufRead, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use motor_core::feedback::{assets_dir, feedback_dir};
 use motor_core::project::{DirSource, SceneSource};
-use motor_core::{inspect_world_summary, parse_dsl, serialize_dsl, World};
+use motor_core::{inspect_world_summary, read_scene_file, write_scene_file, World};
 use motor_render::{Camera, MotorRenderer};
 use motor_tools::{base64_encode, require_str, tool_defs, ToolSet};
 use serde::{Deserialize, Serialize};
@@ -180,9 +180,7 @@ impl McpServer {
 
     fn tool_load_scene(&mut self, args: &Value) -> Result<String, String> {
         let path = require_str(args, "path")?;
-        let dsl =
-            fs::read_to_string(path).map_err(|e| format!("io error reading '{path}': {e}"))?;
-        let world = parse_dsl(&dsl).map_err(|e| format!("dsl parse error: {e}"))?;
+        let world = read_scene_file(Path::new(path)).map_err(|e| format!("load error: {e}"))?;
         self.world = world;
         let project = self.set_scene_path(path);
         Ok(match project {
@@ -211,10 +209,16 @@ impl McpServer {
 
     fn tool_save_scene(&mut self, args: &Value) -> Result<String, String> {
         let path = require_str(args, "path")?;
-        let dsl = serialize_dsl(&self.world);
-        fs::write(path, dsl).map_err(|e| format!("io error writing '{path}': {e}"))?;
+        write_scene_file(Path::new(path), &self.world).map_err(|e| format!("save error: {e}"))?;
         self.set_scene_path(path);
-        Ok(format!("ok: saved {} entities", self.world.entities.len()))
+        let also = match &self.world.library {
+            Some(lib) => format!(" and {}", lib.file),
+            None => String::new(),
+        };
+        Ok(format!(
+            "ok: saved {} entities{also}",
+            self.world.entities.len()
+        ))
     }
 
     fn tool_get_dsl_slice(&self, args: &Value) -> Result<String, String> {

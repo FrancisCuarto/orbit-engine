@@ -13,7 +13,11 @@ use crate::asset_library::{
     FilePicker,
 };
 use crate::edit::EditSession;
-use crate::patches::{def_patch, delete_element_patch, instance_patch, new_element_name_error};
+use crate::patches::{
+    adopt_library, def_patch, delete_element_patch, instance_patch, new_element_name_error,
+    share_element,
+};
+use crate::project_panel::{library_users, FolderView};
 use crate::templates::next_free_id;
 use crate::widgets::{behavior_editor, shape_editor, sprite_editor, tag_list_editor, Change};
 
@@ -29,12 +33,17 @@ pub enum ElementsAction {
     AskSaveFirst,
 }
 
+/// The scene's folder and the open scene's name, for shared elements.
+pub type GameFolder<'a> = (Option<&'a FolderView>, Option<&'a str>);
+
 #[derive(Default)]
 pub struct ElementsTab {
     /// Element shown in the inspector.
     pub selected: Option<String>,
     new_name: String,
     confirm_delete: Option<String>,
+    /// Other scenes with copies of the shared element in `confirm_delete`.
+    delete_users: Vec<String>,
     picker: FilePicker,
 }
 
@@ -79,7 +88,9 @@ impl ElementsTab {
         library: &mut AssetLibrary,
         status: &mut String,
         spawn_at: Vec3,
+        game: GameFolder,
     ) -> ElementsAction {
+        let (folder, current) = game;
         // Continuous edits end when the mouse button is released.
         if !ui.input(|i| i.pointer.any_down()) {
             session.commit_preview();
@@ -101,7 +112,7 @@ impl ElementsTab {
             .default_width(300.0)
             .min_width(240.0)
             .show_inside(ui, |ui| {
-                self.element_list(ui, session, library, status);
+                self.element_list(ui, session, library, status, folder);
                 ui.separator();
                 if let Some(a) = self.file_list(ui, session, library, status) {
                     action = a;
@@ -109,7 +120,9 @@ impl ElementsTab {
             });
         egui::CentralPanel::default().show_inside(ui, |ui| {
             egui::ScrollArea::vertical().show(ui, |ui| {
-                if let Some(a) = self.inspector(ui, session, library, status, spawn_at) {
+                if let Some(a) =
+                    self.inspector(ui, session, library, status, spawn_at, (folder, current))
+                {
                     action = a;
                 }
             });
@@ -124,8 +137,31 @@ impl ElementsTab {
         session: &mut EditSession,
         library: &mut AssetLibrary,
         status: &mut String,
+        folder: Option<&FolderView>,
     ) {
         ui.label(RichText::new("Elementos").strong());
+        let shared = folder.map_or(&[][..], |f| f.shared.as_slice());
+        if session.world().library.is_none() && !shared.is_empty() {
+            let label = format!(
+                "Usar los elementos compartidos del juego ({})",
+                shared.len()
+            );
+            let button = ui
+                .add_enabled(session.can_edit(), egui::Button::new(label))
+                .on_hover_text(
+                    "Trae a esta escena los elementos que comparten las escenas del juego. \
+                     Si aquí hay uno con el mismo nombre, toma la forma del compartido.",
+                );
+            if button.clicked() {
+                match session.apply(&adopt_library(shared)) {
+                    Ok(_) => {
+                        *status =
+                            "Esta escena ya usa los elementos compartidos del juego".to_string()
+                    }
+                    Err(err) => *status = err,
+                }
+            }
+        }
         let world = session.world();
         let rows: Vec<(ElementDef, usize)> = world
             .elements
@@ -147,6 +183,9 @@ impl ElementsTab {
                             self.selected = Some(def.name.clone());
                         }
                         ui.weak(format!("×{uses}"));
+                        if def.shared {
+                            ui.weak("· compartido");
+                        }
                     });
                 }
             });
@@ -292,6 +331,7 @@ impl ElementsTab {
         library: &mut AssetLibrary,
         status: &mut String,
         spawn_at: Vec3,
+        (folder, current): GameFolder,
     ) -> Option<ElementsAction> {
         let Some(name) = self.selected.clone() else {
             ui.weak("Elige un elemento de la lista o crea uno nuevo.");
@@ -308,6 +348,31 @@ impl ElementsTab {
                 n => format!("Usado {n} veces"),
             });
         });
+        if def.shared {
+            ui.label(
+                RichText::new("Compartido con todas las escenas del juego")
+                    .color(Color32::from_rgb(120, 200, 140)),
+            );
+        } else if ui
+            .add_enabled(
+                session.can_edit(),
+                egui::Button::new("Compartir con todas las escenas"),
+            )
+            .on_hover_text(
+                "Lo guarda en elementos.dsl, junto a la escena: las escenas del juego que usan \
+                 los elementos compartidos lo tendrán, y un cambio aquí se ve en todas.",
+            )
+            .clicked()
+        {
+            match session.apply(&share_element(&name)) {
+                Ok(_) => {
+                    *status = format!(
+                        "«{name}» ahora es compartido. Guarda para que lo vean las otras escenas."
+                    )
+                }
+                Err(err) => *status = err,
+            }
+        }
         if !session.can_edit() {
             ui.colored_label(
                 Color32::from_rgb(240, 190, 80),
@@ -424,6 +489,10 @@ impl ElementsTab {
                     )
                     .clicked()
                 {
+                    self.delete_users = match (def.shared, folder) {
+                        (true, Some(f)) => library_users(f, current, &name),
+                        _ => Vec::new(),
+                    };
                     self.confirm_delete = Some(name.clone());
                 }
             });
@@ -458,6 +527,17 @@ impl ElementsTab {
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
+                if !self.delete_users.is_empty() {
+                    ui.label(format!(
+                        "«{name}» es compartido y lo usan también: {}.",
+                        self.delete_users.join(", ")
+                    ));
+                    ui.label("Borra allí sus copias primero.");
+                    if ui.button("Cerrar").clicked() {
+                        self.confirm_delete = None;
+                    }
+                    return;
+                }
                 ui.label(format!("¿Borrar «{name}»?"));
                 ui.label(match uses {
                     0 => "No tiene copias en la escena.".to_string(),

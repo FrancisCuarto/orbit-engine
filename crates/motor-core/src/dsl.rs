@@ -5,18 +5,32 @@ use glam::{Vec2, Vec3};
 use crate::assets::validate_asset_path;
 use crate::element::{override_tokens, validate_element_name};
 use crate::error::MotorError;
+use crate::library::{parse_library, validate_library_name};
 use crate::logic::{
     format_rule, format_var, parse_rule, parse_var_tokens, validate_rules, VarLine,
 };
 use crate::types::{
-    BasicController, ElementDef, Entity, Health, Patrol, Rule, SceneConfig, SceneMode, Shape,
-    Sprite, World,
+    BasicController, ElementDef, Entity, Health, Library, Patrol, Rule, SceneConfig, SceneMode,
+    Shape, Sprite, World,
 };
 
-/// Parses an Orbit Engine DSL v0.1 string into a `World`.
+/// Parses an Orbit Engine DSL v0.1 string into a `World`. A `use` line fails: reading the
+/// shared elements file needs the scene's folder (see [`parse_dsl_with`]).
 pub fn parse_dsl(input: &str) -> Result<World, MotorError> {
+    parse_dsl_with(input, &mut |_| {
+        Err("use needs the scene's folder".to_string())
+    })
+}
+
+/// Parses a scene, reading the file named on its `use` line (if any) with `resolve`.
+pub fn parse_dsl_with(
+    input: &str,
+    resolve: &mut dyn FnMut(&str) -> Result<String, String>,
+) -> Result<World, MotorError> {
     let mut world = World::new();
     let mut ids: HashSet<String> = HashSet::new();
+    // A local `def` or an `e` line was seen: `use` must come before them.
+    let mut seen_local = false;
 
     for (idx, raw_line) in input.lines().enumerate() {
         let line_num = idx + 1;
@@ -62,20 +76,42 @@ pub fn parse_dsl(input: &str) -> Result<World, MotorError> {
                 }
                 world.vars.push(var);
             }
+            "use" => {
+                if seen_local {
+                    return Err(MotorError::ParseError {
+                        line: line_num,
+                        msg: "use must come before 'def' and 'e' lines".to_string(),
+                    });
+                }
+                parse_use(&tokens[1..], &mut world, resolve).map_err(|msg| {
+                    MotorError::ParseError {
+                        line: line_num,
+                        msg,
+                    }
+                })?;
+            }
             "def" => {
+                seen_local = true;
                 let def = parse_def_tokens(&tokens[1..]).map_err(|msg| MotorError::ParseError {
                     line: line_num,
                     msg,
                 })?;
-                if world.element(&def.name).is_some() {
+                if let Some(old) = world.element(&def.name) {
+                    let msg = match (&world.library, old.shared) {
+                        (Some(lib), true) => {
+                            format!("element '{}' is already in {}", def.name, lib.file)
+                        }
+                        _ => format!("element '{}' defined twice", def.name),
+                    };
                     return Err(MotorError::ParseError {
                         line: line_num,
-                        msg: format!("element '{}' defined twice", def.name),
+                        msg,
                     });
                 }
                 world.elements.push(def);
             }
             "e" => {
+                seen_local = true;
                 let entity = parse_entity_tokens(&tokens[1..], &world.elements).map_err(|msg| {
                     MotorError::ParseError {
                         line: line_num,
@@ -102,7 +138,7 @@ pub fn parse_dsl(input: &str) -> Result<World, MotorError> {
                 return Err(MotorError::ParseError {
                     line: line_num,
                     msg: format!(
-                        "unexpected keyword '{other}', expected 'scene', 'var', 'def', 'e' or 'on'"
+                        "unexpected keyword '{other}', expected 'scene', 'use', 'var', 'def', 'e' or 'on'"
                     ),
                 });
             }
@@ -113,14 +149,53 @@ pub fn parse_dsl(input: &str) -> Result<World, MotorError> {
     Ok(world)
 }
 
-/// Serializes the entire `World` to Orbit Engine DSL v0.1 format.
-pub fn serialize_dsl(world: &World) -> String {
-    serialize_dsl_filtered(world, None)
+/// Handles `use <file>.dsl [names…]` (tokens after `use`): loads the shared elements. The
+/// optional names (written by the agents' view) must all be in the file.
+fn parse_use(
+    tokens: &[String],
+    world: &mut World,
+    resolve: &mut dyn FnMut(&str) -> Result<String, String>,
+) -> Result<(), String> {
+    if world.library.is_some() {
+        return Err("'use' can only appear once".to_string());
+    }
+    let file = tokens
+        .first()
+        .ok_or_else(|| "use requires '<file>.dsl'".to_string())?;
+    validate_library_name(file)?;
+    let text = resolve(file)?;
+    for def in parse_library(file, &text)? {
+        if world.element(&def.name).is_some() {
+            return Err(format!("element '{}' defined twice in {file}", def.name));
+        }
+        world.elements.push(def);
+    }
+    for name in &tokens[1..] {
+        if !world.element(name).is_some_and(|d| d.shared) {
+            return Err(format!("'{name}' is not in {file}"));
+        }
+    }
+    world.library = Some(Library {
+        file: file.clone(),
+        removed: Vec::new(),
+    });
+    Ok(())
 }
 
-/// Serializes the `World` to Orbit Engine DSL v0.1 format, optionally filtering entities
-/// whose `id` or `tags` contain `filter`. Always includes the `scene` header.
+/// Serializes the `World` as its scene file: shared elements stay in their own file (see
+/// [`crate::library::serialize_library`]) and only the `use` line names it.
+pub fn serialize_dsl(world: &World) -> String {
+    serialize(world, None, false)
+}
+
+/// Serializes the `World` for reading (agents' `get_dsl_slice`), optionally filtering entities
+/// whose `id` or `tags` contain `filter`. Always includes the `scene` header. Unlike the
+/// scene file it shows every element; the unfiltered `use` line names the shared ones.
 pub fn serialize_dsl_filtered(world: &World, filter: Option<&str>) -> String {
+    serialize(world, filter, true)
+}
+
+fn serialize(world: &World, filter: Option<&str>, view: bool) -> String {
     let mut lines = Vec::new();
     let mode_str = match world.config.mode {
         SceneMode::D2 => "2d",
@@ -132,6 +207,16 @@ pub fn serialize_dsl_filtered(world: &World, filter: Option<&str>) -> String {
         mode_str,
         format_hex_color(world.config.bg)
     ));
+    if let (Some(lib), None) = (&world.library, filter) {
+        let mut line = format!("use {}", lib.file);
+        if view {
+            for def in world.elements.iter().filter(|d| d.shared) {
+                line.push(' ');
+                line.push_str(&def.name);
+            }
+        }
+        lines.push(line);
+    }
     if filter.is_none() {
         lines.extend(world.vars.iter().map(format_var));
     }
@@ -153,6 +238,9 @@ pub fn serialize_dsl_filtered(world: &World, filter: Option<&str>) -> String {
         let used = entities
             .iter()
             .any(|e| e.element.as_deref() == Some(def.name.as_str()));
+        if def.shared && !view {
+            continue;
+        }
         if filter.is_none() || used {
             lines.push(format_def(def));
         }

@@ -74,6 +74,19 @@ pub fn ui(ui: &mut egui::Ui) {
     );
     section(
         ui,
+        "Elementos compartidos",
+        &[
+            "En Elementos, «Compartir con todas las escenas» guarda el elemento en elementos.dsl, \
+             junto a la escena. Un cambio en él se ve en todos los niveles.",
+            "En otra escena, «Usar los elementos compartidos del juego» los trae. Las escenas \
+             nuevas ya los usan.",
+            "Cada copia conserva sus propios ajustes, como siempre.",
+            "Un elemento compartido que usan otras escenas no se borra hasta que quites allí \
+             sus copias.",
+        ],
+    );
+    section(
+        ui,
         "Elementos e imágenes",
         &[
             "Un elemento (héroe, enemigo, moneda…) se define una vez y se coloca muchas veces: \

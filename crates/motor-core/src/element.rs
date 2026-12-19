@@ -25,6 +25,7 @@ impl ElementDef {
             controller: e.controller.is_some(),
             hp: e.hp.map(|h| h.max),
             tags: e.tags.clone(),
+            shared: false,
         }
     }
 

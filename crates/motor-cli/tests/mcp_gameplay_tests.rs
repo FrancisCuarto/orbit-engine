@@ -213,3 +213,30 @@ fn load_scene_tells_about_the_project_and_simulate_follows_goto() {
     let text = s.call_text("load_scene", json!({ "path": plain }));
     assert!(!text.contains("project"), "{text}");
 }
+
+#[test]
+fn save_scene_writes_the_library() {
+    let dir = std::env::temp_dir().join(format!("orbit_mcp_lib_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("elementos.dsl"), "def moneda @circle(0.3)\n").unwrap();
+    std::fs::write(
+        dir.join("a.dsl"),
+        "scene a mode=2d\nuse elementos.dsl\ndef cofre @rect(1,1)\ne m :moneda at(0,0)\n",
+    )
+    .unwrap();
+
+    let mut s = Session::start();
+    s.rpc("initialize", json!({}));
+    s.call_text("load_scene", json!({ "path": dir.join("a.dsl") }));
+    let view = s.call_text("get_dsl_slice", json!({}));
+    assert!(view.contains("use elementos.dsl moneda"), "{view}");
+    s.call_text("apply_patch", json!({ "patch_str": "share cofre" }));
+    let text = s.call_text("save_scene", json!({ "path": dir.join("a.dsl") }));
+    assert!(text.contains("elementos.dsl"), "{text}");
+    let lib = std::fs::read_to_string(dir.join("elementos.dsl")).unwrap();
+    assert_eq!(lib, "def moneda @circle(0.3)\ndef cofre @rect(1,1)\n");
+    assert!(!std::fs::read_to_string(dir.join("a.dsl"))
+        .unwrap()
+        .contains("def "));
+}

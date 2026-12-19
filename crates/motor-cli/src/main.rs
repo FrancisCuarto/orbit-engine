@@ -1,12 +1,13 @@
 mod mcp;
 
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 use motor_core::project::{simulate_game, DirSource, MemSource, SceneSource};
-use motor_core::{inspect_world_summary, parse_dsl, probe_spatial, InputScript, PROJECT_FILE};
+use motor_core::{
+    inspect_world_summary, probe_spatial, read_scene_file, InputScript, PROJECT_FILE,
+};
 
 const DEFAULT_DT: f32 = 1.0 / 60.0;
 
@@ -96,18 +97,10 @@ fn run_scene(file: &Path, ticks: u32, inputs: Option<&str>) -> ExitCode {
         _ => file.to_path_buf(),
     };
 
-    let dsl = match fs::read_to_string(file) {
-        Ok(content) => content,
-        Err(e) => {
-            eprintln!("failed to read '{}': {e}", file.display());
-            return ExitCode::FAILURE;
-        }
-    };
-
-    let mut world = match parse_dsl(&dsl) {
+    let mut world = match read_scene_file(file) {
         Ok(w) => w,
         Err(e) => {
-            eprintln!("failed to parse '{}': {e}", file.display());
+            eprintln!("failed to load '{}': {e}", file.display());
             return ExitCode::FAILURE;
         }
     };

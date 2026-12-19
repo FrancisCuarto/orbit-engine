@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 
 use glam::Vec3;
 
-use crate::dsl::parse_dsl;
+use crate::dsl::parse_dsl_with;
+use crate::library::{is_library_file, read_scene_file};
 use crate::logic::{format_action, validate_var_name};
 use crate::sim::{step, InputScript};
 use crate::types::{Entity, GameStatus, GotoRequest, InputState, RuleAction, SimEvent, World};
@@ -123,7 +124,15 @@ impl SceneSource for MemSource {
             .iter()
             .find(|(n, _)| n == scene)
             .ok_or_else(|| format!("scene '{scene}' not found"))?;
-        parse_dsl(text).map_err(|e| format!("scene '{scene}': {e}"))
+        parse_dsl_with(text, &mut |file| {
+            let stem = file.strip_suffix(".dsl").unwrap_or(file);
+            self.scenes
+                .iter()
+                .find(|(n, _)| n == stem)
+                .map(|(_, t)| t.clone())
+                .ok_or_else(|| format!("{file} not found next to the scene"))
+        })
+        .map_err(|e| format!("scene '{scene}': {e}"))
     }
 
     fn keep(&self) -> &[String] {
@@ -180,6 +189,10 @@ impl DirSource {
             .filter_map(|e| {
                 let name = e.file_name().into_string().ok()?;
                 let stem = name.strip_suffix(".dsl")?;
+                let text = std::fs::read_to_string(e.path()).unwrap_or_default();
+                if is_library_file(&name, &text) {
+                    return None;
+                }
                 validate_scene_ref(stem).ok()
             })
             .collect();
@@ -192,14 +205,10 @@ impl SceneSource for DirSource {
     fn load(&self, scene: &str) -> Result<World, String> {
         let scene = validate_scene_ref(scene)?;
         let path = self.dir.join(format!("{scene}.dsl"));
-        let text = std::fs::read_to_string(&path).map_err(|e| {
-            if e.kind() == std::io::ErrorKind::NotFound {
-                format!("scene '{scene}' not found ({scene}.dsl)")
-            } else {
-                format!("cannot read {scene}.dsl: {e}")
-            }
-        })?;
-        parse_dsl(&text).map_err(|e| format!("scene '{scene}': {e}"))
+        if !path.is_file() {
+            return Err(format!("scene '{scene}' not found ({scene}.dsl)"));
+        }
+        read_scene_file(&path).map_err(|e| format!("scene '{scene}': {e}"))
     }
 
     fn keep(&self) -> &[String] {
