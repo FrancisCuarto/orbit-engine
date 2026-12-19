@@ -1,0 +1,10 @@
+Crea un juego de plataformas 2D en esta carpeta. Requisitos (unidades abstractas, y hacia arriba):
+- Suelo de x=-9 a x=9, con su cara superior en y=0.
+- Jugador de 1x1 que empieza apoyado en el suelo en x=-7; se mueve a izquierda y derecha y salta.
+- Una plataforma fija de 3x0.5 centrada en (-3, 2).
+- Una plataforma móvil de 3x0.5 que va y viene entre (0, 3) y (4, 3).
+- Pinchos (peligro) de 1x0.5 sobre el suelo en x=1: tocarlos es perder.
+- Meta de 1x1 sobre el suelo en x=7: tocarla es ganar.
+- Caer fuera del nivel es perder.
+Comprueba sin interfaz gráfica, con entradas programadas, que el nivel se puede ganar y que caminar de frente contra los pinchos hace perder. Termina cuando esté comprobado.
+Al final escribe en solucion.txt cómo repetir las dos comprobaciones (comando o entradas exactas).

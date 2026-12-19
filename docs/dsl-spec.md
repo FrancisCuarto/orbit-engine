@@ -139,6 +139,11 @@ and keys `left|right|fwd|back|jump` joined by `+`:
 0-500:right,60-70:jump
 ```
 
+Over MCP, `simulate` always plays a **copy** of the scene: the scene itself never changes, so
+testing again needs no reload. `tries: ["0-599:right", "0-599:right,10-14:jump"]` runs several
+scripts from the same start in one call and returns one line per try. Every result ends with
+where each `+ctrl_basic` entity stopped, e.g. `; end: player pos=(-3,0.5) grounded=true`.
+
 ## 6. Examples
 A 3D scene with plain entities:
 ```text

@@ -80,7 +80,7 @@ fn apply_patch_error_leaves_world_untouched() {
 
 #[test]
 fn simulate_reports_the_final_status() {
-    let mut world = parse_dsl(
+    let world = parse_dsl(
         "scene t mode=2d\n\
          e floor @rect(10,1) at(0,-0.5) +static +col\n\
          e player @rect(1,1) at(0,3) +dyn +col +ctrl_basic\n\
@@ -88,7 +88,77 @@ fn simulate_reports_the_final_status() {
          on goal -> win\n",
     )
     .unwrap();
-    let report = simulate(&mut world, &json!({"ticks": 300})).unwrap();
+    let report = simulate(&world, &json!({"ticks": 300})).unwrap();
     assert_eq!(report.status, GameStatus::Won);
     assert!(report.text.starts_with("sim: +"), "{}", report.text);
+}
+
+const RUNWAY: &str = "scene t mode=2d\n\
+     e floor @rect(10,1) at(0,-0.5) +static +col\n\
+     e player @rect(1,1) at(-3,0.5) +dyn +col +ctrl_basic\n\
+     e goal @rect(1,1) at(3,0.5) +goal\n\
+     on goal -> win\n\
+     on oob -> lose\n";
+
+#[test]
+fn simulate_leaves_the_scene_unchanged() {
+    let world = parse_dsl(RUNWAY).unwrap();
+    let before = world.clone();
+    let report = simulate(&world, &json!({"ticks": 300, "inputs": "0-299:right"})).unwrap();
+    assert_eq!(report.status, GameStatus::Won);
+    assert_eq!(world, before);
+}
+
+#[test]
+fn simulate_says_where_the_player_ended() {
+    let world = parse_dsl(RUNWAY).unwrap();
+    let report = simulate(&world, &json!({"ticks": 10})).unwrap();
+    assert!(
+        report.text.contains("player pos=(-3,0.5"),
+        "{}",
+        report.text
+    );
+    assert!(report.text.contains("grounded=true"), "{}", report.text);
+}
+
+#[test]
+fn simulate_runs_several_tries_from_the_same_start() {
+    let world = parse_dsl(RUNWAY).unwrap();
+    let report = simulate(
+        &world,
+        &json!({"ticks": 600, "tries": ["0-599:right", "0-599:left", ""]}),
+    )
+    .unwrap();
+    let lines: Vec<&str> = report.text.lines().collect();
+    assert_eq!(lines.len(), 3, "{}", report.text);
+    assert!(
+        lines[0].starts_with("try1 [0-599:right] status=won"),
+        "{}",
+        lines[0]
+    );
+    assert!(lines[0].contains("goal(player->goal)"), "{}", lines[0]);
+    assert!(lines[1].contains("status=lost"), "{}", lines[1]);
+    assert!(lines[1].contains("oob(player)"), "{}", lines[1]);
+    assert!(
+        lines[2].starts_with("try3 [none] status=playing"),
+        "{}",
+        lines[2]
+    );
+    assert!(
+        !report.text.contains("overlap("),
+        "tries stay short: {}",
+        report.text
+    );
+}
+
+#[test]
+fn simulate_rejects_bad_tries() {
+    let world = parse_dsl(RUNWAY).unwrap();
+    let many: Vec<String> = (0..21).map(|_| "0:right".to_string()).collect();
+    let err = simulate(&world, &json!({"ticks": 5, "tries": many})).unwrap_err();
+    assert!(err.contains("20"), "{err}");
+    let err = simulate(&world, &json!({"ticks": 5, "tries": ["0-x:right"]})).unwrap_err();
+    assert!(err.contains("try1"), "{err}");
+    let err = simulate(&world, &json!({"ticks": 5, "tries": [3]})).unwrap_err();
+    assert!(err.contains("tries"), "{err}");
 }

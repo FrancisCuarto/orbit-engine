@@ -117,7 +117,7 @@ e goal @sphere(0.8) at(6,1.2,0) col(#ffd166) +static +col +goal";
         "probe missing plat1: {probe_text}"
     );
 
-    // 5. Patch goal to overlap player and verify GoalReached event on next simulate
+    // 5. Patch goal where the player lands and verify GoalReached (simulate starts from the scene)
     let goal_patch_resp = send_rpc(
         &mut stdin,
         &mut reader,
@@ -142,7 +142,7 @@ e goal @sphere(0.8) at(6,1.2,0) col(#ffd166) +static +col +goal";
             "method": "tools/call",
             "params": {
                 "name": "simulate",
-                "arguments": { "ticks": 5 }
+                "arguments": { "ticks": 120 }
             }
         }),
     );
