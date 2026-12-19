@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use motor_agent::ToolOutcome;
+use motor_core::project::SceneSource;
 use motor_core::World;
 use serde_json::Value;
 
@@ -16,6 +17,10 @@ pub trait StudioTools {
     fn assets_dir(&self) -> Option<PathBuf>;
     /// The folder that holds the person's notes (next to the scene).
     fn feedback_dir(&self) -> Option<PathBuf>;
+    /// The other scenes of the game (the scene's folder), so play-tests follow `goto`.
+    fn scenes(&self) -> Option<&dyn SceneSource> {
+        None
+    }
 }
 
 /// Runs one of the assistant's tools. Scene changes go through the reply's undo group; tests
@@ -33,7 +38,9 @@ pub fn execute_tool(
                 .group_apply(patch)
                 .map_err(|e| format!("patch error: {e}"))
         }),
-        "simulate" => motor_tools::simulate(session.world(), input).map(|report| report.text),
+        "simulate" => {
+            motor_tools::simulate(session.world(), input, tools.scenes()).map(|report| report.text)
+        }
         "get_entity" => motor_tools::get_entity(session.world(), input),
         "probe_spatial" => Ok(motor_tools::probe(session.world())),
         "list_assets" => Ok(match tools.assets_dir() {
@@ -72,5 +79,47 @@ fn error(text: String) -> ToolOutcome {
         text,
         image_png: None,
         is_error: true,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use motor_core::parse_dsl;
+    use motor_core::project::MemSource;
+    use serde_json::json;
+
+    struct Folder(MemSource);
+
+    impl StudioTools for Folder {
+        fn capture(&mut self, _world: &World) -> Result<Vec<u8>, String> {
+            Err("no GPU".into())
+        }
+        fn assets_dir(&self) -> Option<PathBuf> {
+            None
+        }
+        fn feedback_dir(&self) -> Option<PathBuf> {
+            None
+        }
+        fn scenes(&self) -> Option<&dyn SceneSource> {
+            Some(&self.0)
+        }
+    }
+
+    #[test]
+    fn assistant_play_tests_follow_goto() {
+        let a = "scene a mode=2d\non start -> goto(b)";
+        let mut tools = Folder(MemSource {
+            scenes: vec![("a".into(), a.into()), ("b".into(), "scene b".into())],
+            keep: vec![],
+        });
+        let mut session = EditSession::new(parse_dsl(a).unwrap());
+        let out = execute_tool("simulate", &json!({"ticks": 3}), &mut session, &mut tools);
+        assert!(out.text.contains("scene(b)"), "{}", out.text);
+        assert_eq!(
+            session.world().config.name,
+            "a",
+            "the scene itself never changes"
+        );
     }
 }

@@ -92,6 +92,7 @@ an id.
 | `p(x <p tokens>)` | apply an entity patch (§4) in the running game, e.g. `p(puerta -col)` |
 | `hurt(x [n])` | take `n` (default 1) health unless invulnerable; 1 s invulnerability |
 | `heal(x [n])` | give `n` (default 1) health, up to the maximum |
+| `goto(scene [at=id])` | after this tick, the game moves to another scene of its folder (§3e) |
 
 An action that cannot run in the game (e.g. the entity was destroyed) is skipped and reported
 as `failed(<event>: <reason>)`; the game goes on.
@@ -161,6 +162,41 @@ img(<file>.png [frames=N] [fps=F])
 - If the file is missing or is not a valid PNG, the entity is drawn with its shape and color
   and the renderer reports the file as missing. Physics never depends on the image.
 
+## 3e. Several Scenes: `goto` and `proyecto.orbit`
+A game can be several `.dsl` files in one folder (levels, rooms, an end screen), sharing that
+folder's `assets/`. Each scene still opens and plays on its own.
+
+- **Scene names** are file names without `.dsl`: `goto(nivel2)` loads `nivel2.dsl` from the
+  same folder. Letters, digits, `_` and `-` only (no folders); `goto(nivel2.dsl)` is accepted
+  and written as `goto(nivel2)`.
+- `goto(nivel2 at=puerta)` also places every `+ctrl_basic` entity of the new scene on the
+  entity `puerta` of that scene (it becomes their respawn point too).
+- The change happens **after the tick**; if several `goto` run in one tick, the last one wins.
+  The new scene starts from its file (tick 0, so its `timer`s count from the entry). Going to
+  the current scene restarts it. A game already won or lost does not change scene.
+- If the scene does not exist, does not parse, or lacks the `at` entity, the game stays
+  where it is and reports `failed(goto(nivel2): <reason>)`.
+
+The optional **project file** `proyecto.orbit`, in the same folder, names the game, its first
+scene and what carries over from one scene to the next:
+```text
+# comments start with #
+game La_isla_del_faro start=nivel1
+keep monedas hp
+```
+- `game <name> start=<scene>`: required, once. Use `_` instead of spaces in the name.
+- `keep <name>...`: variables whose value passes to the next scene (clamped to its `max`);
+  `hp` is the health of the player (`+ctrl_basic` with `+hp`). A kept variable the next scene
+  does not declare waits for the next scene that does. Without `keep`, every scene starts from
+  its own values.
+
+Agents: `load_scene` adds one line when the scene is part of a project, e.g.
+`project La_isla_del_faro start=nivel1 keep=monedas,hp scenes=fin,nivel1,nivel2`, followed by
+`; warn: ...` for scenes that do not exist, missing entry points or kept variables no scene
+declares. `simulate` follows `goto` into the folder's scenes and lists `scene(<name>)`; a
+scene that was never loaded from or saved to a file cannot follow it and says
+`goto(...) not followed`. `motor-cli run proyecto.orbit` plays the game from its start scene.
+
 ## 4. Atomic Patches (`apply_patch`)
 AI agents modify the world using atomic one-line commands (or multi-line patch batches):
 - **Add entity:** `e <id> @<primitive>(...) at(...) ...`
@@ -204,7 +240,8 @@ scripts from the same start in one call and returns one line per try. Every resu
 where each `+ctrl_basic` entity stopped, e.g. `; end: player pos=(-3,0.5) grounded=true`.
 
 Rule effects are listed compactly: `var(monedas=3)` (last value only), `destroyed(id)`,
-`spawned(id)`, `interact(a->b)`, `hurt(id 2/3)`, `dead(id)`, `failed(<event>: <reason>)`.
+`spawned(id)`, `interact(a->b)`, `hurt(id 2/3)`, `dead(id)`, `failed(<event>: <reason>)`,
+`scene(<name>)` (moved to another scene).
 `inspect_world_summary` adds ` vars:monedas=2,tiempo=28` and `get_entity` adds ` hp=2/3`
 (and ` invuln` while invulnerable).
 

@@ -1,0 +1,4 @@
+# Orbit Engine: a game made of three scenes. Run it from the start scene with
+#   motor-cli run examples/proyecto/proyecto.orbit
+game Ejemplo_de_niveles start=nivel1
+keep monedas hp

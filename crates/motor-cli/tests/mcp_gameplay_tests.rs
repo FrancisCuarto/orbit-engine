@@ -189,3 +189,27 @@ fn sprites_via_mcp() {
     assert!(entity.contains("element=heroe"), "{entity}");
     std::fs::remove_dir_all(&dir).ok();
 }
+
+#[test]
+fn load_scene_tells_about_the_project_and_simulate_follows_goto() {
+    let examples = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+    let mut s = Session::start();
+    s.rpc("initialize", json!({}));
+
+    let level = examples.join("proyecto/nivel1.dsl");
+    let text = s.call_text("load_scene", json!({ "path": level }));
+    assert!(
+        text.contains(
+            "project Ejemplo_de_niveles start=nivel1 keep=monedas,hp scenes=fin,nivel1,nivel2"
+        ),
+        "{text}"
+    );
+    assert!(!text.contains("warn"), "{text}");
+    let text = s.call_text("simulate", json!({ "ticks": 200, "inputs": "0-199:right" }));
+    assert!(text.contains("scene(nivel2)"), "{text}");
+
+    // A scene outside any project answers as before.
+    let plain = examples.join("logica/monedas.dsl");
+    let text = s.call_text("load_scene", json!({ "path": plain }));
+    assert!(!text.contains("project"), "{text}");
+}

@@ -349,6 +349,11 @@ pub enum RuleAction {
     },
     Hurt(Target, u32),
     Heal(Target, u32),
+    /// `goto(<scene>[ at=<id>])`: after this tick, the game moves to another scene.
+    Goto {
+        scene: String,
+        at: Option<String>,
+    },
 }
 
 /// `on <event> -> <action>, <action>…`. At most one rule per event.
@@ -418,6 +423,10 @@ pub enum SimEvent {
         entity: String,
     },
     /// A rule action could not run (the rule is named by its event).
+    /// The game moved to another scene (`goto`).
+    SceneChanged {
+        scene: String,
+    },
     ActionFailed {
         rule: String,
         msg: String,
@@ -435,6 +444,22 @@ pub struct LogicState {
     pub prev_act: bool,
     /// Entities that ran out of health too late in a tick for `dead` rules; handled next tick.
     pub pending_dead: Vec<String>,
+    /// Scene change asked for by a `goto` action this tick (the last one wins).
+    #[serde(default)]
+    pub goto: Option<GotoRequest>,
+    /// Kept variables (`keep`) the current scene does not declare, waiting for one that does.
+    #[serde(default)]
+    pub carried: Vec<(String, f32)>,
+    /// The player's kept health, when the current scene's player has no `+hp`.
+    #[serde(default)]
+    pub carried_hp: Option<u32>,
+}
+
+/// A pending `goto(<scene>[ at=<id>])`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GotoRequest {
+    pub scene: String,
+    pub at: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
