@@ -41,3 +41,26 @@ fn run_scene_follows_goto() {
     let out = run("nivel1.dsl", "0-299:right");
     assert!(out.contains("scene(nivel2)"), "{out}");
 }
+
+#[test]
+fn broken_project_file_does_not_block_a_scene() {
+    let dir = std::env::temp_dir().join(format!("orbit_cli_broken_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("proyecto.orbit"), "esto no es un proyecto\n").unwrap();
+    std::fs::write(dir.join("a.dsl"), "scene a mode=2d\non start -> win\n").unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_motor-cli"))
+        .arg("run")
+        .arg(dir.join("a.dsl"))
+        .args(["--ticks", "5"])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(String::from_utf8_lossy(&out.stdout).contains("status=won"));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("proyecto.orbit"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
