@@ -5,10 +5,12 @@ use glam::{Vec2, Vec3};
 use crate::assets::validate_asset_path;
 use crate::element::{override_tokens, validate_element_name};
 use crate::error::MotorError;
-use crate::logic::{format_var, parse_var_tokens, VarLine};
+use crate::logic::{
+    format_rule, format_var, parse_rule, parse_var_tokens, validate_rules, VarLine,
+};
 use crate::types::{
-    BasicController, ElementDef, Entity, Health, Patrol, Rule, RuleAction, RuleEvent, SceneConfig,
-    SceneMode, Shape, Sprite, World,
+    BasicController, ElementDef, Entity, Health, Patrol, Rule, SceneConfig, SceneMode, Shape,
+    Sprite, World,
 };
 
 /// Parses an Orbit Engine DSL v0.1 string into a `World`.
@@ -86,13 +88,13 @@ pub fn parse_dsl(input: &str) -> Result<World, MotorError> {
                 world.entities.push(entity);
             }
             "on" => {
-                let (event, action) =
-                    parse_rule_tokens(&tokens[1..]).map_err(|msg| MotorError::ParseError {
+                let (event, actions) =
+                    parse_rule(&tokens[1..]).map_err(|msg| MotorError::ParseError {
                         line: line_num,
                         msg,
                     })?;
-                match action {
-                    Some(action) => world.set_rule(Rule { event, action }),
+                match actions {
+                    Some(actions) => world.set_rule(Rule { event, actions }),
                     None => world.rules.retain(|r| r.event != event),
                 }
             }
@@ -107,6 +109,7 @@ pub fn parse_dsl(input: &str) -> Result<World, MotorError> {
         }
     }
 
+    validate_rules(&world).map_err(MotorError::RuleError)?;
     Ok(world)
 }
 
@@ -159,66 +162,10 @@ pub fn serialize_dsl_filtered(world: &World, filter: Option<&str>) -> String {
     }
 
     if filter.is_none() {
-        for rule in &world.rules {
-            lines.push(format!(
-                "on {} -> {}",
-                rule_event_str(rule.event),
-                rule_action_str(rule.action)
-            ));
-        }
+        lines.extend(world.rules.iter().map(format_rule));
     }
 
     lines.join("\n")
-}
-
-pub(crate) fn rule_event_str(e: RuleEvent) -> &'static str {
-    match e {
-        RuleEvent::Goal => "goal",
-        RuleEvent::Hazard => "hazard",
-        RuleEvent::Oob => "oob",
-    }
-}
-
-pub(crate) fn rule_action_str(a: RuleAction) -> &'static str {
-    match a {
-        RuleAction::Win => "win",
-        RuleAction::Lose => "lose",
-        RuleAction::Respawn => "respawn",
-    }
-}
-
-/// Parses `<event> -> <action>` (tokens after `on`). Action `none` returns `None` (remove rule).
-pub(crate) fn parse_rule_tokens(
-    tokens: &[String],
-) -> Result<(RuleEvent, Option<RuleAction>), String> {
-    let [event, arrow, action] = tokens else {
-        return Err("rule requires 'on <goal|hazard|oob> -> <win|lose|respawn|none>'".to_string());
-    };
-    if arrow != "->" {
-        return Err(format!("expected '->' in rule, got '{arrow}'"));
-    }
-    let event = match event.as_str() {
-        "goal" => RuleEvent::Goal,
-        "hazard" => RuleEvent::Hazard,
-        "oob" => RuleEvent::Oob,
-        other => {
-            return Err(format!(
-                "unknown rule event '{other}', expected goal|hazard|oob"
-            ))
-        }
-    };
-    let action = match action.as_str() {
-        "win" => Some(RuleAction::Win),
-        "lose" => Some(RuleAction::Lose),
-        "respawn" => Some(RuleAction::Respawn),
-        "none" => None,
-        other => {
-            return Err(format!(
-                "unknown rule action '{other}', expected win|lose|respawn|none"
-            ))
-        }
-    };
-    Ok((event, action))
 }
 
 /// Splits a DSL line into tokens, keeping parenthesized expressions together.

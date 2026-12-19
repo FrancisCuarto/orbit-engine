@@ -1,7 +1,7 @@
 use glam::Vec3;
 
 use crate::types::{
-    Entity, GameStatus, InputState, RuleAction, RuleEvent, SceneMode, SimEvent, World,
+    Entity, GameStatus, InputState, RuleAction, RuleEvent, SceneMode, SimEvent, Target, World,
 };
 
 const GRAVITY: f32 = -9.81;
@@ -359,35 +359,38 @@ fn apply_rules(world: &mut World) {
 
     let mut respawned: Vec<String> = Vec::new();
     for (event, entity_id) in triggers {
-        let Some(action) = world.rule_for(event) else {
+        let Some(rule) = world.rule_for(&event) else {
             continue;
         };
-        match action {
-            RuleAction::Win | RuleAction::Lose => {
-                if world.status == GameStatus::Playing {
-                    world.status = if action == RuleAction::Win {
-                        GameStatus::Won
-                    } else {
-                        GameStatus::Lost
-                    };
-                    world.events.push(SimEvent::GameOver {
-                        status: world.status,
-                    });
+        for action in rule.actions.clone() {
+            match action {
+                RuleAction::Win | RuleAction::Lose => {
+                    if world.status == GameStatus::Playing {
+                        world.status = if action == RuleAction::Win {
+                            GameStatus::Won
+                        } else {
+                            GameStatus::Lost
+                        };
+                        world.events.push(SimEvent::GameOver {
+                            status: world.status,
+                        });
+                    }
                 }
-            }
-            RuleAction::Respawn => {
-                if respawned.contains(&entity_id) {
-                    continue;
+                RuleAction::Respawn(None | Some(Target::This)) => {
+                    if respawned.contains(&entity_id) {
+                        continue;
+                    }
+                    if let Some(e) = world.get_entity_mut(&entity_id) {
+                        e.transform.pos = e.spawn;
+                        e.physics.velocity = Vec3::ZERO;
+                        e.physics.grounded = false;
+                        world.events.push(SimEvent::Respawned {
+                            entity: entity_id.clone(),
+                        });
+                        respawned.push(entity_id.clone());
+                    }
                 }
-                if let Some(e) = world.get_entity_mut(&entity_id) {
-                    e.transform.pos = e.spawn;
-                    e.physics.velocity = Vec3::ZERO;
-                    e.physics.grounded = false;
-                    world.events.push(SimEvent::Respawned {
-                        entity: entity_id.clone(),
-                    });
-                    respawned.push(entity_id);
-                }
+                _ => {}
             }
         }
     }

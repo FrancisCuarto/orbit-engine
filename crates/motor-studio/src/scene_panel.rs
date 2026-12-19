@@ -414,18 +414,25 @@ fn rules(ui: &mut egui::Ui, session: &mut EditSession, status: &mut String) {
                 (RuleEvent::Oob, "Al caerse"),
             ] {
                 ui.label(label);
-                let current = session.world().rule_for(event);
-                let mut choice = current;
+                let current = session
+                    .world()
+                    .rule_for(&event)
+                    .and_then(|r| match &r.actions[..] {
+                        [a] => Some(a.clone()),
+                        _ => None,
+                    });
+                let mut choice = current.clone();
                 egui::ComboBox::from_id_salt(("rule", label))
-                    .selected_text(action_label(choice))
+                    .selected_text(action_label(choice.as_ref()))
                     .show_ui(ui, |ui| {
                         for option in [
                             None,
                             Some(RuleAction::Win),
                             Some(RuleAction::Lose),
-                            Some(RuleAction::Respawn),
+                            Some(RuleAction::Respawn(None)),
                         ] {
-                            ui.selectable_value(&mut choice, option, action_label(option));
+                            let label = action_label(option.as_ref());
+                            ui.selectable_value(&mut choice, option, label);
                         }
                     });
                 if choice != current {
@@ -442,12 +449,13 @@ fn rules(ui: &mut egui::Ui, session: &mut EditSession, status: &mut String) {
     }
 }
 
-fn action_label(action: Option<RuleAction>) -> &'static str {
+fn action_label(action: Option<&RuleAction>) -> &'static str {
     match action {
         None => "nada",
         Some(RuleAction::Win) => "ganar",
         Some(RuleAction::Lose) => "perder",
-        Some(RuleAction::Respawn) => "reaparecer",
+        Some(RuleAction::Respawn(_)) => "reaparecer",
+        Some(_) => "otra acción",
     }
 }
 

@@ -1,10 +1,10 @@
 use crate::dsl::{
     apply_look_token, parse_def_tokens, parse_entity_tokens, parse_f32, parse_hex_color, parse_pos,
-    parse_rule_tokens, parse_scene_tokens, parse_vec3, strip_func, tokenize_line,
+    parse_scene_tokens, parse_vec3, strip_func, tokenize_line,
 };
 use crate::element::rebase;
 use crate::error::MotorError;
-use crate::logic::{parse_var_tokens, VarLine};
+use crate::logic::{parse_rule, parse_var_tokens, validate_rules, VarLine};
 use crate::types::{ElementDef, Rule, World};
 
 /// Applies a single-line or multi-line patch to `world` atomically: either every line
@@ -18,7 +18,7 @@ use crate::types::{ElementDef, Rule, World};
 /// - `d <id>` (delete entity) / `d :<element>` (delete element; its copies become plain)
 /// - `var <name>=<n> [max=<n>]` / `var <name> none` (set or remove a scene variable)
 /// - `scene <name> [mode=2d|3d] [bg=#rrggbb]` (update scene config)
-/// - `on <goal|hazard|oob> -> <win|lose|respawn|none>` (set/remove gameplay rule)
+/// - `on <event> -> <action>[, <action>…]` / `on <event> -> none` (set/remove a rule)
 pub fn apply_patch(world: &mut World, patch: &str) -> Result<String, MotorError> {
     let mut staged = world.clone();
     let summary = apply_patch_in_place(&mut staged, patch)?;
@@ -135,13 +135,13 @@ fn apply_patch_in_place(world: &mut World, patch: &str) -> Result<String, MotorE
                 scene_updated = true;
             }
             "on" => {
-                let (event, action) =
-                    parse_rule_tokens(&tokens[1..]).map_err(|msg| MotorError::InvalidPatch {
+                let (event, actions) =
+                    parse_rule(&tokens[1..]).map_err(|msg| MotorError::InvalidPatch {
                         line: line_num,
                         msg,
                     })?;
-                match action {
-                    Some(action) => world.set_rule(Rule { event, action }),
+                match actions {
+                    Some(actions) => world.set_rule(Rule { event, actions }),
                     None => world.rules.retain(|r| r.event != event),
                 }
                 rules += 1;
@@ -151,6 +151,8 @@ fn apply_patch_in_place(world: &mut World, patch: &str) -> Result<String, MotorE
             }
         }
     }
+
+    validate_rules(world).map_err(MotorError::RuleError)?;
 
     let mut summary = Vec::new();
     if added > 0 {

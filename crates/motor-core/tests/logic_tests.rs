@@ -1,4 +1,4 @@
-use motor_core::{apply_patch, parse_dsl, serialize_dsl, Health, World};
+use motor_core::{apply_patch, parse_dsl, serialize_dsl, Health, RuleAction, RuleEvent, World};
 
 /// `world` survives serialize → parse unchanged (after one canonical pass, since the
 /// default background color is not exactly representable as hex).
@@ -88,4 +88,126 @@ fn hp_serializes_after_controller_before_patrol() {
         "hp goes between ctrl_basic and patrol: {out}"
     );
     assert_roundtrip(&w);
+}
+
+const RULES_BASE: &str = "scene s mode=2d\nvar monedas=0\ndef heroe @rect(1,1)\ndef moneda @circle(0.3)\ne viejo @rect(1,1) at(3,0)\ne puerta @rect(1,2) at(8,1) +col";
+
+fn with_rule(line: &str) -> String {
+    format!("{RULES_BASE}\n{line}")
+}
+
+#[test]
+fn all_rule_forms_roundtrip() {
+    for line in [
+        "on start -> set(monedas 0)",
+        "on touch(:heroe :moneda) -> destroy(other), add(monedas 1)",
+        "on touch(:heroe +pinchos) -> hurt(self)",
+        "on touch(viejo +pinchos) -> hurt(self 2)",
+        "on interact(:heroe viejo) -> heal(self)",
+        "on var(monedas>=5) -> p(puerta -col)",
+        "on var(monedas!=2) -> win",
+        "on var(monedas<1.5) -> lose",
+        "on timer(2.5) -> lose",
+        "on every(10) -> spawn(:moneda at(4,3))",
+        "on every(0.5) -> spawn(:moneda)",
+        "on dead(:heroe) -> respawn(self)",
+        "on goal -> win",
+        "on oob -> respawn",
+    ] {
+        let src = with_rule(line);
+        let world = parse_dsl(&src).unwrap_or_else(|e| panic!("{line}: {e}"));
+        let out = serialize_dsl(&world);
+        assert!(
+            out.ends_with(&format!("\n{line}")),
+            "{line} serialized as:\n{out}"
+        );
+        assert_roundtrip(&world);
+    }
+}
+
+#[test]
+fn patch_action_roundtrips() {
+    let line = "on var(monedas>=1) -> p(puerta col(#00ff00) -col), add(monedas -1)";
+    let world = parse_dsl(&with_rule(line)).unwrap();
+    assert_eq!(world.rules.len(), 1);
+    assert_eq!(world.rules[0].actions.len(), 2);
+    assert!(serialize_dsl(&world).ends_with(line));
+    assert_roundtrip(&world);
+}
+
+#[test]
+fn legacy_rule_replaced_not_duplicated() {
+    let mut w = parse_dsl(RULES_BASE).unwrap();
+    apply_patch(&mut w, "on goal -> win").unwrap();
+    apply_patch(&mut w, "on goal -> lose").unwrap();
+    assert_eq!(w.rules.len(), 1);
+    assert_eq!(w.rules[0].actions, vec![RuleAction::Lose]);
+
+    apply_patch(&mut w, "on touch(:heroe :moneda) -> win").unwrap();
+    apply_patch(&mut w, "on touch(:heroe :moneda) -> lose, add(monedas 1)").unwrap();
+    assert_eq!(w.rules.len(), 2);
+    apply_patch(&mut w, "on touch(:heroe :moneda) -> none").unwrap();
+    assert_eq!(w.rules.len(), 1);
+    assert_eq!(w.rules[0].event, RuleEvent::Goal);
+}
+
+#[test]
+fn rule_references_are_checked() {
+    for bad in [
+        "on var(nada>1) -> win",
+        "on start -> add(nada 1)",
+        "on start -> spawn(:nadie)",
+        "on touch(:nadie :moneda) -> win",
+        "on start -> destroy(fantasma)",
+        "on touch(+cualquiera fantasma) -> win",
+        "on start -> p(fantasma -col)",
+    ] {
+        let mut w = parse_dsl(RULES_BASE).unwrap();
+        let before = w.clone();
+        assert!(apply_patch(&mut w, bad).is_err(), "{bad} should fail");
+        assert_eq!(w, before, "{bad} left the world untouched");
+        assert!(
+            parse_dsl(&with_rule(bad)).is_err(),
+            "{bad} fails in files too"
+        );
+    }
+    let mut w = parse_dsl(RULES_BASE).unwrap();
+    apply_patch(&mut w, "on touch(+cualquiera +otra) -> win").unwrap();
+    // A patch may declare a variable after the rule that uses it.
+    apply_patch(&mut w, "on start -> add(vidas 1)\nvar vidas=3").unwrap();
+}
+
+#[test]
+fn cannot_delete_what_a_rule_uses() {
+    let mut w = parse_dsl(&with_rule(
+        "on var(monedas>=5) -> win\non touch(:moneda viejo) -> win",
+    ))
+    .unwrap();
+    let err = apply_patch(&mut w, "var monedas none")
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("on var(monedas>=5)"), "{err}");
+    let err = apply_patch(&mut w, "d :moneda").unwrap_err().to_string();
+    assert!(err.contains("on touch(:moneda viejo)"), "{err}");
+    let err = apply_patch(&mut w, "d viejo").unwrap_err().to_string();
+    assert!(err.contains("on touch(:moneda viejo)"), "{err}");
+}
+
+#[test]
+fn bad_rule_syntax_errors() {
+    for bad in [
+        "on touch(:heroe) -> win",
+        "on var(monedas~5) -> win",
+        "on timer(0) -> win",
+        "on every(-1) -> win",
+        "on goal -> fly",
+        "on goal ->",
+        "on goal win",
+        "on start -> hurt(self 0)",
+        "on start -> destroy()",
+        "on start -> win,, lose",
+        "on start -> set(monedas)",
+    ] {
+        assert!(parse_dsl(&with_rule(bad)).is_err(), "{bad} should fail");
+    }
 }

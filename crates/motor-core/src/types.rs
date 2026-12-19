@@ -274,26 +274,85 @@ impl InputState {
     }
 }
 
-/// Gameplay triggers usable in `on <event> -> <action>` rules.
+/// Which entities a rule event matches: an id, `:element` copies or `+tag` holders.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Selector {
+    Id(String),
+    Element(String),
+    Tag(String),
+}
+
+/// Comparison in `var(<name><op><n>)`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CmpOp {
+    Lt,
+    Le,
+    Gt,
+    Ge,
+    Eq,
+    Ne,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct VarCond {
+    pub var: String,
+    pub op: CmpOp,
+    pub value: f32,
+}
+
+/// Gameplay triggers usable in `on <event> -> <actions>` rules.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum RuleEvent {
     Goal,
     Hazard,
     Oob,
+    Start,
+    Touch(Selector, Selector),
+    Interact(Selector, Selector),
+    Var(VarCond),
+    /// Once, after this many seconds.
+    Timer(f32),
+    /// Every this many seconds.
+    Every(f32),
+    Dead(Selector),
+}
+
+/// The entity an action works on: the event's `self`, its `other`, or a fixed id.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Target {
+    This,
+    Other,
+    Id(String),
 }
 
 /// Actions a rule can take when its event fires.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum RuleAction {
     Win,
     Lose,
-    Respawn,
+    /// `respawn` (the event's actor) or `respawn(<target>)`.
+    Respawn(Option<Target>),
+    Set(String, f32),
+    Add(String, f32),
+    Destroy(Target),
+    Spawn {
+        element: String,
+        at: Option<Vec3>,
+    },
+    /// `p(<target> <patch tokens>)`: an entity patch applied in the running game.
+    Patch {
+        target: Target,
+        tokens: Vec<String>,
+    },
+    Hurt(Target, u32),
+    Heal(Target, u32),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// `on <event> -> <action>, <action>…`. At most one rule per event.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Rule {
     pub event: RuleEvent,
-    pub action: RuleAction,
+    pub actions: Vec<RuleAction>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -326,7 +385,7 @@ pub struct World {
     pub entities: Vec<Entity>,
     pub tick: u64,
     pub events: Vec<SimEvent>,
-    /// `on <event> -> <action>` rules (at most one per event).
+    /// `on <event> -> <actions>` rules (at most one per event), in file order.
     #[serde(default)]
     pub rules: Vec<Rule>,
     #[serde(default)]
@@ -345,17 +404,17 @@ impl World {
         self.entities.iter().find(|e| e.id == id)
     }
 
-    /// Inserts or replaces the rule for `rule.event`.
+    /// Inserts the rule for `rule.event`, or replaces it in place (keeping its position, so
+    /// the evaluation order does not change).
     pub fn set_rule(&mut self, rule: Rule) {
-        self.rules.retain(|r| r.event != rule.event);
-        self.rules.push(rule);
+        match self.rules.iter_mut().find(|r| r.event == rule.event) {
+            Some(slot) => *slot = rule,
+            None => self.rules.push(rule),
+        }
     }
 
-    pub fn rule_for(&self, event: RuleEvent) -> Option<RuleAction> {
-        self.rules
-            .iter()
-            .find(|r| r.event == event)
-            .map(|r| r.action)
+    pub fn rule_for(&self, event: &RuleEvent) -> Option<&Rule> {
+        self.rules.iter().find(|r| r.event == *event)
     }
 
     pub fn var(&self, name: &str) -> Option<&Var> {

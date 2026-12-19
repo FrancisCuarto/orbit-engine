@@ -138,17 +138,11 @@ pub fn delete_patch(id: &str) -> String {
 }
 
 pub fn rule_patch(event: RuleEvent, action: Option<RuleAction>) -> String {
-    let event = match event {
-        RuleEvent::Goal => "goal",
-        RuleEvent::Hazard => "hazard",
-        RuleEvent::Oob => "oob",
-    };
-    let action = match action {
-        Some(RuleAction::Win) => "win",
-        Some(RuleAction::Lose) => "lose",
-        Some(RuleAction::Respawn) => "respawn",
-        None => "none",
-    };
+    let event = motor_core::logic::format_event(&event);
+    let action = action.map_or_else(
+        || "none".to_string(),
+        |a| motor_core::logic::format_action(&a),
+    );
     format!("on {event} -> {action}")
 }
 
@@ -296,9 +290,12 @@ mod tests {
         let mut w = world();
         apply_patch(
             &mut w,
-            &rule_patch(RuleEvent::Hazard, Some(RuleAction::Respawn)),
+            &rule_patch(RuleEvent::Hazard, Some(RuleAction::Respawn(None))),
         )
         .unwrap();
-        assert_eq!(w.rule_for(RuleEvent::Hazard), Some(RuleAction::Respawn));
+        assert_eq!(
+            w.rule_for(&RuleEvent::Hazard).unwrap().actions,
+            vec![RuleAction::Respawn(None)]
+        );
     }
 }
