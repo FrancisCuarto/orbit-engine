@@ -5,15 +5,32 @@ use glam::{Vec2, Vec3};
 use crate::assets::{validate_asset_path, validate_model_path};
 use crate::element::{override_tokens, validate_element_name};
 use crate::error::MotorError;
+use crate::library::{parse_library, validate_library_name};
+use crate::logic::{
+    format_rule, format_var, parse_rule, parse_var_tokens, validate_rules, VarLine,
+};
 use crate::types::{
-    BasicController, ElementDef, Entity, ModelFit, ModelRef, Patrol, PhysicsBody, Rule, RuleAction,
-    RuleEvent, SceneConfig, SceneMode, Shape, Sprite, World,
+    BasicController, ElementDef, Entity, Health, Library, ModelFit, ModelRef, Patrol, Rule,
+    SceneConfig, SceneMode, Shape, Sprite, World,
 };
 
-/// Parses an Orbit Engine DSL v0.1 string into a `World`.
+/// Parses an Orbit Engine DSL v0.1 string into a `World`. A `use` line fails: reading the
+/// shared elements file needs the scene's folder (see [`parse_dsl_with`]).
 pub fn parse_dsl(input: &str) -> Result<World, MotorError> {
+    parse_dsl_with(input, &mut |_| {
+        Err("use needs the scene's folder".to_string())
+    })
+}
+
+/// Parses a scene, reading the file named on its `use` line (if any) with `resolve`.
+pub fn parse_dsl_with(
+    input: &str,
+    resolve: &mut dyn FnMut(&str) -> Result<String, String>,
+) -> Result<World, MotorError> {
     let mut world = World::new();
     let mut ids: HashSet<String> = HashSet::new();
+    // A local `def` or an `e` line was seen: `use` must come before them.
+    let mut seen_local = false;
 
     for (idx, raw_line) in input.lines().enumerate() {
         let line_num = idx + 1;
@@ -39,20 +56,62 @@ pub fn parse_dsl(input: &str) -> Result<World, MotorError> {
                     }
                 })?;
             }
+            "var" => {
+                let line =
+                    parse_var_tokens(&tokens[1..]).map_err(|msg| MotorError::ParseError {
+                        line: line_num,
+                        msg,
+                    })?;
+                let VarLine::Set(var) = line else {
+                    return Err(MotorError::ParseError {
+                        line: line_num,
+                        msg: "'var <name> none' only works in patches".to_string(),
+                    });
+                };
+                if world.var(&var.name).is_some() {
+                    return Err(MotorError::ParseError {
+                        line: line_num,
+                        msg: format!("variable '{}' declared twice", var.name),
+                    });
+                }
+                world.vars.push(var);
+            }
+            "use" => {
+                if seen_local {
+                    return Err(MotorError::ParseError {
+                        line: line_num,
+                        msg: "use must come before 'def' and 'e' lines".to_string(),
+                    });
+                }
+                parse_use(&tokens[1..], &mut world, resolve).map_err(|msg| {
+                    MotorError::ParseError {
+                        line: line_num,
+                        msg,
+                    }
+                })?;
+            }
             "def" => {
+                seen_local = true;
                 let def = parse_def_tokens(&tokens[1..]).map_err(|msg| MotorError::ParseError {
                     line: line_num,
                     msg,
                 })?;
-                if world.element(&def.name).is_some() {
+                if let Some(old) = world.element(&def.name) {
+                    let msg = match (&world.library, old.shared) {
+                        (Some(lib), true) => {
+                            format!("element '{}' is already in {}", def.name, lib.file)
+                        }
+                        _ => format!("element '{}' defined twice", def.name),
+                    };
                     return Err(MotorError::ParseError {
                         line: line_num,
-                        msg: format!("element '{}' defined twice", def.name),
+                        msg,
                     });
                 }
                 world.elements.push(def);
             }
             "e" => {
+                seen_local = true;
                 let entity = parse_entity_tokens(&tokens[1..], &world.elements).map_err(|msg| {
                     MotorError::ParseError {
                         line: line_num,
@@ -65,13 +124,13 @@ pub fn parse_dsl(input: &str) -> Result<World, MotorError> {
                 world.entities.push(entity);
             }
             "on" => {
-                let (event, action) =
-                    parse_rule_tokens(&tokens[1..]).map_err(|msg| MotorError::ParseError {
+                let (event, actions) =
+                    parse_rule(&tokens[1..]).map_err(|msg| MotorError::ParseError {
                         line: line_num,
                         msg,
                     })?;
-                match action {
-                    Some(action) => world.set_rule(Rule { event, action }),
+                match actions {
+                    Some(actions) => world.set_rule(Rule { event, actions }),
                     None => world.rules.retain(|r| r.event != event),
                 }
             }
@@ -79,24 +138,64 @@ pub fn parse_dsl(input: &str) -> Result<World, MotorError> {
                 return Err(MotorError::ParseError {
                     line: line_num,
                     msg: format!(
-                        "unexpected keyword '{other}', expected 'scene', 'def', 'e' or 'on'"
+                        "unexpected keyword '{other}', expected 'scene', 'use', 'var', 'def', 'e' or 'on'"
                     ),
                 });
             }
         }
     }
 
+    validate_rules(&world).map_err(MotorError::RuleError)?;
     Ok(world)
 }
 
-/// Serializes the entire `World` to Orbit Engine DSL v0.1 format.
-pub fn serialize_dsl(world: &World) -> String {
-    serialize_dsl_filtered(world, None)
+/// Handles `use <file>.dsl [names…]` (tokens after `use`): loads the shared elements. The
+/// optional names (written by the agents' view) must all be in the file.
+fn parse_use(
+    tokens: &[String],
+    world: &mut World,
+    resolve: &mut dyn FnMut(&str) -> Result<String, String>,
+) -> Result<(), String> {
+    if world.library.is_some() {
+        return Err("'use' can only appear once".to_string());
+    }
+    let file = tokens
+        .first()
+        .ok_or_else(|| "use requires '<file>.dsl'".to_string())?;
+    validate_library_name(file)?;
+    let text = resolve(file)?;
+    for def in parse_library(file, &text)? {
+        if world.element(&def.name).is_some() {
+            return Err(format!("element '{}' defined twice in {file}", def.name));
+        }
+        world.elements.push(def);
+    }
+    for name in &tokens[1..] {
+        if !world.element(name).is_some_and(|d| d.shared) {
+            return Err(format!("'{name}' is not in {file}"));
+        }
+    }
+    world.library = Some(Library {
+        file: file.clone(),
+        removed: Vec::new(),
+    });
+    Ok(())
 }
 
-/// Serializes the `World` to Orbit Engine DSL v0.1 format, optionally filtering entities
-/// whose `id` or `tags` contain `filter`. Always includes the `scene` header.
+/// Serializes the `World` as its scene file: shared elements stay in their own file (see
+/// [`crate::library::serialize_library`]) and only the `use` line names it.
+pub fn serialize_dsl(world: &World) -> String {
+    serialize(world, None, false)
+}
+
+/// Serializes the `World` for reading (agents' `get_dsl_slice`), optionally filtering entities
+/// whose `id` or `tags` contain `filter`. Always includes the `scene` header. Unlike the
+/// scene file it shows every element; the unfiltered `use` line names the shared ones.
 pub fn serialize_dsl_filtered(world: &World, filter: Option<&str>) -> String {
+    serialize(world, filter, true)
+}
+
+fn serialize(world: &World, filter: Option<&str>, view: bool) -> String {
     let mut lines = Vec::new();
     let mode_str = match world.config.mode {
         SceneMode::D2 => "2d",
@@ -108,6 +207,19 @@ pub fn serialize_dsl_filtered(world: &World, filter: Option<&str>) -> String {
         mode_str,
         format_hex_color(world.config.bg)
     ));
+    if let (Some(lib), None) = (&world.library, filter) {
+        let mut line = format!("use {}", lib.file);
+        if view {
+            for def in world.elements.iter().filter(|d| d.shared) {
+                line.push(' ');
+                line.push_str(&def.name);
+            }
+        }
+        lines.push(line);
+    }
+    if filter.is_none() {
+        lines.extend(world.vars.iter().map(format_var));
+    }
 
     let entities: Vec<&Entity> = world
         .entities
@@ -126,6 +238,9 @@ pub fn serialize_dsl_filtered(world: &World, filter: Option<&str>) -> String {
         let used = entities
             .iter()
             .any(|e| e.element.as_deref() == Some(def.name.as_str()));
+        if def.shared && !view {
+            continue;
+        }
         if filter.is_none() || used {
             lines.push(format_def(def));
         }
@@ -135,66 +250,10 @@ pub fn serialize_dsl_filtered(world: &World, filter: Option<&str>) -> String {
     }
 
     if filter.is_none() {
-        for rule in &world.rules {
-            lines.push(format!(
-                "on {} -> {}",
-                rule_event_str(rule.event),
-                rule_action_str(rule.action)
-            ));
-        }
+        lines.extend(world.rules.iter().map(format_rule));
     }
 
     lines.join("\n")
-}
-
-pub(crate) fn rule_event_str(e: RuleEvent) -> &'static str {
-    match e {
-        RuleEvent::Goal => "goal",
-        RuleEvent::Hazard => "hazard",
-        RuleEvent::Oob => "oob",
-    }
-}
-
-pub(crate) fn rule_action_str(a: RuleAction) -> &'static str {
-    match a {
-        RuleAction::Win => "win",
-        RuleAction::Lose => "lose",
-        RuleAction::Respawn => "respawn",
-    }
-}
-
-/// Parses `<event> -> <action>` (tokens after `on`). Action `none` returns `None` (remove rule).
-pub(crate) fn parse_rule_tokens(
-    tokens: &[String],
-) -> Result<(RuleEvent, Option<RuleAction>), String> {
-    let [event, arrow, action] = tokens else {
-        return Err("rule requires 'on <goal|hazard|oob> -> <win|lose|respawn|none>'".to_string());
-    };
-    if arrow != "->" {
-        return Err(format!("expected '->' in rule, got '{arrow}'"));
-    }
-    let event = match event.as_str() {
-        "goal" => RuleEvent::Goal,
-        "hazard" => RuleEvent::Hazard,
-        "oob" => RuleEvent::Oob,
-        other => {
-            return Err(format!(
-                "unknown rule event '{other}', expected goal|hazard|oob"
-            ))
-        }
-    };
-    let action = match action.as_str() {
-        "win" => Some(RuleAction::Win),
-        "lose" => Some(RuleAction::Lose),
-        "respawn" => Some(RuleAction::Respawn),
-        "none" => None,
-        other => {
-            return Err(format!(
-                "unknown rule action '{other}', expected win|lose|respawn|none"
-            ))
-        }
-    };
-    Ok((event, action))
 }
 
 /// Splits a DSL line into tokens, keeping parenthesized expressions together.
@@ -386,6 +445,7 @@ pub fn format_def(def: &ElementDef) -> String {
             parts.push(comp.to_string());
         }
     }
+    parts.extend(def.hp.map(format_hp));
     parts.extend(def.tags.iter().map(|t| format!("+{t}")));
     parts.join(" ")
 }
@@ -407,13 +467,7 @@ pub(crate) fn apply_look_token(e: &mut Entity, tok: &str) -> Result<bool, String
     } else if tok == "-mdl" {
         e.model = None;
     } else if let Some(comp) = tok.strip_prefix('+') {
-        apply_add_component(
-            comp,
-            &mut e.physics,
-            &mut e.patrol,
-            &mut e.controller,
-            &mut e.tags,
-        )?;
+        apply_add_component(comp, e)?;
     } else if let Some(comp) = tok.strip_prefix('-') {
         apply_remove_component(e, comp)?;
     } else {
@@ -435,6 +489,7 @@ pub(crate) fn apply_remove_component(e: &mut Entity, comp: &str) -> Result<(), S
         "col" => e.physics.has_collider = false,
         "ctrl_basic" => e.controller = None,
         "patrol" => e.patrol = None,
+        "hp" => e.hp = None,
         "img" => e.sprite = None,
         "mdl" => e.model = None,
         tag => e.tags.retain(|t| t != tag),
@@ -512,16 +567,17 @@ pub fn format_sprite(s: &Sprite) -> String {
     }
 }
 
-pub(crate) fn apply_add_component(
-    comp: &str,
-    physics: &mut PhysicsBody,
-    patrol: &mut Option<Patrol>,
-    controller: &mut Option<BasicController>,
-    tags: &mut Vec<String>,
-) -> Result<(), String> {
+pub(crate) fn apply_add_component(comp: &str, e: &mut Entity) -> Result<(), String> {
     if comp.is_empty() {
         return Err("empty '+' component".to_string());
     }
+    let Entity {
+        physics,
+        patrol,
+        controller,
+        tags,
+        ..
+    } = e;
     match comp {
         "static" => physics.is_static = true,
         "dyn" => physics.is_dynamic = true,
@@ -535,6 +591,9 @@ pub(crate) fn apply_add_component(
             let inner = &comp["patrol(".len()..comp.len() - 1];
             *patrol = Some(parse_patrol(inner)?);
         }
+        _ if comp.starts_with("hp(") && comp.ends_with(')') => {
+            e.hp = Some(Health::full(parse_hp(&comp["hp(".len()..comp.len() - 1])?));
+        }
         tag => {
             if !tags.iter().any(|t| t == tag) {
                 tags.push(tag.to_string());
@@ -542,6 +601,21 @@ pub(crate) fn apply_add_component(
         }
     }
     Ok(())
+}
+
+/// Parses the `n` of `+hp(n)`: a whole number >= 1.
+fn parse_hp(inner: &str) -> Result<u32, String> {
+    inner
+        .trim()
+        .parse::<u32>()
+        .ok()
+        .filter(|n| *n >= 1)
+        .ok_or_else(|| format!("hp must be a whole number >= 1, got '{inner}'"))
+}
+
+/// `+hp(n)`.
+pub fn format_hp(max: u32) -> String {
+    format!("+hp({max})")
 }
 
 pub(crate) fn strip_func<'a>(tok: &'a str, name: &str) -> Option<&'a str> {
@@ -774,6 +848,7 @@ fn format_entity(entity: &Entity, world: &World) -> String {
     if entity.controller.is_some() {
         parts.push("+ctrl_basic".to_string());
     }
+    parts.extend(entity.hp.map(|h| format_hp(h.max)));
     parts.extend(entity.patrol.as_ref().map(format_patrol));
     for tag in &entity.tags {
         parts.push(format!("+{tag}"));

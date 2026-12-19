@@ -1,9 +1,10 @@
 use std::fs;
 use std::io::{self, BufRead, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use motor_core::feedback::{assets_dir, feedback_dir};
-use motor_core::{inspect_world_summary, parse_dsl, serialize_dsl, World};
+use motor_core::project::{DirSource, SceneSource};
+use motor_core::{inspect_world_summary, read_scene_file, write_scene_file, World};
 use motor_render::{Camera, MotorRenderer};
 use motor_tools::{base64_encode, require_str, tool_defs, ToolSet};
 use serde::{Deserialize, Serialize};
@@ -70,6 +71,8 @@ pub struct McpServer {
     renderer: Option<MotorRenderer>,
     /// Last scene file loaded/saved; feedback files are looked up next to it.
     scene_path: Option<PathBuf>,
+    /// The scene's folder, where `goto` finds the other scenes of the game.
+    folder: Option<DirSource>,
 }
 
 impl McpServer {
@@ -78,6 +81,7 @@ impl McpServer {
             world: World::new(),
             renderer: None,
             scene_path: None,
+            folder: None,
         }
     }
 
@@ -177,20 +181,45 @@ impl McpServer {
 
     fn tool_load_scene(&mut self, args: &Value) -> Result<String, String> {
         let path = require_str(args, "path")?;
-        let dsl =
-            fs::read_to_string(path).map_err(|e| format!("io error reading '{path}': {e}"))?;
-        let world = parse_dsl(&dsl).map_err(|e| format!("dsl parse error: {e}"))?;
+        let world = read_scene_file(Path::new(path)).map_err(|e| format!("load error: {e}"))?;
         self.world = world;
-        self.scene_path = Some(PathBuf::from(path));
-        Ok(inspect_world_summary(&self.world))
+        let project = self.set_scene_path(path);
+        Ok(match project {
+            Some(line) => format!("{}\n{line}", inspect_world_summary(&self.world)),
+            None => inspect_world_summary(&self.world),
+        })
+    }
+
+    /// Remembers the scene file and its folder; returns the project line for the reply.
+    fn set_scene_path(&mut self, path: &str) -> Option<String> {
+        let path = PathBuf::from(path);
+        let folder = DirSource::for_scene(&path);
+        self.scene_path = Some(path);
+        match folder {
+            Ok(folder) => {
+                let line = motor_tools::project_info(&folder);
+                self.folder = Some(folder);
+                line
+            }
+            Err(e) => {
+                self.folder = None;
+                Some(format!("project error: {e}"))
+            }
+        }
     }
 
     fn tool_save_scene(&mut self, args: &Value) -> Result<String, String> {
         let path = require_str(args, "path")?;
-        let dsl = serialize_dsl(&self.world);
-        fs::write(path, dsl).map_err(|e| format!("io error writing '{path}': {e}"))?;
-        self.scene_path = Some(PathBuf::from(path));
-        Ok(format!("ok: saved {} entities", self.world.entities.len()))
+        write_scene_file(Path::new(path), &self.world).map_err(|e| format!("save error: {e}"))?;
+        self.set_scene_path(path);
+        let also = match &self.world.library {
+            Some(lib) => format!(" and {}", lib.file),
+            None => String::new(),
+        };
+        Ok(format!(
+            "ok: saved {} entities{also}",
+            self.world.entities.len()
+        ))
     }
 
     fn tool_get_dsl_slice(&self, args: &Value) -> Result<String, String> {
@@ -202,7 +231,8 @@ impl McpServer {
     }
 
     fn tool_simulate(&mut self, args: &Value) -> Result<String, String> {
-        motor_tools::simulate(&self.world, args).map(|report| report.text)
+        let folder = self.folder.as_ref().map(|f| f as &dyn SceneSource);
+        motor_tools::simulate(&self.world, args, folder).map(|report| report.text)
     }
 
     fn tool_get_entity(&self, args: &Value) -> Result<String, String> {

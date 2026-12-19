@@ -1,12 +1,12 @@
 mod mcp;
 
-use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
+use motor_core::project::{simulate_game, DirSource, MemSource, SceneSource};
 use motor_core::{
-    inspect_world_summary, parse_dsl, probe_spatial, simulate_with_inputs, InputScript,
+    inspect_world_summary, probe_spatial, read_scene_file, InputScript, PROJECT_FILE,
 };
 
 const DEFAULT_DT: f32 = 1.0 / 60.0;
@@ -28,12 +28,12 @@ enum Commands {
     Mcp,
     /// Load a .dsl scene, simulate N ticks, and print summary, events, and spatial probe
     Run {
-        /// Path to the .dsl scene file
+        /// Path to the .dsl scene file, or to proyecto.orbit to play from the start scene
         file: PathBuf,
         /// Number of simulation ticks to run
         #[arg(long, default_value_t = 600)]
         ticks: u32,
-        /// Scripted input, e.g. "0-90:right,40-42:right+jump" (keys: left|right|fwd|back|jump)
+        /// Scripted input, e.g. "0-90:right,40-42:right+jump" (keys: left|right|fwd|back|jump|act)
         #[arg(long)]
         inputs: Option<String>,
     },
@@ -59,7 +59,7 @@ fn main() -> ExitCode {
     }
 }
 
-fn run_scene(file: &PathBuf, ticks: u32, inputs: Option<&str>) -> ExitCode {
+fn run_scene(file: &Path, ticks: u32, inputs: Option<&str>) -> ExitCode {
     let script = match inputs.map(InputScript::parse).transpose() {
         Ok(s) => s.unwrap_or_default(),
         Err(e) => {
@@ -68,23 +68,49 @@ fn run_scene(file: &PathBuf, ticks: u32, inputs: Option<&str>) -> ExitCode {
         }
     };
 
-    let dsl = match fs::read_to_string(file) {
-        Ok(content) => content,
-        Err(e) => {
-            eprintln!("failed to read '{}': {e}", file.display());
-            return ExitCode::FAILURE;
+    // A project file plays its start scene; a scene finds the rest of the game in its folder.
+    let is_project = file.file_name().is_some_and(|n| n == PROJECT_FILE);
+    // A broken project file stops only `run proyecto.orbit`: a scene still plays on its own.
+    let folder = if is_project {
+        match DirSource::open(file.parent().unwrap_or(Path::new("."))) {
+            Ok(f) => Some(f),
+            Err(e) => {
+                eprintln!("failed to read the project: {e}");
+                return ExitCode::FAILURE;
+            }
+        }
+    } else {
+        match DirSource::for_scene(file) {
+            Ok(f) => Some(f),
+            Err(e) => {
+                eprintln!("warning: {e}; goto to other scenes will fail");
+                None
+            }
         }
     };
+    let file = &match folder.as_ref().and_then(DirSource::project) {
+        Some(p) if is_project => folder
+            .as_ref()
+            .unwrap()
+            .dir()
+            .join(format!("{}.dsl", p.start)),
+        _ => file.to_path_buf(),
+    };
 
-    let mut world = match parse_dsl(&dsl) {
+    let mut world = match read_scene_file(file) {
         Ok(w) => w,
         Err(e) => {
-            eprintln!("failed to parse '{}': {e}", file.display());
+            eprintln!("failed to load '{}': {e}", file.display());
             return ExitCode::FAILURE;
         }
     };
 
-    let events = simulate_with_inputs(&mut world, ticks, DEFAULT_DT, &script);
+    let no_folder = MemSource::default();
+    let src: &dyn SceneSource = match &folder {
+        Some(f) => f,
+        None => &no_folder,
+    };
+    let events = simulate_game(&mut world, ticks, DEFAULT_DT, &script, src);
     println!("{}", inspect_world_summary(&world));
     println!(
         "{}",

@@ -1,5 +1,6 @@
+use motor_core::project::{DirSource, MemSource};
 use motor_core::{parse_dsl, GameStatus};
-use motor_tools::{apply_patch, simulate, tool_defs, ToolSet};
+use motor_tools::{apply_patch, project_info, simulate, tool_defs, ToolSet};
 use serde_json::json;
 
 const ASSISTANT_TOOLS: [&str; 9] = [
@@ -96,7 +97,7 @@ fn simulate_reports_the_final_status() {
          on goal -> win\n",
     )
     .unwrap();
-    let report = simulate(&world, &json!({"ticks": 300})).unwrap();
+    let report = simulate(&world, &json!({"ticks": 300}), None).unwrap();
     assert_eq!(report.status, GameStatus::Won);
     assert!(report.text.starts_with("sim: +"), "{}", report.text);
 }
@@ -112,7 +113,12 @@ const RUNWAY: &str = "scene t mode=2d\n\
 fn simulate_leaves_the_scene_unchanged() {
     let world = parse_dsl(RUNWAY).unwrap();
     let before = world.clone();
-    let report = simulate(&world, &json!({"ticks": 300, "inputs": "0-299:right"})).unwrap();
+    let report = simulate(
+        &world,
+        &json!({"ticks": 300, "inputs": "0-299:right"}),
+        None,
+    )
+    .unwrap();
     assert_eq!(report.status, GameStatus::Won);
     assert_eq!(world, before);
 }
@@ -120,7 +126,7 @@ fn simulate_leaves_the_scene_unchanged() {
 #[test]
 fn simulate_says_where_the_player_ended() {
     let world = parse_dsl(RUNWAY).unwrap();
-    let report = simulate(&world, &json!({"ticks": 10})).unwrap();
+    let report = simulate(&world, &json!({"ticks": 10}), None).unwrap();
     assert!(
         report.text.contains("player pos=(-3,0.5"),
         "{}",
@@ -135,6 +141,7 @@ fn simulate_runs_several_tries_from_the_same_start() {
     let report = simulate(
         &world,
         &json!({"ticks": 600, "tries": ["0-599:right", "0-599:left", ""]}),
+        None,
     )
     .unwrap();
     let lines: Vec<&str> = report.text.lines().collect();
@@ -163,10 +170,173 @@ fn simulate_runs_several_tries_from_the_same_start() {
 fn simulate_rejects_bad_tries() {
     let world = parse_dsl(RUNWAY).unwrap();
     let many: Vec<String> = (0..21).map(|_| "0:right".to_string()).collect();
-    let err = simulate(&world, &json!({"ticks": 5, "tries": many})).unwrap_err();
+    let err = simulate(&world, &json!({"ticks": 5, "tries": many}), None).unwrap_err();
     assert!(err.contains("20"), "{err}");
-    let err = simulate(&world, &json!({"ticks": 5, "tries": ["0-x:right"]})).unwrap_err();
+    let err = simulate(&world, &json!({"ticks": 5, "tries": ["0-x:right"]}), None).unwrap_err();
     assert!(err.contains("try1"), "{err}");
-    let err = simulate(&world, &json!({"ticks": 5, "tries": [3]})).unwrap_err();
+    let err = simulate(&world, &json!({"ticks": 5, "tries": [3]}), None).unwrap_err();
     assert!(err.contains("tries"), "{err}");
+}
+
+const LOGIC: &str = "scene t mode=2d\n\
+     var monedas=0\n\
+     def bicho @rect(1,1)\n\
+     e floor @rect(60,1) at(0,-0.5) +static +col\n\
+     e heroe @rect(1,1) at(0,0.5) +dyn +col +ctrl_basic +hp(2)\n\
+     e moneda1 @circle(0.3) at(2,0.5) +moneda\n\
+     e viejo @rect(1,1) at(-1.6,0.5)\n\
+     e lava @rect(8,1) at(9,0.5) +hazard\n\
+     on touch(heroe +moneda) -> destroy(other), add(monedas 1)\n\
+     on interact(heroe viejo) -> spawn(:bicho at(-5,3)), p(viejo @blob(1))\n\
+     on dead(heroe) -> lose\n";
+
+#[test]
+fn simulate_reports_logic_events_compactly() {
+    let world = parse_dsl(LOGIC).unwrap();
+    let report = simulate(
+        &world,
+        &json!({"ticks": 400, "inputs": "2:act,10-399:right"}),
+        None,
+    )
+    .unwrap();
+    let text = &report.text;
+    for want in [
+        "var(monedas=1)",
+        "destroyed(moneda1)",
+        "interact(heroe->viejo)",
+        "spawned(bicho_1)",
+        "hurt(heroe 1/2)",
+        "hurt(heroe 0/2)",
+        "dead(heroe)",
+        "failed(interact(heroe viejo):",
+    ] {
+        assert!(text.contains(want), "missing {want} in:\n{text}");
+    }
+    assert!(!text.contains("touch("), "touches are noise: {text}");
+    assert_eq!(report.status, GameStatus::Lost);
+}
+
+#[test]
+fn simulate_shows_only_the_last_value_of_each_variable() {
+    let world = parse_dsl("scene t mode=2d\nvar n=0\non every(0.1) -> add(n 1)\n").unwrap();
+    let report = simulate(&world, &json!({"ticks": 30}), None).unwrap();
+    assert!(report.text.contains("var(n=5)"), "{}", report.text);
+    assert!(!report.text.contains("var(n=4)"), "{}", report.text);
+}
+
+#[test]
+fn simulate_accepts_the_act_key() {
+    let world = parse_dsl(LOGIC).unwrap();
+    assert!(simulate(&world, &json!({"ticks": 5, "inputs": "1:act"}), None).is_ok());
+    let schema = tool_defs(ToolSet::Mcp)
+        .iter()
+        .find(|d| d.name == "simulate")
+        .unwrap()
+        .input_schema
+        .to_string();
+    assert!(schema.contains("jump|act"), "{schema}");
+}
+
+#[test]
+fn apply_patch_description_mentions_logic() {
+    let desc = tool_defs(ToolSet::Mcp)
+        .iter()
+        .find(|d| d.name == "apply_patch")
+        .unwrap()
+        .description;
+    for want in [
+        "var <name>=",
+        "+hp(",
+        "touch(",
+        "every(",
+        "spawn(",
+        "interact(",
+    ] {
+        assert!(desc.contains(want), "missing {want}");
+    }
+    assert!(
+        desc.len() < 2600,
+        "description grew to {} chars",
+        desc.len()
+    );
+}
+
+fn two_scenes(first: &str) -> MemSource {
+    MemSource {
+        scenes: vec![
+            ("a".into(), format!("scene a mode=2d\n{first}")),
+            ("b".into(), "scene b mode=2d".into()),
+        ],
+        keep: vec![],
+    }
+}
+
+#[test]
+fn simulate_reports_scene_change() {
+    let src = two_scenes("on start -> goto(b)");
+    let world = parse_dsl(&src.scenes[0].1).unwrap();
+    let report = simulate(&world, &json!({"ticks": 5}), Some(&src)).unwrap();
+    assert!(report.text.contains("scene(b)"), "{}", report.text);
+    let report = simulate(
+        &world,
+        &json!({"ticks": 5, "tries": ["", "1:act"]}),
+        Some(&src),
+    )
+    .unwrap();
+    assert_eq!(
+        report.text.matches("scene(b)").count(),
+        2,
+        "{}",
+        report.text
+    );
+    // Without the game's folder the change cannot happen, and the summary says why.
+    let report = simulate(&world, &json!({"ticks": 5}), None).unwrap();
+    assert!(!report.text.contains("scene(b)"), "{}", report.text);
+    assert!(
+        report.text.contains("goto(b) not followed"),
+        "{}",
+        report.text
+    );
+}
+
+#[test]
+fn failed_goto_listed_once() {
+    let src = two_scenes(
+        "e suelo @rect(20,1) at(0,0) +static +col\ne heroe @rect(1,1) at(0,1) +dyn +col +ctrl_basic\ne meta @rect(3,3) at(0,1) +goal\non goal -> goto(nada)",
+    );
+    let world = parse_dsl(&src.scenes[0].1).unwrap();
+    let report = simulate(&world, &json!({"ticks": 30}), Some(&src)).unwrap();
+    assert_eq!(
+        report.text.matches("failed(goto(nada)").count(),
+        1,
+        "{}",
+        report.text
+    );
+    assert_eq!(report.status, GameStatus::Playing);
+}
+
+#[test]
+fn project_info_line() {
+    let dir = std::env::temp_dir().join(format!("orbit_project_info_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("a.dsl"),
+        "scene a\nvar monedas=0\non goal -> goto(c)\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("b.dsl"), "scene b\n").unwrap();
+    assert_eq!(project_info(&DirSource::open(&dir).unwrap()), None);
+    std::fs::write(
+        dir.join("proyecto.orbit"),
+        "game Mi_juego start=a\nkeep monedas\n",
+    )
+    .unwrap();
+    let line = project_info(&DirSource::open(&dir).unwrap()).unwrap();
+    assert!(
+        line.starts_with("project Mi_juego start=a keep=monedas scenes=a,b"),
+        "{line}"
+    );
+    assert!(line.contains("warn: a goto(c): no scene"), "{line}");
+    let _ = std::fs::remove_dir_all(&dir);
 }

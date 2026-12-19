@@ -5,20 +5,29 @@ pub mod dsl;
 pub mod element;
 pub mod error;
 pub mod feedback;
+pub mod library;
+pub mod logic;
+mod logic_sim;
 pub mod patch;
 pub mod probe;
+pub mod project;
 pub mod sim;
 pub mod types;
 
 pub use dsl::{
-    fmt_f32, format_def, format_hex_color, format_model, format_shape, format_sprite, parse_dsl,
-    serialize_dsl, serialize_dsl_filtered,
+    fmt_f32, format_def, format_hex_color, format_hp, format_model, format_shape, format_sprite,
+    parse_dsl, parse_dsl_with, serialize_dsl, serialize_dsl_filtered,
 };
 pub use element::{has_overrides, override_tokens, validate_element_name};
 pub use error::MotorError;
+pub use library::{
+    parse_library, read_scene_file, serialize_library, validate_library_name, write_scene_file,
+    DEFAULT_LIBRARY,
+};
 pub use patch::apply_patch;
 pub use probe::{
     check_overlaps, get_entity_state, inspect_world_summary, probe_spatial, status_str,
 };
+pub use project::{parse_project, serialize_project, validate_scene_ref, Project, PROJECT_FILE};
 pub use sim::{simulate, simulate_with_inputs, step, InputScript};
 pub use types::*;

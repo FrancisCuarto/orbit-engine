@@ -47,14 +47,16 @@
 ### Compact, Canonical, Human-Readable
 
 ```text
-# Reusable elements (define once, place linked copies)
+# Reusable elements (define once, place linked copies) and game logic
 scene sprites mode=2d bg=#161622
-def heroe @rect(1,1) img(assets/heroe.png, frames=4, fps=8) +dyn +col +ctrl_basic
-def moneda @rect(0.7,0.7) img(assets/moneda.png, frames=4, fps=6) +static +col +goal
-
+var monedas=0
+def heroe @rect(1,1) img(heroe.png frames=4) +dyn +col +ctrl_basic +hp(3)
+def moneda @circle(0.35) img(moneda.png frames=2 fps=4)
 e suelo @rect(18,1) at(0,-2) col(#2a2a35) +static +col
-e p1 #heroe at(-5,0)
-e m1 #moneda at(4,-0.8)
+e p1 :heroe at(-5,0)
+e m1 :moneda at(4,-0.8)
+e meta @rect(1,2) at(8,-1) +goal
+on touch(:heroe :moneda) -> destroy(other), add(monedas 1)
 on goal -> win
 ```
 
@@ -134,6 +136,9 @@ cargo run -p motor-cli -- run examples/sprites/escena.dsl --ticks 600 --inputs "
 # Play-test the 3D models example headless (wins at tick ~110)
 cargo run -p motor-cli -- run examples/modelos/escena.dsl --ticks 600 --inputs "0-300:right"
 
+# Play a three-scene game from its start scene (proyecto.orbit): coins and health carry over
+cargo run -p motor-cli -- run examples/proyecto/proyecto.orbit --ticks 900 --inputs "0-195:right,196-899:fwd"
+
 # Run the DSL vs. JSON token benchmark
 cargo run -p motor-core --example token_bench
 ```
@@ -160,8 +165,8 @@ A test without its variables returns early and says so.
 
 **Orbit Engine Studio** is a zero-WebView native editor designed for non-programmers (UI in Spanish):
 
-- **Escena** — Live 2D/3D viewport, entity list, inspector (transform, color, physics, patrol, tags), game rules (`goal` / `hazard` / `fall`), **Play / Pause / Step / Reset**, and viewport **Pin notes** (`pin_feedback.json`).
-- **Elementos** — Define reusable game elements once with PNG sprites and horizontal sprite-sheet animations (`assets/`), preview animations live, and place linked copies that preserve per-instance overrides.
+- **Escena** — Live 2D/3D viewport, entity list, inspector (transform, color, physics, patrol, tags), game rules written as sentences (touch, interact with E, timers, variables, health, go to another scene), scene variables, the **scenes of the game** (levels, what carries over, **Probar juego** from the start scene), **Play / Pause / Step / Reset**, and viewport **Pin notes** (`pin_feedback.json`).
+- **Elementos** — Define reusable game elements once with PNG sprites and horizontal sprite-sheet animations (`assets/`), preview animations live, and place linked copies that preserve per-instance overrides. Elements can be **shared by every scene of a game** (`use elementos.dsl`).
 - **Ideas** — Interactive pan/zoom **Intent Board** to organize entities, rules, and aesthetics as connected cards and export compact `intent.ir.txt` files for AI agents.
 - **Asistente** — A side panel where you ask an AI for changes. It uses the person's own account (Claude, ChatGPT, Gemini, OpenRouter or any OpenAI-compatible service) or a local model (Ollama, LM Studio). It can only touch the open game, and each reply is one undo step.
 - **Agentes** — Add, test and remove AI connections. Keys are kept in the system keychain, never in project or settings files.

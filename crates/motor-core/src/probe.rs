@@ -56,6 +56,14 @@ pub fn inspect_world_summary(world: &World) -> String {
     if !world.rules.is_empty() {
         out.push_str(&format!(" rules:{}", world.rules.len()));
     }
+    if !world.vars.is_empty() {
+        let vars: Vec<String> = world
+            .vars
+            .iter()
+            .map(|v| format!("{}={}", v.name, fmt_f32(v.value)))
+            .collect();
+        out.push_str(&format!(" vars:{}", vars.join(",")));
+    }
     if world.status != GameStatus::Playing {
         out.push_str(&format!(" status:{}", status_str(world.status)));
     }
@@ -113,6 +121,12 @@ pub fn get_entity_state(world: &World, id: &str) -> Option<String> {
     }
     if let Some(element) = &e.element {
         s.push_str(&format!(" element={element}"));
+    }
+    if let Some(h) = e.hp {
+        s.push_str(&format!(" hp={}/{}", h.current, h.max));
+        if h.invuln > 0 {
+            s.push_str(" invuln");
+        }
     }
     if let Some(sprite) = &e.sprite {
         s.push_str(&format!(" img={}", sprite.file));

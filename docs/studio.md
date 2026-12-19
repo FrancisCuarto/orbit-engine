@@ -48,9 +48,10 @@ Una escena está hecha de **entidades**: el suelo, el jugador, una plataforma, l
    (ver [Elementos e imágenes](#elementos-e-imágenes)) y, abajo, **Piezas básicas** listas
    para usar: Caja, Esfera, Rectángulo, Círculo, Jugador, Plataforma móvil, Meta y Peligro.
    La nueva entidad aparece donde mira la cámara y queda elegida para que la ajustes.
-4. **Reglas del juego** (al final del panel): decide qué pasa **al tocar la meta**, **al
-   tocar un peligro** y **al caerse**: *nada*, *ganar*, *perder* o *reaparecer* (volver al
-   punto de inicio).
+4. **Reglas del juego** y **Variables** (al final del panel): qué pasa en tu juego. Mira
+   [Reglas del juego](#reglas-del-juego).
+5. **Escenas del juego**: los niveles y pantallas de tu juego. Mira
+   [Varias escenas](#varias-escenas).
 
 ### Deshacer
 
@@ -64,8 +65,8 @@ recuerda hasta 100 pasos.
 
 ## Probar el juego
 
-- **▶ Play** arranca el juego. Mueve al jugador con **WASD** o las **flechas** y salta con
-  **Espacio**.
+- **▶ Play** arranca el juego. Mueve al jugador con **WASD** o las **flechas**, salta con
+  **Espacio** e interactúa con **E**.
 - **⏸ Pausa** lo detiene sin perder dónde estaba.
 - **⏭ Paso** avanza un solo instante. Sirve para mirar un choque en detalle.
 - **⟲ Reset** devuelve la escena **exactamente a como estaba antes de Play**, con tus
@@ -74,6 +75,122 @@ recuerda hasta 100 pasos.
 Mientras juegas no se puede editar: el inspector se ve gris y dice "Pulsa ⟲ Reset para
 editar". Si ganas o pierdes según las reglas, la barra superior lo muestra y el juego se
 detiene hasta que hagas Reset.
+
+## Reglas del juego
+
+Las reglas dicen qué pasa mientras se juega. Se leen como frases:
+
+> Cuando un heroe toque un moneda: borrar lo tocado, sumar 1 a monedas
+
+Están al final del panel de **Escena**. Cada regla tiene **✏** para editarla y **×** para
+borrarla. Todo se puede deshacer con **Ctrl+Z**.
+
+### Crear una regla
+
+1. Pulsa **Añadir regla**.
+2. Elige **cuándo** pasa:
+   - **Al empezar** la partida.
+   - **Cuando algo toque algo**: elige quién y qué. Puede ser una entidad concreta, todas
+     las copias de un elemento ("un moneda") o todo lo que tenga una etiqueta ("algo con la
+     etiqueta pinchos"). Pasa una vez, cuando empiezan a tocarse.
+   - **Cuando alguien interactúe (tecla E)**: el jugador pulsa **E** cerca de algo (a menos
+     de 1 unidad), por ejemplo para abrir un cofre o hablar con alguien.
+   - **Cuando una variable llegue a un valor**, por ejemplo "monedas ≥ 3".
+   - **A los … segundos** (una vez) o **Cada … segundos**.
+   - **Cuando algo se quede sin vida**.
+   - **Al tocar la meta**, **Al tocar un peligro** o **Al caerse**.
+3. Elige **qué hacer**. Puedes poner varias acciones con **Añadir acción**:
+   ganar, perder, volver al inicio, sumar a una variable o ponerla en un valor, borrar algo,
+   crear una copia de un elemento, quitar o dar vida, cambiar algo (por ejemplo `-col`
+   para que una puerta deje de ser sólida) o **ir a otra escena** (mira
+   [Varias escenas](#varias-escenas)).
+4. Pulsa **Guardar regla**.
+
+En las acciones, **eso** es quien provocó la regla (el que toca, el que interactúa, el que se
+quedó sin vida) y **lo tocado** es la otra cosa.
+
+Solo hay una regla por cada "cuándo": si guardas otra con el mismo, reemplaza a la anterior.
+
+### Variables
+
+Las variables son números del juego: monedas, llaves, tiempo… Escribe un nombre en
+**Variables** y pulsa **Añadir variable**. Cada variable tiene su **valor al empezar** y,
+si quieres, un **máximo**. Las reglas las cambian mientras juegas y **⟲ Reset** las vuelve al
+valor inicial.
+
+No puedes borrar una variable, un elemento o una entidad que use alguna regla: primero
+cambia o borra esa regla.
+
+### Vida
+
+Marca **Vida** en el inspector para que algo pueda recibir daño, y elige cuánta tiene. Tocar
+un **peligro** le quita 1, y después tiene un segundo en que no le pasa nada. Cuando llega a
+0 se dispara la regla "Cuando … se quede sin vida".
+
+Mientras juegas, la barra de abajo muestra las variables y la vida del jugador, por ejemplo
+`monedas 2 · vida 3/3`.
+
+Hay dos escenas de ejemplo en `examples/logica/`: `monedas.dsl` (2D, con cofre, puerta y
+reloj) y `vista_superior.dsl` (3D visto desde arriba, sin saltos).
+
+## Varias escenas
+
+Un juego puede tener varias escenas: niveles, habitaciones, una pantalla final. Cada una es
+un archivo `.dsl` y todas van **en la misma carpeta**, con una sola carpeta `assets/` para
+las imágenes. Cada escena se puede abrir y probar sola, como siempre.
+
+La sección **Escenas del juego**, al final del panel de **Escena**, muestra las escenas de la
+carpeta. La que estás editando aparece marcada y la primera del juego dice **(inicio)**.
+
+- **Nueva escena…**: escribe un nombre (sin espacios, por ejemplo `nivel2`) y pulsa
+  **Crear**. Studio la crea vacía, con la misma vista 2D o 3D, y la abre. La primera vez
+  también crea el archivo del juego, `proyecto.orbit`, con la escena actual como inicio.
+- Haz clic en una escena para abrirla. Si tienes cambios sin guardar, Studio pregunta si
+  quieres **Guardar y abrir**, **Abrir sin guardar** o **Cancelar**.
+- **Usar como inicio**: el juego empezará en la escena que estás editando.
+- **Al cambiar de escena se conserva**: marca las variables (por ejemplo `monedas`) y **la
+  vida del jugador** que pasan a la siguiente escena. Lo que no marques empieza de nuevo en
+  cada escena. Si una escena no tiene esa variable, el valor espera a la siguiente que sí la
+  tenga.
+- Si algo no va a funcionar (una regla va a una escena que no existe, o a un lugar que esa
+  escena no tiene) aparece un aviso en naranja.
+
+Estos ajustes se guardan **al instante** en `proyecto.orbit` y no se deshacen con Deshacer.
+
+Para pasar de escena, crea una regla con la acción **ir a otra escena**: elige la escena y, si
+quieres, escribe en **aparecer en** el nombre de algo de esa escena (por ejemplo `entrada`).
+El jugador aparece ahí, y si se cae vuelve ahí.
+
+- **▶ Play** sigue los cambios de escena: la barra de abajo dice "Ahora en la escena …".
+  **⟲ Reset** vuelve a la escena que estabas editando.
+- **▶ Probar juego** (en la barra de arriba, cuando el juego tiene `proyecto.orbit`) juega
+  desde la escena de inicio. Tu escena abierta no cambia.
+
+Hay un ejemplo de tres escenas en `examples/proyecto/`: un nivel 2D, un nivel 3D visto desde
+arriba al que entras por una puerta, y una pantalla final.
+
+## Elementos compartidos
+
+Los elementos de un juego (el héroe, la moneda, los pinchos) se pueden definir **una sola vez**
+para todas sus escenas. Así, si cambias el color de la moneda, cambia en todos los niveles.
+
+- En la pestaña **Elementos**, elige un elemento y pulsa **Compartir con todas las escenas**.
+  Desde entonces dice **Compartido con todas las escenas del juego**, y en la lista aparece
+  "· compartido". Al guardar, Studio lo escribe en `elementos.dsl`, junto a la escena.
+- En otra escena del juego que todavía no los usa, pulsa **Usar los elementos compartidos del
+  juego** (arriba de la lista de Elementos). Si esa escena tenía un elemento con el mismo
+  nombre, toma la forma del compartido; cada copia conserva sus propios ajustes.
+- Las escenas nuevas que crees con **Nueva escena…** ya usan los elementos compartidos.
+- Cada copia puede seguir siendo distinta: por ejemplo, la moneda del ejemplo es un círculo en
+  el nivel 2D y una caja en el nivel 3D.
+- No puedes borrar un elemento compartido mientras otra escena tenga copias: Studio te dice
+  cuáles son para que las borres allí primero.
+- Si una escena tiene un elemento propio con el nombre de uno compartido, Studio no la guarda
+  y te pide que lo compartas (reemplaza al compartido) o le cambies el nombre.
+
+Compartir es un cambio de la escena como cualquier otro: **Deshacer** lo revierte antes de
+guardar. Por ahora un elemento compartido no se puede volver a hacer propio de una escena; si
+quieres una versión distinta, crea otro elemento.
 
 ## Abrir y guardar
 
@@ -325,6 +442,7 @@ trabaja sobre el archivo `.dsl` y Studio lo recarga solo.
 | Ctrl+S | Guardar |
 | WASD / flechas | Mover al jugador (en Play) |
 | Espacio | Saltar (en Play) |
+| E | Interactuar con lo que tienes cerca (en Play) |
 | Arrastrar en la vista | Girar la cámara (3D) o desplazarla (2D) |
 | Rueda del ratón | Acercar / alejar |
 
