@@ -11,6 +11,7 @@
 
 use glam::Vec3;
 
+use crate::error::MotorError;
 use crate::logic::format_event;
 use crate::patch::apply_entity_patch;
 use crate::sim::{broadphase_pairs, is_actor};
@@ -376,7 +377,10 @@ fn run_action(world: &mut World, action: &RuleAction, c: &Ctx, t: &mut Tick) -> 
             args.extend(tokens.iter().cloned());
             if let Err(err) = apply_entity_patch(world, &args, 1) {
                 world.entities[idx] = backup;
-                return Err(err.to_string());
+                return Err(match err {
+                    MotorError::InvalidPatch { msg, .. } => msg,
+                    other => other.to_string(),
+                });
             }
         }
         RuleAction::Hurt(target, n) => {

@@ -211,3 +211,22 @@ fn bad_rule_syntax_errors() {
         assert!(parse_dsl(&with_rule(bad)).is_err(), "{bad} should fail");
     }
 }
+
+#[test]
+fn summary_shows_vars_and_entity_hp() {
+    let mut w =
+        parse_dsl("scene s mode=2d\nvar monedas=2\nvar vida=3\ne heroe @rect(1,1) at(0,0) +hp(3)")
+            .unwrap();
+    let summary = motor_core::inspect_world_summary(&w);
+    assert!(summary.contains(" vars:monedas=2,vida=3"), "{summary}");
+    assert!(!motor_core::inspect_world_summary(&parse_dsl("scene s").unwrap()).contains("vars:"));
+
+    w.entities[0].hp = Some(Health {
+        max: 3,
+        current: 2,
+        invuln: 10,
+    });
+    let state = motor_core::get_entity_state(&w, "heroe").unwrap();
+    assert!(state.contains(" hp=2/3"), "{state}");
+    assert!(state.contains(" invuln"), "{state}");
+}

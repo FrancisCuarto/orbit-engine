@@ -162,3 +162,85 @@ fn simulate_rejects_bad_tries() {
     let err = simulate(&world, &json!({"ticks": 5, "tries": [3]})).unwrap_err();
     assert!(err.contains("tries"), "{err}");
 }
+
+const LOGIC: &str = "scene t mode=2d\n\
+     var monedas=0\n\
+     def bicho @rect(1,1)\n\
+     e floor @rect(60,1) at(0,-0.5) +static +col\n\
+     e heroe @rect(1,1) at(0,0.5) +dyn +col +ctrl_basic +hp(2)\n\
+     e moneda1 @circle(0.3) at(2,0.5) +moneda\n\
+     e viejo @rect(1,1) at(-1.6,0.5)\n\
+     e lava @rect(8,1) at(9,0.5) +hazard\n\
+     on touch(heroe +moneda) -> destroy(other), add(monedas 1)\n\
+     on interact(heroe viejo) -> spawn(:bicho at(-5,3)), p(viejo @blob(1))\n\
+     on dead(heroe) -> lose\n";
+
+#[test]
+fn simulate_reports_logic_events_compactly() {
+    let world = parse_dsl(LOGIC).unwrap();
+    let report = simulate(
+        &world,
+        &json!({"ticks": 400, "inputs": "2:act,10-399:right"}),
+    )
+    .unwrap();
+    let text = &report.text;
+    for want in [
+        "var(monedas=1)",
+        "destroyed(moneda1)",
+        "interact(heroe->viejo)",
+        "spawned(bicho_1)",
+        "hurt(heroe 1/2)",
+        "hurt(heroe 0/2)",
+        "dead(heroe)",
+        "failed(interact(heroe viejo):",
+    ] {
+        assert!(text.contains(want), "missing {want} in:\n{text}");
+    }
+    assert!(!text.contains("touch("), "touches are noise: {text}");
+    assert_eq!(report.status, GameStatus::Lost);
+}
+
+#[test]
+fn simulate_shows_only_the_last_value_of_each_variable() {
+    let world = parse_dsl("scene t mode=2d\nvar n=0\non every(0.1) -> add(n 1)\n").unwrap();
+    let report = simulate(&world, &json!({"ticks": 30})).unwrap();
+    assert!(report.text.contains("var(n=5)"), "{}", report.text);
+    assert!(!report.text.contains("var(n=4)"), "{}", report.text);
+}
+
+#[test]
+fn simulate_accepts_the_act_key() {
+    let world = parse_dsl(LOGIC).unwrap();
+    assert!(simulate(&world, &json!({"ticks": 5, "inputs": "1:act"})).is_ok());
+    let schema = tool_defs(ToolSet::Mcp)
+        .iter()
+        .find(|d| d.name == "simulate")
+        .unwrap()
+        .input_schema
+        .to_string();
+    assert!(schema.contains("jump|act"), "{schema}");
+}
+
+#[test]
+fn apply_patch_description_mentions_logic() {
+    let desc = tool_defs(ToolSet::Mcp)
+        .iter()
+        .find(|d| d.name == "apply_patch")
+        .unwrap()
+        .description;
+    for want in [
+        "var <name>=",
+        "+hp(",
+        "touch(",
+        "every(",
+        "spawn(",
+        "interact(",
+    ] {
+        assert!(desc.contains(want), "missing {want}");
+    }
+    assert!(
+        desc.len() < 2600,
+        "description grew to {} chars",
+        desc.len()
+    );
+}
