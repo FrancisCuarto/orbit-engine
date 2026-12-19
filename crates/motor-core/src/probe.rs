@@ -117,6 +117,9 @@ pub fn get_entity_state(world: &World, id: &str) -> Option<String> {
     if let Some(sprite) = &e.sprite {
         s.push_str(&format!(" img={}", sprite.file));
     }
+    if let Some(model) = &e.model {
+        s.push_str(&format!(" mdl={}", model.file));
+    }
     Some(s)
 }
 

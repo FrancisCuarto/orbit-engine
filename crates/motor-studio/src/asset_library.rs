@@ -383,6 +383,7 @@ mod tests {
             file: "heroe.png".into(),
             width: 64,
             height: 16,
+            ..AssetInfo::default()
         };
         let d = element_for_asset(&strip, "heroe".into(), SceneMode::D2);
         assert_eq!(
@@ -393,6 +394,7 @@ mod tests {
             file: "wide.png".into(),
             width: 48,
             height: 32,
+            ..AssetInfo::default()
         };
         let d = element_for_asset(&wide, "wide".into(), SceneMode::D2);
         assert_eq!(

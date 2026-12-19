@@ -119,6 +119,36 @@ impl Sprite {
     }
 }
 
+/// How a 3D model is sized to its entity's shape (`mdl(... fit=...)`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum ModelFit {
+    /// Uniform scale so the model's bounding box fits inside the shape (the default).
+    #[default]
+    Contain,
+    /// Per-axis scale so the model's bounding box fills the shape.
+    Stretch,
+    /// The model at its own size, its origin at the entity position.
+    None,
+}
+
+/// A `.glb` model from the scene's `assets/` folder, drawn over the entity's shape
+/// (`mdl(...)`). Only the look: physics always uses the shape.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ModelRef {
+    /// Path relative to `assets/` (validated by [`crate::assets::validate_model_path`]).
+    pub file: String,
+    pub fit: ModelFit,
+}
+
+impl ModelRef {
+    pub fn new(file: impl Into<String>) -> Self {
+        Self {
+            file: file.into(),
+            fit: ModelFit::Contain,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Entity {
     pub id: String,
@@ -135,6 +165,9 @@ pub struct Entity {
     /// Image drawn instead of the flat-colored shape (`img(...)`).
     #[serde(default)]
     pub sprite: Option<Sprite>,
+    /// 3D model drawn over the shape (`mdl(...)`).
+    #[serde(default)]
+    pub model: Option<ModelRef>,
     /// Element this entity is a copy of (`e <id> :<name>`).
     #[serde(default)]
     pub element: Option<String>,
@@ -160,6 +193,7 @@ impl Entity {
             controller: None,
             tags: Vec::new(),
             sprite: None,
+            model: None,
             element: None,
             facing_left: false,
         }
@@ -200,6 +234,8 @@ pub struct ElementDef {
     pub shape: Shape,
     pub color: [f32; 4],
     pub sprite: Option<Sprite>,
+    #[serde(default)]
+    pub model: Option<ModelRef>,
     pub is_static: bool,
     pub is_dynamic: bool,
     pub has_collider: bool,
