@@ -243,6 +243,7 @@ fn summarize_events(events: &[SimEvent], overlaps: bool) -> String {
             SimEvent::Hurt { entity, hp, max } => format!("hurt({entity} {hp}/{max})"),
             SimEvent::Dead { entity } => format!("dead({entity})"),
             SimEvent::ActionFailed { rule, msg } => format!("failed({rule}: {msg})"),
+            SimEvent::SceneChanged { scene } => format!("scene({scene})"),
         };
         *counts.entry(key).or_insert(0) += 1;
     }

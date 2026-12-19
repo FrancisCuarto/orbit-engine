@@ -16,8 +16,8 @@ use crate::logic::format_event;
 use crate::patch::apply_entity_patch;
 use crate::sim::{broadphase_pairs, is_actor};
 use crate::types::{
-    CmpOp, Entity, GameStatus, Rule, RuleAction, RuleEvent, SceneMode, Selector, SimEvent, Target,
-    World,
+    CmpOp, Entity, GameStatus, GotoRequest, Rule, RuleAction, RuleEvent, SceneMode, Selector,
+    SimEvent, Target, World,
 };
 
 /// Distance at which two boxes count as touching.
@@ -403,8 +403,13 @@ fn run_action(world: &mut World, action: &RuleAction, c: &Ctx, t: &mut Tick) -> 
                     .ok_or_else(|| format!("'{id}' has no health (+hp)"))?;
             h.current = (h.current + n).min(h.max);
         }
-        // Recorded for the scene runner in the next task.
-        RuleAction::Goto { .. } => {}
+        // The scene runner (`project::change_scene`) does the change after the tick.
+        RuleAction::Goto { scene, at } => {
+            world.logic.goto = Some(GotoRequest {
+                scene: scene.clone(),
+                at: at.clone(),
+            });
+        }
     }
     Ok(())
 }

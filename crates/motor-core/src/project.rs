@@ -1,7 +1,14 @@
 //! Games made of several scenes: the `proyecto.orbit` file, scene names and the runner that
 //! moves the game from one scene to another between ticks.
 
-use crate::logic::validate_var_name;
+use std::path::{Path, PathBuf};
+
+use glam::Vec3;
+
+use crate::dsl::parse_dsl;
+use crate::logic::{format_action, validate_var_name};
+use crate::sim::{step, InputScript};
+use crate::types::{Entity, GameStatus, GotoRequest, InputState, RuleAction, SimEvent, World};
 
 /// Name of the project file, in the folder of the game's scenes.
 pub const PROJECT_FILE: &str = "proyecto.orbit";
@@ -88,4 +95,303 @@ pub fn serialize_project(p: &Project) -> String {
         out.push_str(&format!("keep {}\n", p.keep.join(" ")));
     }
     out
+}
+
+// ---------------------------------------------------------------------------------------
+// Runner
+
+/// Where the runner gets the scenes of a game from.
+pub trait SceneSource {
+    /// The scene's initial world.
+    fn load(&self, scene: &str) -> Result<World, String>;
+    /// Names kept between scenes (`keep`), `hp` meaning the player's health.
+    fn keep(&self) -> &[String];
+}
+
+/// Scenes held in memory as DSL text, for tests and tools.
+#[derive(Debug, Clone, Default)]
+pub struct MemSource {
+    /// `(scene name, DSL text)`.
+    pub scenes: Vec<(String, String)>,
+    pub keep: Vec<String>,
+}
+
+impl SceneSource for MemSource {
+    fn load(&self, scene: &str) -> Result<World, String> {
+        let (_, text) = self
+            .scenes
+            .iter()
+            .find(|(n, _)| n == scene)
+            .ok_or_else(|| format!("scene '{scene}' not found"))?;
+        parse_dsl(text).map_err(|e| format!("scene '{scene}': {e}"))
+    }
+
+    fn keep(&self) -> &[String] {
+        &self.keep
+    }
+}
+
+/// The `.dsl` scenes of a folder, plus its `proyecto.orbit` when there is one.
+#[derive(Debug, Clone)]
+pub struct DirSource {
+    dir: PathBuf,
+    project: Option<Project>,
+}
+
+impl DirSource {
+    /// Reads the folder's project file, if any. A broken project file is an error.
+    pub fn open(dir: &Path) -> Result<DirSource, String> {
+        let file = dir.join(PROJECT_FILE);
+        let project = match std::fs::read_to_string(&file) {
+            Ok(text) => Some(parse_project(&text)?),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(format!("cannot read {}: {e}", file.display())),
+        };
+        Ok(DirSource {
+            dir: dir.to_path_buf(),
+            project,
+        })
+    }
+
+    /// The source for the folder `scene_path` is in.
+    pub fn for_scene(scene_path: &Path) -> Result<DirSource, String> {
+        let dir = match scene_path.parent() {
+            Some(p) if !p.as_os_str().is_empty() => p,
+            _ => Path::new("."),
+        };
+        DirSource::open(dir)
+    }
+
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    pub fn project(&self) -> Option<&Project> {
+        self.project.as_ref()
+    }
+
+    /// Names (file stems) of the folder's scenes, sorted.
+    pub fn scenes(&self) -> Vec<String> {
+        let Ok(entries) = std::fs::read_dir(&self.dir) else {
+            return Vec::new();
+        };
+        let mut names: Vec<String> = entries
+            .flatten()
+            .filter_map(|e| {
+                let name = e.file_name().into_string().ok()?;
+                let stem = name.strip_suffix(".dsl")?;
+                validate_scene_ref(stem).ok()
+            })
+            .collect();
+        names.sort();
+        names
+    }
+}
+
+impl SceneSource for DirSource {
+    fn load(&self, scene: &str) -> Result<World, String> {
+        let scene = validate_scene_ref(scene)?;
+        let path = self.dir.join(format!("{scene}.dsl"));
+        let text = std::fs::read_to_string(&path).map_err(|e| {
+            if e.kind() == std::io::ErrorKind::NotFound {
+                format!("scene '{scene}' not found ({scene}.dsl)")
+            } else {
+                format!("cannot read {scene}.dsl: {e}")
+            }
+        })?;
+        parse_dsl(&text).map_err(|e| format!("scene '{scene}': {e}"))
+    }
+
+    fn keep(&self) -> &[String] {
+        self.project.as_ref().map_or(&[], |p| &p.keep)
+    }
+}
+
+fn is_player(e: &Entity) -> bool {
+    e.controller.is_some()
+}
+
+/// Does the scene change a `goto` asked for this tick, if any. On success the world becomes
+/// the new scene (with the kept variables and health) and the result is `SceneChanged`; on
+/// failure the world stays as it was and the result is `ActionFailed`. A finished game
+/// (won or lost) ignores the request.
+pub fn change_scene(world: &mut World, src: &dyn SceneSource) -> Option<SimEvent> {
+    let req = world.logic.goto.take()?;
+    if world.status != GameStatus::Playing {
+        return None;
+    }
+    let rule = format_action(&RuleAction::Goto {
+        scene: req.scene.clone(),
+        at: req.at.clone(),
+    });
+    match next_world(world, &req, src) {
+        Ok(next) => {
+            *world = next;
+            Some(SimEvent::SceneChanged { scene: req.scene })
+        }
+        Err(msg) => Some(SimEvent::ActionFailed { rule, msg }),
+    }
+}
+
+fn next_world(world: &World, req: &GotoRequest, src: &dyn SceneSource) -> Result<World, String> {
+    let mut next = src.load(&req.scene)?;
+    let entry = match &req.at {
+        Some(id) => Some(
+            next.get_entity(id)
+                .ok_or_else(|| format!("scene '{}' has no '{id}'", req.scene))?
+                .transform
+                .pos,
+        ),
+        None => None,
+    };
+
+    for name in src.keep() {
+        if name == "hp" {
+            let hp = world
+                .entities
+                .iter()
+                .find(|e| is_player(e) && e.hp.is_some())
+                .and_then(|e| e.hp)
+                .map(|h| h.current)
+                .or(world.logic.carried_hp);
+            let Some(hp) = hp else { continue };
+            let mut applied = false;
+            for e in next.entities.iter_mut().filter(|e| is_player(e)) {
+                if let Some(h) = &mut e.hp {
+                    h.current = hp.min(h.max);
+                    applied = true;
+                }
+            }
+            if !applied {
+                next.logic.carried_hp = Some(hp);
+            }
+            continue;
+        }
+        let value = world.var(name).map(|v| v.value).or_else(|| {
+            world
+                .logic
+                .carried
+                .iter()
+                .find(|(n, _)| n == name)
+                .map(|(_, v)| *v)
+        });
+        let Some(value) = value else { continue };
+        match next.vars.iter_mut().find(|v| &v.name == name) {
+            Some(v) => v.value = v.max.map_or(value, |m| value.min(m)),
+            None => next.logic.carried.push((name.clone(), value)),
+        }
+    }
+
+    if let Some(pos) = entry {
+        for e in next.entities.iter_mut().filter(|e| is_player(e)) {
+            e.transform.pos = pos;
+            e.spawn = pos;
+            e.physics.velocity = Vec3::ZERO;
+        }
+    }
+    Ok(next)
+}
+
+/// Like [`simulate_with_inputs`](crate::simulate_with_inputs), but follows `goto` actions
+/// into other scenes from `src`. The input script keeps counting from the start of the run.
+pub fn simulate_game(
+    world: &mut World,
+    ticks: u32,
+    dt: f32,
+    script: &InputScript,
+    src: &dyn SceneSource,
+) -> Vec<SimEvent> {
+    let mut all_events = Vec::new();
+    for t in 0..ticks {
+        if world.status != GameStatus::Playing {
+            break;
+        }
+        world.input = script.at(t);
+        step(world, dt);
+        all_events.extend(world.events.iter().cloned());
+        if let Some(ev) = change_scene(world, src) {
+            all_events.push(ev);
+        }
+    }
+    world.input = InputState::default();
+    all_events
+}
+
+/// Something in a game's folder that will not work as intended.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ProjectIssue {
+    /// The project's start scene does not exist.
+    MissingStart(String),
+    /// A scene file does not parse.
+    BrokenScene { scene: String, msg: String },
+    /// A rule in `from` goes to a scene that does not exist.
+    MissingScene { from: String, to: String },
+    /// A rule in `from` goes to `scene` at an entity it does not have.
+    MissingEntry {
+        from: String,
+        scene: String,
+        at: String,
+    },
+    /// A kept variable no scene declares.
+    UnusedKeep(String),
+}
+
+/// Checks the folder's scenes against each other: start scene, `goto` targets and entry
+/// points, and kept variables. In scene order, then rule order.
+pub fn check_project(src: &DirSource) -> Vec<ProjectIssue> {
+    let names = src.scenes();
+    let worlds: Vec<(String, Result<World, String>)> =
+        names.iter().map(|n| (n.clone(), src.load(n))).collect();
+    let world_of = |n: &str| {
+        worlds
+            .iter()
+            .find(|(name, _)| name == n)
+            .and_then(|(_, w)| w.as_ref().ok())
+    };
+    let mut issues = Vec::new();
+    if let Some(p) = src.project() {
+        if !names.contains(&p.start) {
+            issues.push(ProjectIssue::MissingStart(p.start.clone()));
+        }
+    }
+    for (name, w) in &worlds {
+        let w = match w {
+            Ok(w) => w,
+            Err(msg) => {
+                issues.push(ProjectIssue::BrokenScene {
+                    scene: name.clone(),
+                    msg: msg.clone(),
+                });
+                continue;
+            }
+        };
+        for action in w.rules.iter().flat_map(|r| &r.actions) {
+            let RuleAction::Goto { scene, at } = action else {
+                continue;
+            };
+            if !names.contains(scene) {
+                issues.push(ProjectIssue::MissingScene {
+                    from: name.clone(),
+                    to: scene.clone(),
+                });
+            } else if let (Some(at), Some(target)) = (at, world_of(scene)) {
+                if target.get_entity(at).is_none() {
+                    issues.push(ProjectIssue::MissingEntry {
+                        from: name.clone(),
+                        scene: scene.clone(),
+                        at: at.clone(),
+                    });
+                }
+            }
+        }
+    }
+    for k in src.keep().iter().filter(|k| *k != "hp") {
+        let declared = worlds
+            .iter()
+            .any(|(_, w)| w.as_ref().is_ok_and(|w| w.var(k).is_some()));
+        if !declared {
+            issues.push(ProjectIssue::UnusedKeep(k.clone()));
+        }
+    }
+    issues
 }
