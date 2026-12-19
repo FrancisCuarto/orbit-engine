@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use motor_agent::ToolOutcome;
+use motor_core::project::SceneSource;
 use motor_core::World;
 use serde_json::Value;
 
@@ -16,6 +17,10 @@ pub trait StudioTools {
     fn assets_dir(&self) -> Option<PathBuf>;
     /// The folder that holds the person's notes (next to the scene).
     fn feedback_dir(&self) -> Option<PathBuf>;
+    /// The other scenes of the game (the scene's folder), so play-tests follow `goto`.
+    fn scenes(&self) -> Option<&dyn SceneSource> {
+        None
+    }
 }
 
 /// Runs one of the assistant's tools. Scene changes go through the reply's undo group; tests
@@ -33,14 +38,34 @@ pub fn execute_tool(
                 .group_apply(patch)
                 .map_err(|e| format!("patch error: {e}"))
         }),
-        "simulate" => motor_tools::simulate(session.world(), input).map(|report| report.text),
+        "simulate" => {
+            motor_tools::simulate(session.world(), input, tools.scenes()).map(|report| report.text)
+        }
         "get_entity" => motor_tools::get_entity(session.world(), input),
         "probe_spatial" => Ok(motor_tools::probe(session.world())),
         "list_assets" => Ok(match tools.assets_dir() {
             Some(dir) => motor_tools::list_assets(&dir),
-            None => "0 images: the scene has not been saved yet, so it has no assets/ folder."
+            None => "0 assets: the scene has not been saved yet, so it has no assets/ folder."
                 .to_string(),
         }),
+        "make_model" => {
+            let Some(dir) = tools.assets_dir() else {
+                return error(
+                    "the scene has not been saved yet, so it has no assets/ folder: ask the \
+                     person to save it (Guardar) first"
+                        .to_string(),
+                );
+            };
+            return match motor_tools::make_model(&dir, input, motor_tools::find_sculta().as_deref())
+            {
+                Ok(made) => ToolOutcome {
+                    text: made.text,
+                    image_png: made.preview_png,
+                    is_error: false,
+                },
+                Err(e) => error(e),
+            };
+        }
         "get_feedback" => match tools.feedback_dir() {
             Some(dir) => motor_tools::read_feedback(&dir, false),
             None => Ok("feedback: none".to_string()),
@@ -72,5 +97,47 @@ fn error(text: String) -> ToolOutcome {
         text,
         image_png: None,
         is_error: true,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use motor_core::parse_dsl;
+    use motor_core::project::MemSource;
+    use serde_json::json;
+
+    struct Folder(MemSource);
+
+    impl StudioTools for Folder {
+        fn capture(&mut self, _world: &World) -> Result<Vec<u8>, String> {
+            Err("no GPU".into())
+        }
+        fn assets_dir(&self) -> Option<PathBuf> {
+            None
+        }
+        fn feedback_dir(&self) -> Option<PathBuf> {
+            None
+        }
+        fn scenes(&self) -> Option<&dyn SceneSource> {
+            Some(&self.0)
+        }
+    }
+
+    #[test]
+    fn assistant_play_tests_follow_goto() {
+        let a = "scene a mode=2d\non start -> goto(b)";
+        let mut tools = Folder(MemSource {
+            scenes: vec![("a".into(), a.into()), ("b".into(), "scene b".into())],
+            keep: vec![],
+        });
+        let mut session = EditSession::new(parse_dsl(a).unwrap());
+        let out = execute_tool("simulate", &json!({"ticks": 3}), &mut session, &mut tools);
+        assert!(out.text.contains("scene(b)"), "{}", out.text);
+        assert_eq!(
+            session.world().config.name,
+            "a",
+            "the scene itself never changes"
+        );
     }
 }

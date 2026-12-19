@@ -8,6 +8,8 @@ mod help_tab;
 mod intent_board;
 mod patches;
 mod pin_feedback;
+mod project_panel;
+mod rules_panel;
 mod scene_panel;
 mod templates;
 mod widgets;

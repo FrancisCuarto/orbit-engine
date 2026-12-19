@@ -5,47 +5,65 @@ use std::path::Path;
 
 use egui::{Color32, RichText};
 use glam::Vec3;
-use motor_core::{has_overrides, Entity, Patrol, RuleAction, RuleEvent, Shape};
+use motor_core::{has_overrides, Entity, Patrol, Shape};
 
 use crate::asset_library::AssetInfo;
 use crate::edit::EditSession;
 use crate::patches::{
-    color_patch, component_patch, delete_patch, instance_patch, link_patch, patrol_patch,
-    pos_patch, rot_patch, rule_patch, shape_patch, sprite_patch, tag_patch,
+    color_patch, component_patch, delete_patch, fit_body_patch, hp_patch, instance_patch,
+    link_patch, model_patch, patrol_patch, pos_patch, rot_patch, shape_patch, sprite_patch,
+    tag_patch,
 };
 use crate::pin_feedback::PinFeedback;
+use crate::project_panel::{FolderView, ProjectAction};
 use crate::templates::{next_free_id, EntityTemplate};
 use crate::widgets::{
-    behavior_editor, classify, shape_editor, sprite_editor, tag_list_editor, vec3_editor, Change,
+    behavior_editor, classify, model_editor, shape_editor, sprite_editor, tag_list_editor,
+    vec3_editor, Change,
 };
 
-/// Side panel content for the Escena tab.
-///
-/// `spawn_at` is where new entities appear (the point the camera looks at); `files` are the
-/// PNGs in `assets/`. Returns the element to show when the user asks to see it.
+/// What the Escena side panel needs from the app besides the scene.
+pub struct PanelEnv<'a> {
+    /// Where the "Ver en Elementos" pin file lives.
+    pub pin_path: &'a Path,
+    /// Where new entities appear (the point the camera looks at).
+    pub spawn_at: Vec3,
+    /// The PNGs in `assets/`.
+    pub files: &'a [AssetInfo],
+    /// The game's folder, when the scene has a file.
+    pub folder: Option<&'a FolderView>,
+    /// The open scene's name (its file name without `.dsl`).
+    pub current: Option<&'a str>,
+}
+
+/// Side panel content for the Escena tab. Returns the element to show when the user asks to
+/// see it; `project` gets what "Escenas del juego" asks the app to do.
 pub fn ui(
     ui: &mut egui::Ui,
     session: &mut EditSession,
     selected: &mut Option<String>,
     status: &mut String,
-    pin_path: &Path,
-    spawn_at: Vec3,
-    files: &[AssetInfo],
+    env: &PanelEnv,
+    project: &mut Option<ProjectAction>,
 ) -> Option<String> {
     // Continuous edits end when the mouse button is released.
     if !ui.input(|i| i.pointer.any_down()) {
         session.commit_preview();
     }
 
-    entity_list(ui, session, selected, status, spawn_at);
+    entity_list(ui, session, selected, status, env.spawn_at);
     ui.separator();
 
     egui::ScrollArea::vertical()
         .id_salt("inspector_scroll")
         .show(ui, |ui| {
-            let show_element = inspector(ui, session, selected, status, pin_path, files);
+            let show_element = inspector(ui, session, selected, status, env.pin_path, env.files);
             ui.separator();
-            rules(ui, session, status);
+            let scenes = env.folder.map_or(&[][..], |f| &f.scenes[..]);
+            crate::rules_panel::ui(ui, session, status, scenes);
+            ui.separator();
+            *project =
+                crate::project_panel::ui(ui, session.world(), env.folder, env.current, status);
             show_element
         })
         .inner
@@ -238,6 +256,34 @@ fn inspector(
                 });
                 ui.end_row();
 
+                ui.label("Modelo 3D");
+                ui.vertical(|ui| {
+                    let (c, model) = model_editor(ui, &id, entity.model.as_ref(), files);
+                    if c != Change::None {
+                        edits.push((c, model_patch(&id, model.as_ref())));
+                    }
+                    let size = entity.model.as_ref().and_then(|m| {
+                        files
+                            .iter()
+                            .find(|f| f.file == m.file)
+                            .and_then(|f| f.model.as_ref())
+                            .map(|info| info.size)
+                    });
+                    if let Some(patch) = size.and_then(|s| fit_body_patch(&id, &entity.shape, s)) {
+                        if ui
+                            .button("Ajustar el cuerpo al modelo")
+                            .on_hover_text(
+                                "Da al cuerpo (con el que choca y se apoya) las proporciones del \
+                                 modelo, sin cambiar su altura",
+                            )
+                            .clicked()
+                        {
+                            edits.push((Change::Apply, patch));
+                        }
+                    }
+                });
+                ui.end_row();
+
                 ui.label("Tamaño");
                 let mut shape = entity.shape;
                 let c = shape_editor(ui, &mut shape);
@@ -287,6 +333,24 @@ fn inspector(
         ) {
             edits.push((Change::Apply, component_patch(&id, comp, value)));
         }
+
+        let mut has_hp = entity.hp.is_some();
+        ui.horizontal(|ui| {
+            if ui
+                .checkbox(&mut has_hp, "Vida")
+                .on_hover_text("Puede recibir daño; los peligros le quitan 1")
+                .changed()
+            {
+                edits.push((Change::Apply, hp_patch(&id, has_hp.then_some(3))));
+            }
+            if let Some(h) = entity.hp {
+                let mut max = h.max;
+                let resp = ui.add(egui::DragValue::new(&mut max).range(1..=999));
+                if classify(&resp) != Change::None {
+                    edits.push((Change::Preview, hp_patch(&id, Some(max))));
+                }
+            }
+        });
 
         let mut has_patrol = entity.patrol.is_some();
         if ui
@@ -401,54 +465,6 @@ fn pin_note(ui: &mut egui::Ui, entity: &Entity, status: &mut String, pin_path: &
         }
     }
     ui.data_mut(|d| d.insert_temp(note_id, note));
-}
-
-fn rules(ui: &mut egui::Ui, session: &mut EditSession, status: &mut String) {
-    ui.label(RichText::new("Reglas del juego").strong());
-    let mut patches = Vec::new();
-    ui.add_enabled_ui(session.can_edit(), |ui| {
-        egui::Grid::new("rules_grid").num_columns(2).show(ui, |ui| {
-            for (event, label) in [
-                (RuleEvent::Goal, "Al tocar la meta"),
-                (RuleEvent::Hazard, "Al tocar un peligro"),
-                (RuleEvent::Oob, "Al caerse"),
-            ] {
-                ui.label(label);
-                let current = session.world().rule_for(event);
-                let mut choice = current;
-                egui::ComboBox::from_id_salt(("rule", label))
-                    .selected_text(action_label(choice))
-                    .show_ui(ui, |ui| {
-                        for option in [
-                            None,
-                            Some(RuleAction::Win),
-                            Some(RuleAction::Lose),
-                            Some(RuleAction::Respawn),
-                        ] {
-                            ui.selectable_value(&mut choice, option, action_label(option));
-                        }
-                    });
-                if choice != current {
-                    patches.push(rule_patch(event, choice));
-                }
-                ui.end_row();
-            }
-        });
-    });
-    for patch in patches {
-        if let Err(err) = session.apply(&patch) {
-            *status = err;
-        }
-    }
-}
-
-fn action_label(action: Option<RuleAction>) -> &'static str {
-    match action {
-        None => "nada",
-        Some(RuleAction::Win) => "ganar",
-        Some(RuleAction::Lose) => "perder",
-        Some(RuleAction::Respawn) => "reaparecer",
-    }
 }
 
 fn shape_name(shape: &Shape) -> &'static str {

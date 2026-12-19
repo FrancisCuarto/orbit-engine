@@ -36,3 +36,18 @@ read only what you need with `get_dsl_slice(filter)` and `get_entity(id)`.
 - `capture_frame` returns an inline PNG. Image tokens scale with resolution
   (~width×height/750 for Claude), so a 320×240 frame is ~100 tokens and 1280×720 is ~1,200.
   Use it only when spatial text isn't enough.
+
+## 4. Game logic (variables, health and rules)
+
+Measured when the game logic was added (same ~4 bytes/token estimate):
+
+| What | Before | After |
+| --- | ---: | ---: |
+| Scene without `var`, `+hp` or new rules | unchanged | unchanged (byte for byte) |
+| `apply_patch` tool description (sent every turn, cached) | 1,073 B (~270 tok) | 1,566 B (~390 tok) |
+| `docs/dsl-spec.md` (in the Studio assistant's system prompt, cached) | 9,044 B (~2.3k tok) | 13,062 B (~3.3k tok) |
+
+A whole mechanic is one line: `on touch(:heroe :moneda) -> destroy(other), add(monedas 1)`
+is 59 bytes (~15 tokens). `simulate` lists rule effects, not every contact: touches are left
+out and each variable shows only its last value, e.g.
+`destroyed(moneda1), hurt(jugador 2/3), spawned(moneda_1), var(monedas=3)`.

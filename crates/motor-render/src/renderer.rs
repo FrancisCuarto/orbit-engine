@@ -10,6 +10,7 @@ use wgpu::util::DeviceExt;
 
 use crate::camera::Camera;
 use crate::mesh::{create_box, create_circle, create_rect, create_sphere, Vertex};
+use crate::models::{fit_matrix, ModelCache};
 use crate::sprite::{sprite_frame, sprite_quad_size, sprite_uv_rect};
 use crate::textures::TextureCache;
 
@@ -52,14 +53,28 @@ struct EntityUniform {
     flags: [f32; 4],
 }
 
-struct GpuMesh {
+pub(crate) struct GpuMesh {
     vertex_buffer: wgpu::Buffer,
     index_buffer: wgpu::Buffer,
     index_count: u32,
+    index_format: wgpu::IndexFormat,
 }
 
 impl GpuMesh {
-    fn from_data(device: &wgpu::Device, label: &str, vertices: &[Vertex], indices: &[u16]) -> Self {
+    /// A mesh with 32-bit indices (loaded models can exceed 65 535 vertices).
+    pub(crate) fn from_u32(
+        device: &wgpu::Device,
+        label: &str,
+        vertices: &[Vertex],
+        indices: &[u32],
+    ) -> Self {
+        let mut mesh = Self::from_bytes(device, label, vertices, bytemuck::cast_slice(indices));
+        mesh.index_count = indices.len() as u32;
+        mesh.index_format = wgpu::IndexFormat::Uint32;
+        mesh
+    }
+
+    fn from_bytes(device: &wgpu::Device, label: &str, vertices: &[Vertex], indices: &[u8]) -> Self {
         let vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some(&format!("{label}_vb")),
             contents: bytemuck::cast_slice(vertices),
@@ -67,14 +82,21 @@ impl GpuMesh {
         });
         let index_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some(&format!("{label}_ib")),
-            contents: bytemuck::cast_slice(indices),
+            contents: indices,
             usage: wgpu::BufferUsages::INDEX,
         });
         Self {
             vertex_buffer,
             index_buffer,
-            index_count: indices.len() as u32,
+            index_count: 0,
+            index_format: wgpu::IndexFormat::Uint16,
         }
+    }
+
+    fn from_data(device: &wgpu::Device, label: &str, vertices: &[Vertex], indices: &[u16]) -> Self {
+        let mut mesh = Self::from_bytes(device, label, vertices, bytemuck::cast_slice(indices));
+        mesh.index_count = indices.len() as u32;
+        mesh
     }
 }
 
@@ -111,6 +133,24 @@ impl DepthTarget {
     }
 }
 
+/// Which mesh a draw uses: a built-in shape, or primitive `p` of entity `i`'s model.
+#[derive(Clone, Copy)]
+enum MeshKey {
+    Box,
+    Sphere,
+    Rect,
+    Circle,
+    Model(usize, usize),
+}
+
+/// Which texture a draw binds: none (white), entity `i`'s sprite, or a model texture.
+#[derive(Clone, Copy)]
+enum TexKey {
+    White,
+    Sprite(usize),
+    Model(usize, usize),
+}
+
 /// Native 2D/3D wgpu renderer supporting render-to-view and headless offscreen PNG export.
 pub struct MotorRenderer {
     device: wgpu::Device,
@@ -129,6 +169,7 @@ pub struct MotorRenderer {
     circle_mesh: GpuMesh,
     depth_target: Option<DepthTarget>,
     textures: TextureCache,
+    models: ModelCache,
     highlight: Option<String>,
     /// Sprite files that could not be drawn during the last render.
     last_missing: Vec<String>,
@@ -268,6 +309,7 @@ impl MotorRenderer {
         let (sphere_v, sphere_i) = create_sphere(24, 16);
         let (rect_v, rect_i) = create_rect();
         let (circle_v, circle_i) = create_circle(32);
+        let models = ModelCache::new(&device);
 
         Self {
             box_mesh: GpuMesh::from_data(&device, "box", &box_v, &box_i),
@@ -285,6 +327,7 @@ impl MotorRenderer {
             entity_stride,
             entity_capacity,
             depth_target: None,
+            models,
             textures,
             highlight: None,
             last_missing: Vec::new(),
@@ -330,16 +373,18 @@ impl MotorRenderer {
     /// Folder that `img(...)` paths are relative to (the scene's `assets/`). Changing it
     /// drops textures loaded from the previous folder.
     pub fn set_assets_dir(&mut self, dir: Option<PathBuf>) {
+        self.models.set_dir(dir.clone());
         self.textures.set_dir(dir);
     }
 
     /// Reloads image files that changed, appeared or disappeared since they were loaded.
     pub fn refresh_assets(&mut self) {
         self.textures.refresh();
+        self.models.refresh();
     }
 
-    /// Sprite files that could not be drawn in the last render (sorted). Those entities
-    /// were drawn as their plain shape and color instead.
+    /// Image and model files that could not be drawn in the last render (sorted). Those
+    /// entities were drawn as their plain shape and color (or their image) instead.
     pub fn missing_assets(&self) -> Vec<String> {
         self.last_missing.clone()
     }
@@ -381,9 +426,129 @@ impl MotorRenderer {
         self.queue
             .write_buffer(&self.camera_buffer, 0, bytemuck::bytes_of(&camera_uniform));
 
-        let entity_count = world.entities.len();
-        if entity_count > self.entity_capacity {
-            let new_cap = entity_count.next_power_of_two();
+        // Load models and sprite textures first; entities whose files fail fall back to
+        // their image or shape.
+        let mut modeled = Vec::with_capacity(world.entities.len());
+        let mut textured = Vec::with_capacity(world.entities.len());
+        let mut missing = Vec::new();
+        for entity in &world.entities {
+            let has_model = match &entity.model {
+                Some(m) => {
+                    let ok = self.models.ensure(
+                        &self.device,
+                        &self.queue,
+                        self.textures.layout(),
+                        &m.file,
+                    );
+                    if !ok {
+                        missing.push(m.file.clone());
+                    }
+                    ok
+                }
+                None => false,
+            };
+            modeled.push(has_model);
+            let has_sprite = match (&entity.sprite, has_model) {
+                (Some(sprite), false) => {
+                    let ok = self
+                        .textures
+                        .ensure(&self.device, &self.queue, &sprite.file);
+                    if !ok {
+                        missing.push(sprite.file.clone());
+                    }
+                    ok
+                }
+                _ => false,
+            };
+            textured.push(has_sprite);
+        }
+        missing.sort();
+        missing.dedup();
+        self.last_missing = missing;
+
+        // One draw per shape, sprite, or model primitive.
+        let mut draws: Vec<(MeshKey, TexKey, EntityUniform)> = Vec::new();
+        for (i, entity) in world.entities.iter().enumerate() {
+            let t = &entity.transform;
+            // DSL rotations are in degrees.
+            let rot = Quat::from_euler(
+                EulerRot::XYZ,
+                t.rot.x.to_radians(),
+                t.rot.y.to_radians(),
+                t.rot.z.to_radians(),
+            );
+            let highlight = if self.highlight.as_deref() == Some(entity.id.as_str()) {
+                HIGHLIGHT_AMOUNT
+            } else {
+                0.0
+            };
+            if modeled[i] {
+                let file = &entity.model.as_ref().expect("modeled").file;
+                let model = self.models.get(file).expect("model loaded");
+                let fit = entity.model.as_ref().expect("modeled").fit;
+                let local = fit_matrix(fit, &entity.shape, model.min, model.max);
+                let world_m = Mat4::from_scale_rotation_translation(t.scale, rot, t.pos) * local;
+                for (p, prim) in model.primitives.iter().enumerate() {
+                    let tex = if prim.texture.is_some() {
+                        TexKey::Model(i, p)
+                    } else {
+                        TexKey::White
+                    };
+                    draws.push((
+                        MeshKey::Model(i, p),
+                        tex,
+                        EntityUniform {
+                            model: world_m.to_cols_array_2d(),
+                            color: prim.color,
+                            uv_rect: [0.0, 0.0, 1.0, 1.0],
+                            flags: [0.0, highlight, 0.0, 0.0],
+                        },
+                    ));
+                }
+                continue;
+            }
+            let sprite = entity.sprite.as_ref().filter(|_| textured[i]);
+            let shape_scale = match (sprite, entity.shape) {
+                (Some(_), shape) => sprite_quad_size(&shape).extend(1.0),
+                (None, Shape::Box { size }) => size,
+                (None, Shape::Sphere { radius }) => Vec3::splat(radius),
+                (None, Shape::Rect { size }) => Vec3::new(size.x, size.y, 1.0),
+                (None, Shape::Circle { radius }) => Vec3::new(radius, radius, 1.0),
+            };
+            let model = Mat4::from_scale_rotation_translation(t.scale * shape_scale, rot, t.pos);
+            let uv_rect = match sprite {
+                Some(s) => sprite_uv_rect(
+                    sprite_frame(world.tick, s.fps, s.frames),
+                    s.frames,
+                    entity.facing_left,
+                ),
+                None => [0.0, 0.0, 1.0, 1.0],
+            };
+            let mesh = match (sprite, entity.shape) {
+                (Some(_), _) => MeshKey::Rect,
+                (None, Shape::Box { .. }) => MeshKey::Box,
+                (None, Shape::Sphere { .. }) => MeshKey::Sphere,
+                (None, Shape::Rect { .. }) => MeshKey::Rect,
+                (None, Shape::Circle { .. }) => MeshKey::Circle,
+            };
+            draws.push((
+                mesh,
+                if sprite.is_some() {
+                    TexKey::Sprite(i)
+                } else {
+                    TexKey::White
+                },
+                EntityUniform {
+                    model: model.to_cols_array_2d(),
+                    color: entity.color,
+                    uv_rect,
+                    flags: [f32::from(u8::from(sprite.is_some())), highlight, 0.0, 0.0],
+                },
+            ));
+        }
+
+        if draws.len() > self.entity_capacity {
+            let new_cap = draws.len().next_power_of_two();
             let (buf, bg) = Self::create_entity_buffer(
                 &self.device,
                 &self.entity_bind_group_layout,
@@ -394,73 +559,12 @@ impl MotorRenderer {
             self.entity_bind_group = bg;
             self.entity_capacity = new_cap;
         }
-
-        // Load sprite textures first; entities whose image fails fall back to their shape.
-        let mut textured = Vec::with_capacity(entity_count);
-        let mut missing = Vec::new();
-        for entity in &world.entities {
-            let ok = match &entity.sprite {
-                Some(sprite) => {
-                    let ok = self
-                        .textures
-                        .ensure(&self.device, &self.queue, &sprite.file);
-                    if !ok {
-                        missing.push(sprite.file.clone());
-                    }
-                    ok
-                }
-                None => false,
-            };
-            textured.push(ok);
-        }
-        missing.sort();
-        missing.dedup();
-        self.last_missing = missing;
-
-        if entity_count > 0 {
+        if !draws.is_empty() {
             let stride = self.entity_stride as usize;
-            let mut staging = vec![0u8; entity_count * stride];
-            for (i, entity) in world.entities.iter().enumerate() {
-                let t = &entity.transform;
-                // DSL rotations are in degrees.
-                let rot = Quat::from_euler(
-                    EulerRot::XYZ,
-                    t.rot.x.to_radians(),
-                    t.rot.y.to_radians(),
-                    t.rot.z.to_radians(),
-                );
-                let sprite = entity.sprite.as_ref().filter(|_| textured[i]);
-                let shape_scale = match (sprite, entity.shape) {
-                    (Some(_), shape) => sprite_quad_size(&shape).extend(1.0),
-                    (None, Shape::Box { size }) => size,
-                    (None, Shape::Sphere { radius }) => Vec3::splat(radius),
-                    (None, Shape::Rect { size }) => Vec3::new(size.x, size.y, 1.0),
-                    (None, Shape::Circle { radius }) => Vec3::new(radius, radius, 1.0),
-                };
-                let model =
-                    Mat4::from_scale_rotation_translation(t.scale * shape_scale, rot, t.pos);
-                let uv_rect = match sprite {
-                    Some(s) => sprite_uv_rect(
-                        sprite_frame(world.tick, s.fps, s.frames),
-                        s.frames,
-                        entity.facing_left,
-                    ),
-                    None => [0.0, 0.0, 1.0, 1.0],
-                };
-                let highlight = if self.highlight.as_deref() == Some(entity.id.as_str()) {
-                    HIGHLIGHT_AMOUNT
-                } else {
-                    0.0
-                };
-                let uniform = EntityUniform {
-                    model: model.to_cols_array_2d(),
-                    color: entity.color,
-                    uv_rect,
-                    flags: [f32::from(u8::from(sprite.is_some())), highlight, 0.0, 0.0],
-                };
-                let bytes = bytemuck::bytes_of(&uniform);
-                let offset = i * stride;
-                staging[offset..offset + bytes.len()].copy_from_slice(bytes);
+            let mut staging = vec![0u8; draws.len() * stride];
+            for (i, (_, _, uniform)) in draws.iter().enumerate() {
+                let bytes = bytemuck::bytes_of(uniform);
+                staging[i * stride..i * stride + bytes.len()].copy_from_slice(bytes);
             }
             self.queue.write_buffer(&self.entity_buffer, 0, &staging);
         }
@@ -509,24 +613,36 @@ impl MotorRenderer {
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, &self.camera_bind_group, &[]);
 
-            for (i, entity) in world.entities.iter().enumerate() {
-                let texture = entity
-                    .sprite
+            let model_of = |i: usize| {
+                world.entities[i]
+                    .model
                     .as_ref()
-                    .filter(|_| textured[i])
-                    .and_then(|s| self.textures.bind_group(&s.file));
-                let mesh = match (texture, entity.shape) {
-                    (Some(_), _) => &self.rect_mesh,
-                    (None, Shape::Box { .. }) => &self.box_mesh,
-                    (None, Shape::Sphere { .. }) => &self.sphere_mesh,
-                    (None, Shape::Rect { .. }) => &self.rect_mesh,
-                    (None, Shape::Circle { .. }) => &self.circle_mesh,
+                    .and_then(|m| self.models.get(&m.file))
+            };
+            for (d, (mesh_key, tex_key, _)) in draws.iter().enumerate() {
+                let mesh = match *mesh_key {
+                    MeshKey::Box => &self.box_mesh,
+                    MeshKey::Sphere => &self.sphere_mesh,
+                    MeshKey::Rect => &self.rect_mesh,
+                    MeshKey::Circle => &self.circle_mesh,
+                    MeshKey::Model(i, p) => &model_of(i).expect("model loaded").primitives[p].mesh,
                 };
-                let dynamic_offset = (i as u64 * self.entity_stride) as u32;
+                let texture = match *tex_key {
+                    TexKey::White => self.textures.white(),
+                    TexKey::Sprite(i) => world.entities[i]
+                        .sprite
+                        .as_ref()
+                        .and_then(|s| self.textures.bind_group(&s.file))
+                        .unwrap_or(self.textures.white()),
+                    TexKey::Model(i, p) => model_of(i)
+                        .and_then(|m| m.primitives[p].texture.as_ref())
+                        .unwrap_or(self.textures.white()),
+                };
+                let dynamic_offset = (d as u64 * self.entity_stride) as u32;
                 pass.set_bind_group(1, &self.entity_bind_group, &[dynamic_offset]);
-                pass.set_bind_group(2, texture.unwrap_or(self.textures.white()), &[]);
+                pass.set_bind_group(2, texture, &[]);
                 pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
-                pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint16);
+                pass.set_index_buffer(mesh.index_buffer.slice(..), mesh.index_format);
                 pass.draw_indexed(0..mesh.index_count, 0, 0..1);
             }
         }

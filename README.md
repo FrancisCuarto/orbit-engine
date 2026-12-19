@@ -47,14 +47,16 @@
 ### Compact, Canonical, Human-Readable
 
 ```text
-# Reusable elements (define once, place linked copies)
+# Reusable elements (define once, place linked copies) and game logic
 scene sprites mode=2d bg=#161622
-def heroe @rect(1,1) img(assets/heroe.png, frames=4, fps=8) +dyn +col +ctrl_basic
-def moneda @rect(0.7,0.7) img(assets/moneda.png, frames=4, fps=6) +static +col +goal
-
+var monedas=0
+def heroe @rect(1,1) img(heroe.png frames=4) +dyn +col +ctrl_basic +hp(3)
+def moneda @circle(0.35) img(moneda.png frames=2 fps=4)
 e suelo @rect(18,1) at(0,-2) col(#2a2a35) +static +col
-e p1 #heroe at(-5,0)
-e m1 #moneda at(4,-0.8)
+e p1 :heroe at(-5,0)
+e m1 :moneda at(4,-0.8)
+e meta @rect(1,2) at(8,-1) +goal
+on touch(:heroe :moneda) -> destroy(other), add(monedas 1)
 on goal -> win
 ```
 
@@ -122,11 +124,20 @@ cargo run -p motor-studio -- examples/minigame.dsl
 # Try the animated 2D sprites & reusable elements demo
 cargo run -p motor-studio -- examples/sprites/escena.dsl
 
+# Try the 3D models demo (.glb house, trees and coin made with Sculta)
+cargo run -p motor-studio -- examples/modelos/escena.dsl
+
 # Run a headless deterministic play-test with scripted inputs (wins at tick ~127)
 cargo run -p motor-cli -- run examples/minigame.dsl --ticks 600 --inputs "0-500:right,60-70:jump"
 
 # Play-test the sprites example headless (wins at tick ~98)
 cargo run -p motor-cli -- run examples/sprites/escena.dsl --ticks 600 --inputs "0-300:right,15:jump"
+
+# Play-test the 3D models example headless (wins at tick ~110)
+cargo run -p motor-cli -- run examples/modelos/escena.dsl --ticks 600 --inputs "0-300:right"
+
+# Play a three-scene game from its start scene (proyecto.orbit): coins and health carry over
+cargo run -p motor-cli -- run examples/proyecto/proyecto.orbit --ticks 900 --inputs "0-195:right,196-899:fwd"
 
 # Run the DSL vs. JSON token benchmark
 cargo run -p motor-core --example token_bench
@@ -154,8 +165,8 @@ A test without its variables returns early and says so.
 
 **Orbit Engine Studio** is a zero-WebView native editor designed for non-programmers (UI in Spanish):
 
-- **Escena** — Live 2D/3D viewport, entity list, inspector (transform, color, physics, patrol, tags), game rules (`goal` / `hazard` / `fall`), **Play / Pause / Step / Reset**, and viewport **Pin notes** (`pin_feedback.json`).
-- **Elementos** — Define reusable game elements once with PNG sprites and horizontal sprite-sheet animations (`assets/`), preview animations live, and place linked copies that preserve per-instance overrides.
+- **Escena** — Live 2D/3D viewport, entity list, inspector (transform, color, physics, patrol, tags), game rules written as sentences (touch, interact with E, timers, variables, health, go to another scene), scene variables, the **scenes of the game** (levels, what carries over, **Probar juego** from the start scene), **Play / Pause / Step / Reset**, and viewport **Pin notes** (`pin_feedback.json`).
+- **Elementos** — Define reusable game elements once with PNG sprites and horizontal sprite-sheet animations (`assets/`), preview animations live, and place linked copies that preserve per-instance overrides. Elements can be **shared by every scene of a game** (`use elementos.dsl`).
 - **Ideas** — Interactive pan/zoom **Intent Board** to organize entities, rules, and aesthetics as connected cards and export compact `intent.ir.txt` files for AI agents.
 - **Asistente** — A side panel where you ask an AI for changes. It uses the person's own account (Claude, ChatGPT, Gemini, OpenRouter or any OpenAI-compatible service) or a local model (Ollama, LM Studio). It can only touch the open game, and each reply is one undo step.
 - **Agentes** — Add, test and remove AI connections. Keys are kept in the system keychain, never in project or settings files.
@@ -165,6 +176,25 @@ A test without its variables returns early and says so.
 > Read the complete user guide in Spanish: **[`docs/studio.md`](docs/studio.md)**.
 
 ---
+
+## 3D Models
+
+Scenes can show `.glb` (binary glTF 2.0) models: `e casa @box(2.2,1.5,1.2) at(0,0.75,0) mdl(casa.glb)`.
+The model is only the look; the shape stays the physical body. Put your own models in the
+scene's `assets/` folder (Studio's **Importar…** button or drag and drop), or let the AI make
+them with `make_model`.
+
+`make_model` runs [Sculta](https://github.com/wrong-nebula/sculta), a small native 3D modeler,
+as a separate process. Orbit Engine finds it in this order:
+
+1. the `ORBIT_ENGINE_SCULTA` environment variable (full path to the binary);
+2. a `sculta` (`sculta.exe` on Windows) binary next to the Orbit Engine executable;
+3. `sculta` on the `PATH`.
+
+Without Sculta, everything else works: the AI is told to build objects from shapes or to ask
+for a `.glb`, and Studio's Agentes tab says so. Sculta is GPL-3.0, so Orbit Engine never links
+it, only runs it; shipping its binary inside an installer means shipping its license and
+source too.
 
 ## Connecting AI Agents (MCP)
 
@@ -203,7 +233,8 @@ Or add it to your project's `.mcp.json`:
 | `simulate(ticks, dt?, inputs?, tries?)` | Deterministic headless play-test on a copy of the scene (no reload needed); `tries` runs several input scripts in one call; stops on win/lose |
 | `probe_spatial()` / `get_entity(id)` | Low-token spatial state, AABB overlaps, bounds, and single-entity inspection |
 | `get_feedback(dir?, clear?)` | Read human viewport pins (`pin_feedback.json`) and Intent Board (`intent.ir.txt`) |
-| `list_assets(dir?)` | List PNG assets and dimensions inside the scene's `assets/` folder |
+| `list_assets(dir?)` | List PNG images (pixel size) and `.glb` models (meshes, size) inside the scene's `assets/` folder |
+| `make_model(name, code?, preview?)` | Build a 3D model with [Sculta](#3d-models) and save it as `assets/<name>.glb`; compact text report, image only on request |
 | `capture_frame(width?, height?, out_path?)` | On-demand offscreen render returning an inline PNG as MCP image content |
 
 *Negotiates MCP protocol revisions `2025-11-25`, `2025-06-18`, `2025-03-26`, and `2024-11-05`.*

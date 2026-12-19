@@ -189,3 +189,54 @@ fn sprites_via_mcp() {
     assert!(entity.contains("element=heroe"), "{entity}");
     std::fs::remove_dir_all(&dir).ok();
 }
+
+#[test]
+fn load_scene_tells_about_the_project_and_simulate_follows_goto() {
+    let examples = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+    let mut s = Session::start();
+    s.rpc("initialize", json!({}));
+
+    let level = examples.join("proyecto/nivel1.dsl");
+    let text = s.call_text("load_scene", json!({ "path": level }));
+    assert!(
+        text.contains(
+            "project Ejemplo_de_niveles start=nivel1 keep=monedas,hp scenes=fin,nivel1,nivel2"
+        ),
+        "{text}"
+    );
+    assert!(!text.contains("warn"), "{text}");
+    let text = s.call_text("simulate", json!({ "ticks": 200, "inputs": "0-199:right" }));
+    assert!(text.contains("scene(nivel2)"), "{text}");
+
+    // A scene outside any project answers as before.
+    let plain = examples.join("logica/monedas.dsl");
+    let text = s.call_text("load_scene", json!({ "path": plain }));
+    assert!(!text.contains("project"), "{text}");
+}
+
+#[test]
+fn save_scene_writes_the_library() {
+    let dir = std::env::temp_dir().join(format!("orbit_mcp_lib_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("elementos.dsl"), "def moneda @circle(0.3)\n").unwrap();
+    std::fs::write(
+        dir.join("a.dsl"),
+        "scene a mode=2d\nuse elementos.dsl\ndef cofre @rect(1,1)\ne m :moneda at(0,0)\n",
+    )
+    .unwrap();
+
+    let mut s = Session::start();
+    s.rpc("initialize", json!({}));
+    s.call_text("load_scene", json!({ "path": dir.join("a.dsl") }));
+    let view = s.call_text("get_dsl_slice", json!({}));
+    assert!(view.contains("use elementos.dsl moneda"), "{view}");
+    s.call_text("apply_patch", json!({ "patch_str": "share cofre" }));
+    let text = s.call_text("save_scene", json!({ "path": dir.join("a.dsl") }));
+    assert!(text.contains("elementos.dsl"), "{text}");
+    let lib = std::fs::read_to_string(dir.join("elementos.dsl")).unwrap();
+    assert_eq!(lib, "def moneda @circle(0.3)\ndef cofre @rect(1,1)\n");
+    assert!(!std::fs::read_to_string(dir.join("a.dsl"))
+        .unwrap()
+        .contains("def "));
+}

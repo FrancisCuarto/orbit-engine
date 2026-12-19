@@ -6,11 +6,13 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
-use motor_core::assets::{list_png_assets, AssetInfo};
+use motor_core::assets::{list_assets as list_asset_files, AssetInfo, AssetKind};
 use motor_core::feedback::{INTENT_IR_FILE, PIN_FEEDBACK_FILE};
+use motor_core::logic::format_action;
+use motor_core::project::{check_project, simulate_game, DirSource, ProjectIssue, SceneSource};
 use motor_core::{
     fmt_f32, get_entity_state, probe_spatial, serialize_dsl_filtered, simulate_with_inputs,
-    status_str, GameStatus, InputScript, SceneMode, SimEvent, World,
+    status_str, GameStatus, InputScript, RuleAction, SceneMode, SimEvent, World,
 };
 use serde_json::Value;
 
@@ -42,8 +44,12 @@ pub const MAX_TRIES: usize = 20;
 
 /// `simulate`: play-tests a copy of `world` (the scene never changes). With `tries`, runs each
 /// input script from the same start and returns one short line per try; `status` is then the
-/// first try's.
-pub fn simulate(world: &World, args: &Value) -> Result<SimReport, String> {
+/// first try's. With `src` (the game's folder), `goto` actions move the copy to other scenes.
+pub fn simulate(
+    world: &World,
+    args: &Value,
+    src: Option<&dyn SceneSource>,
+) -> Result<SimReport, String> {
     let ticks_u64 = args
         .get("ticks")
         .and_then(Value::as_u64)
@@ -66,26 +72,27 @@ pub fn simulate(world: &World, args: &Value) -> Result<SimReport, String> {
         }
         let mut lines = Vec::with_capacity(tries.len());
         let mut first = None;
-        for (i, src) in tries.iter().enumerate() {
+        for (i, input) in tries.iter().enumerate() {
             let n = i + 1;
-            let src = src
+            let input = input
                 .as_str()
                 .ok_or_else(|| format!("'tries' item {n} is not a string"))?;
-            let script = parse_script(src).map_err(|e| format!("try{n}: {e}"))?;
+            let script = parse_script(input).map_err(|e| format!("try{n}: {e}"))?;
             let mut copy = world.clone();
-            let events = simulate_with_inputs(&mut copy, ticks, dt, &script);
+            let events = play(&mut copy, ticks, dt, &script, src);
             first.get_or_insert(copy.status);
-            let label = if src.trim().is_empty() {
+            let label = if input.trim().is_empty() {
                 "none"
             } else {
-                src.trim()
+                input.trim()
             };
             lines.push(format!(
-                "try{n} [{label}] status={} tick={} events: {}{}",
+                "try{n} [{label}] status={} tick={} events: {}{}{}",
                 status_str(copy.status),
                 copy.tick,
                 summarize_events(&events, false),
-                player_states(&copy)
+                player_states(&copy),
+                unfollowed_goto(&copy)
             ));
         }
         return Ok(SimReport {
@@ -100,16 +107,74 @@ pub fn simulate(world: &World, args: &Value) -> Result<SimReport, String> {
         None => InputScript::default(),
     };
     let mut copy = world.clone();
-    let events = simulate_with_inputs(&mut copy, ticks, dt, &script);
+    let events = play(&mut copy, ticks, dt, &script, src);
     Ok(SimReport {
         status: copy.status,
         ticks,
         text: format!(
-            "{}{}",
+            "{}{}{}",
             format_sim_summary(&copy, ticks, dt, &events),
-            player_states(&copy)
+            player_states(&copy),
+            unfollowed_goto(&copy)
         ),
     })
+}
+
+fn play(
+    world: &mut World,
+    ticks: u32,
+    dt: f32,
+    script: &InputScript,
+    src: Option<&dyn SceneSource>,
+) -> Vec<SimEvent> {
+    match src {
+        Some(src) => simulate_game(world, ticks, dt, script, src),
+        None => simulate_with_inputs(world, ticks, dt, script),
+    }
+}
+
+/// A `goto` that could not happen because the host has no folder for the game.
+fn unfollowed_goto(world: &World) -> String {
+    match &world.logic.goto {
+        Some(g) => format!(
+            "; {} not followed: save the scene in the game's folder first",
+            format_action(&RuleAction::Goto {
+                scene: g.scene.clone(),
+                at: g.at.clone(),
+            })
+        ),
+        None => String::new(),
+    }
+}
+
+/// One line about the game the folder belongs to, for `load_scene`; `None` without a
+/// `proyecto.orbit`. Lists the scenes and any problems between them.
+pub fn project_info(src: &DirSource) -> Option<String> {
+    let p = src.project()?;
+    let mut line = format!(
+        "project {} start={} keep={} scenes={}",
+        p.name,
+        p.start,
+        p.keep.join(","),
+        src.scenes().join(",")
+    );
+    let issues: Vec<String> = check_project(src).iter().map(issue_text).collect();
+    if !issues.is_empty() {
+        line.push_str(&format!("; warn: {}", issues.join("; ")));
+    }
+    Some(line)
+}
+
+fn issue_text(i: &ProjectIssue) -> String {
+    match i {
+        ProjectIssue::MissingStart(s) => format!("start {s}: no scene"),
+        ProjectIssue::BrokenScene { scene, msg } => format!("{scene}: {msg}"),
+        ProjectIssue::MissingScene { from, to } => format!("{from} goto({to}): no scene"),
+        ProjectIssue::MissingEntry { from, scene, at } => {
+            format!("{from} goto({scene} at={at}): no entity")
+        }
+        ProjectIssue::UnusedKeep(k) => format!("keep {k}: no scene declares it"),
+    }
 }
 
 fn parse_script(src: &str) -> Result<InputScript, String> {
@@ -151,7 +216,7 @@ pub fn probe(world: &World) -> String {
 
 /// `list_assets`: a count line, then `<file> <w>x<h>` (or `invalid PNG`) per file.
 pub fn list_assets(dir: &Path) -> String {
-    format_asset_list(&dir.display().to_string(), &list_png_assets(dir))
+    format_asset_list(&dir.display().to_string(), &list_asset_files(dir))
 }
 
 /// `get_feedback`: viewport pins and Intent Board lines saved in `dir`; `clear` deletes them.
@@ -218,7 +283,13 @@ pub fn format_sim_summary(world: &World, ticks: u32, dt: f32, events: &[SimEvent
 /// Deduplicated events with counts; overlaps only when `overlaps` is set.
 fn summarize_events(events: &[SimEvent], overlaps: bool) -> String {
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
-    for ev in events {
+    // Each variable shows only its last value.
+    let last_var = |i: usize, name: &str| {
+        !events[i + 1..]
+            .iter()
+            .any(|e| matches!(e, SimEvent::VarChanged { name: n, .. } if n == name))
+    };
+    for (i, ev) in events.iter().enumerate() {
         let key = match ev {
             SimEvent::Overlap { .. } if !overlaps => continue,
             SimEvent::Overlap { a, b } => format!("overlap({a}<->{b})"),
@@ -227,6 +298,17 @@ fn summarize_events(events: &[SimEvent], overlaps: bool) -> String {
             SimEvent::OutOfBounds { entity } => format!("oob({entity})"),
             SimEvent::Respawned { entity } => format!("respawn({entity})"),
             SimEvent::GameOver { status } => format!("gameover({})", status_str(*status)),
+            // Touches are what rules react to; their effects are listed instead.
+            SimEvent::Touch { .. } => continue,
+            SimEvent::Interact { a, b } => format!("interact({a}->{b})"),
+            SimEvent::VarChanged { name, .. } if !last_var(i, name) => continue,
+            SimEvent::VarChanged { name, value } => format!("var({name}={})", fmt_f32(*value)),
+            SimEvent::Destroyed { entity } => format!("destroyed({entity})"),
+            SimEvent::Spawned { entity } => format!("spawned({entity})"),
+            SimEvent::Hurt { entity, hp, max } => format!("hurt({entity} {hp}/{max})"),
+            SimEvent::Dead { entity } => format!("dead({entity})"),
+            SimEvent::ActionFailed { rule, msg } => format!("failed({rule}: {msg})"),
+            SimEvent::SceneChanged { scene } => format!("scene({scene})"),
         };
         *counts.entry(key).or_insert(0) += 1;
     }
@@ -296,15 +378,24 @@ fn format_pin(pin: &Value) -> String {
 
 fn format_asset_list(dir: &str, assets: &[AssetInfo]) -> String {
     if assets.is_empty() {
-        return format!("assets in {dir}: 0 (add PNG files there)");
+        return format!("assets in {dir}: 0 (add PNG images or .glb models there)");
     }
     let mut lines = vec![format!("assets in {dir}: {}", assets.len())];
     for a in assets {
-        if a.is_valid() {
-            lines.push(format!("{} {}x{}", a.file, a.width, a.height));
-        } else {
-            lines.push(format!("{} invalid PNG", a.file));
-        }
+        lines.push(match (a.kind, &a.model) {
+            (AssetKind::Image, _) if a.is_valid() => format!("{} {}x{}", a.file, a.width, a.height),
+            (AssetKind::Image, _) => format!("{} invalid PNG", a.file),
+            (AssetKind::Model, Some(m)) => {
+                let [x, y, z] = m.size.map(|v| (v * 100.0).round() / 100.0);
+                let clips = if m.animations > 0 {
+                    format!(", {} clips", m.animations)
+                } else {
+                    String::new()
+                };
+                format!("{} model {} meshes{clips}, {x}x{y}x{z}", a.file, m.meshes)
+            }
+            (AssetKind::Model, None) => format!("{} invalid GLB", a.file),
+        });
     }
     lines.join("\n")
 }

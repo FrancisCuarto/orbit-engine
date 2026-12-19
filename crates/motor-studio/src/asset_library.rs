@@ -1,5 +1,5 @@
-//! The scene's `assets/` folder in Studio: listing, thumbnails, PNG import, and helpers to
-//! turn an image into a new element.
+//! The scene's `assets/` folder in Studio: listing, thumbnails, PNG and `.glb` import, and
+//! helpers to turn an image or a 3D model into a new element.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -7,13 +7,13 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::{Duration, Instant, SystemTime};
 
 pub use motor_core::assets::AssetInfo;
-use motor_core::assets::{list_png_assets, png_dimensions};
-use motor_core::{ElementDef, SceneMode, Shape, Sprite, World};
+use motor_core::assets::{glb_info, list_assets, png_dimensions};
+use motor_core::{ElementDef, ModelRef, SceneMode, Shape, Sprite, World};
 
 const RESCAN_INTERVAL: Duration = Duration::from_secs(1);
 
-/// Makes a file name usable inside `img(...)`: whitespace, parentheses, `\`, `/` and `:`
-/// become `_`, and a `.png` extension in any case becomes lowercase `.png`.
+/// Makes a file name usable inside `img(...)`/`mdl(...)`: whitespace, parentheses, `\`, `/`
+/// and `:` become `_`, and a `.png`/`.glb` extension in any case becomes lowercase.
 pub fn sanitize_file_name(name: &str) -> String {
     let mut clean: String = name
         .chars()
@@ -25,40 +25,53 @@ pub fn sanitize_file_name(name: &str) -> String {
             }
         })
         .collect();
-    if clean.to_ascii_lowercase().ends_with(".png") {
-        clean.truncate(clean.len() - 4);
-        clean.push_str(".png");
+    for ext in [".png", ".glb"] {
+        if clean.to_ascii_lowercase().ends_with(ext) {
+            clean.truncate(clean.len() - 4);
+            clean.push_str(ext);
+        }
     }
     clean
 }
 
-/// Copies the PNG at `src` into `assets_dir` (created if needed) and returns the stored file
-/// name. Identical content under the same name is reused; different content gets `-2`, `-3`…
-pub fn import_png(src: &Path, assets_dir: &Path) -> Result<String, String> {
+/// Copies the PNG image or `.glb` model at `src` into `assets_dir` (created if needed) and
+/// returns the stored file name. Identical content under the same name is reused; different
+/// content gets `-2`, `-3`…
+pub fn import_asset(src: &Path, assets_dir: &Path) -> Result<String, String> {
     let name = src
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    if !name.to_ascii_lowercase().ends_with(".png") {
-        return Err(format!("Solo se pueden importar imágenes PNG ({name})"));
-    }
+    let lower = name.to_ascii_lowercase();
+    let (ext, fallback) = if lower.ends_with(".png") {
+        (".png", "imagen")
+    } else if lower.ends_with(".glb") {
+        (".glb", "modelo")
+    } else {
+        return Err(format!(
+            "Solo se pueden importar imágenes PNG o modelos 3D .glb ({name})"
+        ));
+    };
     let bytes = std::fs::read(src).map_err(|e| format!("No se pudo leer {name}: {e}"))?;
-    if png_dimensions(&bytes).is_none() {
+    if ext == ".png" && png_dimensions(&bytes).is_none() {
         return Err(format!("{name} no es un PNG válido"));
+    }
+    if ext == ".glb" && glb_info(&bytes).is_none() {
+        return Err(format!("{name} no es un modelo 3D válido (.glb)"));
     }
     std::fs::create_dir_all(assets_dir)
         .map_err(|e| format!("No se pudo crear {}: {e}", assets_dir.display()))?;
 
     let clean = sanitize_file_name(&name);
-    let stem = match clean.strip_suffix(".png") {
-        Some("") | None => "imagen",
+    let stem = match clean.strip_suffix(ext) {
+        Some("") | None => fallback,
         Some(stem) => stem,
     };
     for n in 1.. {
         let candidate = if n == 1 {
-            format!("{stem}.png")
+            format!("{stem}{ext}")
         } else {
-            format!("{stem}-{n}.png")
+            format!("{stem}-{n}{ext}")
         };
         let target = assets_dir.join(&candidate);
         match std::fs::read(&target) {
@@ -87,7 +100,8 @@ pub fn guess_frames(width: u32, height: u32) -> u32 {
 /// `Bat_Grande`, `heroe.png` → `heroe2` when `heroe` exists).
 pub fn element_name_for_file(file: &str, world: &World) -> String {
     let last = file.rsplit('/').next().unwrap_or(file);
-    let stem = if last.to_ascii_lowercase().ends_with(".png") {
+    let lower = last.to_ascii_lowercase();
+    let stem = if lower.ends_with(".png") || lower.ends_with(".glb") {
         &last[..last.len() - 4]
     } else {
         last
@@ -111,6 +125,35 @@ pub fn element_name_for_file(file: &str, world: &World) -> String {
         .map(|n| format!("{base}{n}"))
         .find(|name| world.element(name).is_none())
         .expect("unbounded range always yields a free name")
+}
+
+/// A new element showing the 3D model `info`, with a body of the model's size (in scene
+/// units). Models far too big or small for a game scene become 1 unit tall instead.
+pub fn element_for_model(info: &AssetInfo, name: String, mode: SceneMode) -> ElementDef {
+    let size = info.model.as_ref().map_or([1.0; 3], |m| m.size);
+    let tallest = size.iter().copied().fold(0.0f32, f32::max);
+    let scale = if (0.05..=100.0).contains(&tallest) {
+        1.0
+    } else if size[1] > 0.0 {
+        1.0 / size[1]
+    } else if tallest > 0.0 {
+        1.0 / tallest
+    } else {
+        1.0
+    };
+    let [x, y, z] = size.map(|v| (v * scale).max(0.05));
+    let shape = match mode {
+        SceneMode::D3 => Shape::Box {
+            size: glam::Vec3::new(x, y, z),
+        },
+        SceneMode::D2 => Shape::Rect {
+            size: glam::Vec2::new(x, y),
+        },
+    };
+    let mut def = ElementDef::new(name, shape);
+    def.has_collider = true;
+    def.model = Some(ModelRef::new(info.file.clone()));
+    def
 }
 
 /// A new element showing `info`: one frame is 1 unit tall and keeps its aspect ratio.
@@ -154,7 +197,7 @@ pub fn open_in_file_manager(dir: &Path) -> std::io::Result<()> {
         .map(|_| ())
 }
 
-/// The PNG files of the scene's `assets/` folder, re-scanned at most once per second, with
+/// The PNG and `.glb` files of the scene's `assets/` folder, re-scanned at most once per second, with
 /// lazily loaded egui thumbnails.
 #[derive(Default)]
 pub struct AssetLibrary {
@@ -189,10 +232,11 @@ impl AssetLibrary {
     }
 
     pub fn rescan(&mut self) {
-        self.files = self.dir.as_deref().map(list_png_assets).unwrap_or_default();
+        self.files = self.dir.as_deref().map(list_assets).unwrap_or_default();
         self.last_scan = Some(Instant::now());
     }
 
+    /// Every image and model, sorted by path.
     pub fn files(&self) -> &[AssetInfo] {
         &self.files
     }
@@ -205,6 +249,9 @@ impl AssetLibrary {
             if *cached_mtime == mtime {
                 return handle.clone();
             }
+        }
+        if !file.to_ascii_lowercase().ends_with(".png") {
+            return None;
         }
         let handle = image::open(&path).ok().map(|img| {
             let rgba = img.to_rgba8();
@@ -237,8 +284,11 @@ impl FilePicker {
     pub fn open(&mut self) {
         self.spawn(|| {
             rfd::FileDialog::new()
-                .set_title("Importar imágenes PNG")
-                .add_filter("Imágenes PNG", &["png", "PNG"])
+                .set_title("Importar imágenes o modelos 3D")
+                .add_filter(
+                    "Imágenes PNG y modelos 3D (.glb)",
+                    &["png", "PNG", "glb", "GLB"],
+                )
                 .pick_files()
                 .unwrap_or_default()
         });
@@ -288,6 +338,7 @@ impl FilePicker {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use motor_core::assets::AssetKind;
     use motor_core::{apply_patch, parse_dsl, serialize_dsl, SceneMode, Shape, World};
     use std::path::{Path, PathBuf};
 
@@ -319,7 +370,7 @@ mod tests {
         let dst = temp_dir("valid-dst");
         let file = src.join("Héroe Final (1).PNG");
         write_png(&file, 4, 4, [1, 2, 3, 255]);
-        let name = import_png(&file, &dst).unwrap();
+        let name = import_asset(&file, &dst).unwrap();
         assert!(
             motor_core::assets::validate_asset_path(&name).is_ok(),
             "{name}"
@@ -336,12 +387,95 @@ mod tests {
         let dst = temp_dir("reuse-dst");
         let a = src.join("a.png");
         write_png(&a, 4, 4, [255, 0, 0, 255]);
-        assert_eq!(import_png(&a, &dst).unwrap(), "a.png");
-        assert_eq!(import_png(&a, &dst).unwrap(), "a.png");
+        assert_eq!(import_asset(&a, &dst).unwrap(), "a.png");
+        assert_eq!(import_asset(&a, &dst).unwrap(), "a.png");
         write_png(&a, 4, 4, [0, 255, 0, 255]);
-        assert_eq!(import_png(&a, &dst).unwrap(), "a-2.png");
+        assert_eq!(import_asset(&a, &dst).unwrap(), "a-2.png");
         write_png(&a, 4, 4, [0, 0, 255, 255]);
-        assert_eq!(import_png(&a, &dst).unwrap(), "a-3.png");
+        assert_eq!(import_asset(&a, &dst).unwrap(), "a-3.png");
+    }
+
+    /// A JSON-only GLB whose single mesh spans `size` (enough for `glb_info`).
+    pub(crate) fn sized_glb(size: [f32; 3]) -> Vec<u8> {
+        let mut json = format!(
+            r#"{{"asset":{{"version":"2.0"}},"accessors":[{{"min":[0,0,0],"max":[{},{},{}]}}],"meshes":[{{"primitives":[{{"attributes":{{"POSITION":0}}}}]}}],"nodes":[{{"mesh":0}}]}}"#,
+            size[0], size[1], size[2]
+        )
+        .into_bytes();
+        while json.len() % 4 != 0 {
+            json.push(b' ');
+        }
+        let mut out = b"glTF".to_vec();
+        out.extend(2u32.to_le_bytes());
+        out.extend(((20 + json.len()) as u32).to_le_bytes());
+        out.extend((json.len() as u32).to_le_bytes());
+        out.extend(b"JSON");
+        out.extend(json);
+        out
+    }
+
+    #[test]
+    fn import_accepts_glb_models_and_lists_them() {
+        let src = temp_dir("glb-src");
+        let dst = temp_dir("glb-dst");
+        std::fs::write(src.join("Casa Grande.GLB"), sized_glb([2.0, 1.5, 1.0])).unwrap();
+        std::fs::write(src.join("roto.glb"), b"no").unwrap();
+        assert_eq!(
+            import_asset(&src.join("Casa Grande.GLB"), &dst).unwrap(),
+            "Casa_Grande.glb"
+        );
+        let err = import_asset(&src.join("roto.glb"), &dst).unwrap_err();
+        assert!(err.contains("no es un modelo 3D válido"), "{err}");
+
+        let mut lib = AssetLibrary::default();
+        lib.set_dir(Some(dst));
+        lib.rescan();
+        let files = lib.files();
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].file, "Casa_Grande.glb");
+        assert_eq!(files[0].kind, AssetKind::Model);
+        assert!(files[0].model.is_some());
+    }
+
+    #[test]
+    fn element_for_model_uses_the_models_proportions() {
+        let info = AssetInfo {
+            file: "casa.glb".into(),
+            kind: motor_core::assets::AssetKind::Model,
+            model: Some(motor_core::assets::GlbInfo {
+                meshes: 2,
+                size: [2.2, 1.5, 1.2],
+                ..Default::default()
+            }),
+            ..AssetInfo::default()
+        };
+        let d = element_for_model(&info, "casa".into(), SceneMode::D3);
+        assert_eq!(
+            motor_core::format_def(&d),
+            "def casa @box(2.2,1.5,1.2) mdl(casa.glb) +col"
+        );
+        let d = element_for_model(&info, "casa".into(), SceneMode::D2);
+        assert_eq!(
+            motor_core::format_def(&d),
+            "def casa @rect(2.2,1.5) mdl(casa.glb) +col"
+        );
+        // Huge models (e.g. authored in millimetres) become 1 unit tall.
+        let huge = AssetInfo {
+            model: Some(motor_core::assets::GlbInfo {
+                size: [4000.0, 2000.0, 1000.0],
+                ..Default::default()
+            }),
+            ..info.clone()
+        };
+        let d = element_for_model(&huge, "torre".into(), SceneMode::D3);
+        assert_eq!(
+            d.shape,
+            Shape::Box {
+                size: glam::Vec3::new(2.0, 1.0, 0.5)
+            }
+        );
+        let w = World::default();
+        assert_eq!(element_name_for_file("sub/Barco.glb", &w), "Barco");
     }
 
     #[test]
@@ -350,9 +484,9 @@ mod tests {
         let dst = temp_dir("reject-dst");
         std::fs::write(src.join("x.jpg"), "jpeg?").unwrap();
         std::fs::write(src.join("fake.png"), "not an image").unwrap();
-        let err = import_png(&src.join("x.jpg"), &dst).unwrap_err();
-        assert!(err.contains("PNG"), "{err}");
-        let err = import_png(&src.join("fake.png"), &dst).unwrap_err();
+        let err = import_asset(&src.join("x.jpg"), &dst).unwrap_err();
+        assert!(err.contains("PNG") && err.contains(".glb"), "{err}");
+        let err = import_asset(&src.join("fake.png"), &dst).unwrap_err();
         assert!(err.contains("no es un PNG válido"), "{err}");
     }
 
@@ -383,6 +517,7 @@ mod tests {
             file: "heroe.png".into(),
             width: 64,
             height: 16,
+            ..AssetInfo::default()
         };
         let d = element_for_asset(&strip, "heroe".into(), SceneMode::D2);
         assert_eq!(
@@ -393,6 +528,7 @@ mod tests {
             file: "wide.png".into(),
             width: 48,
             height: 32,
+            ..AssetInfo::default()
         };
         let d = element_for_asset(&wide, "wide".into(), SceneMode::D2);
         assert_eq!(

@@ -51,6 +51,9 @@ really ran when you touch rendering.
   Keep iteration orders stable.
 - **Images** live in `assets/` next to the scene file; `img(...)` paths are relative `.png`
   only. `.gitignore` ignores PNGs except inside `assets/` folders.
+- **3D models** (`mdl(<file>.glb)`) live in the same `assets/` folder and are only the look;
+  physics uses the shape. Sculta (GPL-3.0) makes models for `make_model`: run it only as a
+  separate process, never link it or copy its code.
 
 ## AI assistant rules
 

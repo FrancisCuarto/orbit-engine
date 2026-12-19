@@ -2,7 +2,8 @@
 
 use egui::RichText;
 use glam::{Vec2, Vec3};
-use motor_core::{Shape, Sprite};
+use motor_core::assets::AssetKind;
+use motor_core::{ModelFit, ModelRef, Shape, Sprite};
 
 use crate::asset_library::{guess_frames, AssetInfo};
 use crate::patches::{validate_tag, MIN_SIZE};
@@ -104,7 +105,10 @@ pub fn sprite_editor(
                 result = None;
                 change = Change::Apply;
             }
-            for f in files.iter().filter(|f| f.is_valid()) {
+            let images = files
+                .iter()
+                .filter(|f| f.kind == AssetKind::Image && f.is_valid());
+            for f in images {
                 let is_current = current.is_some_and(|s| s.file == f.file);
                 if ui.selectable_label(is_current, &f.file).clicked() && !is_current {
                     result = Some(Sprite {
@@ -115,7 +119,7 @@ pub fn sprite_editor(
                     change = Change::Apply;
                 }
             }
-            if files.is_empty() {
+            if !files.iter().any(|f| f.kind == AssetKind::Image) {
                 ui.weak("No hay imágenes en assets/");
             }
         });
@@ -136,6 +140,68 @@ pub fn sprite_editor(
                 );
                 change = classify(&frames).max(classify(&fps));
             });
+        }
+    }
+    (change, result)
+}
+
+/// Picks the entity's 3D model (`.glb` in `assets/`) and how it fits the body.
+pub fn model_editor(
+    ui: &mut egui::Ui,
+    id_salt: &str,
+    current: Option<&ModelRef>,
+    files: &[AssetInfo],
+) -> (Change, Option<ModelRef>) {
+    let mut change = Change::None;
+    let mut result = current.cloned();
+    let shown = current.map_or("(ninguno)", |m| m.file.as_str());
+    egui::ComboBox::from_id_salt((id_salt, "model_file"))
+        .selected_text(shown)
+        .show_ui(ui, |ui| {
+            if ui
+                .selectable_label(current.is_none(), "(ninguno)")
+                .clicked()
+                && current.is_some()
+            {
+                result = None;
+                change = Change::Apply;
+            }
+            let models = files
+                .iter()
+                .filter(|f| f.kind == AssetKind::Model && f.is_valid());
+            for f in models {
+                let is_current = current.is_some_and(|m| m.file == f.file);
+                if ui.selectable_label(is_current, &f.file).clicked() && !is_current {
+                    result = Some(ModelRef {
+                        file: f.file.clone(),
+                        fit: current.map_or(ModelFit::Contain, |m| m.fit),
+                    });
+                    change = Change::Apply;
+                }
+            }
+            if !files.iter().any(|f| f.kind == AssetKind::Model) {
+                ui.weak("No hay modelos 3D (.glb) en assets/");
+            }
+        });
+    if change == Change::None {
+        if let Some(model) = &mut result {
+            let label = |fit: ModelFit| match fit {
+                ModelFit::Contain => "Dentro del cuerpo",
+                ModelFit::Stretch => "Estirado al cuerpo",
+                ModelFit::None => "Tamaño original",
+            };
+            egui::ComboBox::from_id_salt((id_salt, "model_fit"))
+                .selected_text(label(model.fit))
+                .show_ui(ui, |ui| {
+                    for fit in [ModelFit::Contain, ModelFit::Stretch, ModelFit::None] {
+                        if ui.selectable_label(model.fit == fit, label(fit)).clicked()
+                            && model.fit != fit
+                        {
+                            model.fit = fit;
+                            change = Change::Apply;
+                        }
+                    }
+                });
         }
     }
     (change, result)

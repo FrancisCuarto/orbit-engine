@@ -1,10 +1,12 @@
 use crate::dsl::{
     apply_look_token, parse_def_tokens, parse_entity_tokens, parse_f32, parse_hex_color, parse_pos,
-    parse_rule_tokens, parse_scene_tokens, parse_vec3, strip_func, tokenize_line,
+    parse_scene_tokens, parse_vec3, strip_func, tokenize_line,
 };
 use crate::element::rebase;
 use crate::error::MotorError;
-use crate::types::{ElementDef, Rule, World};
+use crate::library::DEFAULT_LIBRARY;
+use crate::logic::{parse_rule, parse_var_tokens, validate_rules, VarLine};
+use crate::types::{ElementDef, Library, Rule, World};
 
 /// Applies a single-line or multi-line patch to `world` atomically: either every line
 /// applies, or `world` is left untouched and the first error is returned.
@@ -15,8 +17,10 @@ use crate::types::{ElementDef, Rule, World};
 /// - `p <id> ...` (patch existing entity, incl. `@shape(...)`, `img(...)`, `-img`, and
 ///   `:<element>` to link it to an element and reset it to the element's look)
 /// - `d <id>` (delete entity) / `d :<element>` (delete element; its copies become plain)
+/// - `share <element>` (move an element to the scene's shared elements file)
+/// - `var <name>=<n> [max=<n>]` / `var <name> none` (set or remove a scene variable)
 /// - `scene <name> [mode=2d|3d] [bg=#rrggbb]` (update scene config)
-/// - `on <goal|hazard|oob> -> <win|lose|respawn|none>` (set/remove gameplay rule)
+/// - `on <event> -> <action>[, <action>…]` / `on <event> -> none` (set/remove a rule)
 pub fn apply_patch(world: &mut World, patch: &str) -> Result<String, MotorError> {
     let mut staged = world.clone();
     let summary = apply_patch_in_place(&mut staged, patch)?;
@@ -31,6 +35,7 @@ fn apply_patch_in_place(world: &mut World, patch: &str) -> Result<String, MotorE
     let mut scene_updated = false;
     let mut rules: usize = 0;
     let mut defs: usize = 0;
+    let mut vars: usize = 0;
 
     for (idx, raw_line) in patch.lines().enumerate() {
         let line_num = idx + 1;
@@ -61,6 +66,30 @@ fn apply_patch_in_place(world: &mut World, patch: &str) -> Result<String, MotorE
                 world.entities.push(entity);
                 added += 1;
             }
+            "var" => {
+                let line =
+                    parse_var_tokens(&tokens[1..]).map_err(|msg| MotorError::InvalidPatch {
+                        line: line_num,
+                        msg,
+                    })?;
+                match line {
+                    VarLine::Set(var) => match world.vars.iter_mut().find(|v| v.name == var.name) {
+                        Some(slot) => *slot = var,
+                        None => world.vars.push(var),
+                    },
+                    VarLine::Remove(name) => {
+                        let before = world.vars.len();
+                        world.vars.retain(|v| v.name != name);
+                        if world.vars.len() == before {
+                            return Err(MotorError::InvalidPatch {
+                                line: line_num,
+                                msg: format!("variable '{name}' does not exist"),
+                            });
+                        }
+                    }
+                }
+                vars += 1;
+            }
             "def" => {
                 let def =
                     parse_def_tokens(&tokens[1..]).map_err(|msg| MotorError::InvalidPatch {
@@ -71,6 +100,16 @@ fn apply_patch_in_place(world: &mut World, patch: &str) -> Result<String, MotorE
                     line: line_num,
                     msg,
                 })?;
+                defs += 1;
+            }
+            "share" => {
+                let [name] = &tokens[1..] else {
+                    return Err(MotorError::InvalidPatch {
+                        line: line_num,
+                        msg: "share requires 'share <element>'".to_string(),
+                    });
+                };
+                share_element(world, name)?;
                 defs += 1;
             }
             "p" => {
@@ -108,13 +147,13 @@ fn apply_patch_in_place(world: &mut World, patch: &str) -> Result<String, MotorE
                 scene_updated = true;
             }
             "on" => {
-                let (event, action) =
-                    parse_rule_tokens(&tokens[1..]).map_err(|msg| MotorError::InvalidPatch {
+                let (event, actions) =
+                    parse_rule(&tokens[1..]).map_err(|msg| MotorError::InvalidPatch {
                         line: line_num,
                         msg,
                     })?;
-                match action {
-                    Some(action) => world.set_rule(Rule { event, action }),
+                match actions {
+                    Some(actions) => world.set_rule(Rule { event, actions }),
                     None => world.rules.retain(|r| r.event != event),
                 }
                 rules += 1;
@@ -124,6 +163,8 @@ fn apply_patch_in_place(world: &mut World, patch: &str) -> Result<String, MotorE
             }
         }
     }
+
+    validate_rules(world).map_err(MotorError::RuleError)?;
 
     let mut summary = Vec::new();
     if added > 0 {
@@ -144,6 +185,9 @@ fn apply_patch_in_place(world: &mut World, patch: &str) -> Result<String, MotorE
     if defs > 0 {
         summary.push(format!("defs:{defs}"));
     }
+    if vars > 0 {
+        summary.push(format!("vars:{vars}"));
+    }
 
     if summary.is_empty() {
         Ok("ok: no-op".to_string())
@@ -152,12 +196,37 @@ fn apply_patch_in_place(world: &mut World, patch: &str) -> Result<String, MotorE
     }
 }
 
-/// Adds `def`, or replaces the element with the same name and rebases its copies.
-fn upsert_element(world: &mut World, def: ElementDef) -> Result<(), String> {
+/// Moves an element into the scene's shared elements file (`elementos.dsl` if the scene
+/// has none yet). Shared elements stay first, in order, so the scene reloads the same.
+fn share_element(world: &mut World, name: &str) -> Result<(), MotorError> {
+    let idx = world
+        .elements
+        .iter()
+        .position(|d| d.name == name)
+        .ok_or_else(|| MotorError::ElementNotFound(name.to_string()))?;
+    let library = world.library.get_or_insert_with(|| Library {
+        file: DEFAULT_LIBRARY.to_string(),
+        removed: Vec::new(),
+    });
+    library.removed.retain(|n| n != name);
+    if world.elements[idx].shared {
+        return Ok(());
+    }
+    let mut def = world.elements.remove(idx);
+    def.shared = true;
+    let end = world.elements.iter().take_while(|d| d.shared).count();
+    world.elements.insert(end, def);
+    Ok(())
+}
+
+/// Adds `def`, or replaces the element with the same name and rebases its copies. A shared
+/// element stays shared.
+fn upsert_element(world: &mut World, mut def: ElementDef) -> Result<(), String> {
     let Some(idx) = world.elements.iter().position(|d| d.name == def.name) else {
         world.elements.push(def);
         return Ok(());
     };
+    def.shared = world.elements[idx].shared;
     let old = std::mem::replace(&mut world.elements[idx], def.clone());
     for e in world
         .entities
@@ -176,7 +245,10 @@ fn delete_element(world: &mut World, name: &str) -> Result<(), MotorError> {
         .iter()
         .position(|d| d.name == name)
         .ok_or_else(|| MotorError::ElementNotFound(name.to_string()))?;
-    world.elements.remove(idx);
+    let removed = world.elements.remove(idx);
+    if let (true, Some(lib)) = (removed.shared, world.library.as_mut()) {
+        lib.removed.push(name.to_string());
+    }
     for e in &mut world.entities {
         if e.element.as_deref() == Some(name) {
             e.element = None;
@@ -185,7 +257,7 @@ fn delete_element(world: &mut World, name: &str) -> Result<(), MotorError> {
     Ok(())
 }
 
-fn apply_entity_patch(
+pub(crate) fn apply_entity_patch(
     world: &mut World,
     tokens: &[String],
     line_num: usize,
