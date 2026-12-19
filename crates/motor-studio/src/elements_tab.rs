@@ -9,13 +9,15 @@ use motor_core::{ElementDef, SceneMode, Shape};
 use motor_render::sprite::{sprite_frame, sprite_uv_rect, TICKS_PER_SECOND};
 
 use crate::asset_library::{
-    element_for_asset, element_name_for_file, import_png, open_in_file_manager, AssetLibrary,
-    FilePicker,
+    element_for_asset, element_for_model, element_name_for_file, import_asset,
+    open_in_file_manager, AssetLibrary, FilePicker,
 };
 use crate::edit::EditSession;
 use crate::patches::{def_patch, delete_element_patch, instance_patch, new_element_name_error};
 use crate::templates::next_free_id;
-use crate::widgets::{behavior_editor, shape_editor, sprite_editor, tag_list_editor, Change};
+use crate::widgets::{
+    behavior_editor, model_editor, shape_editor, sprite_editor, tag_list_editor, Change,
+};
 
 /// What the app should do after the tab was drawn.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,7 +40,7 @@ pub struct ElementsTab {
     picker: FilePicker,
 }
 
-/// Copies PNG files into the library's `assets/` folder, reporting in `status`.
+/// Copies PNG images and `.glb` models into the library's `assets/` folder, reporting in `status`.
 /// Returns `false` (and asks to save) when the scene has no file yet.
 pub fn import_into_library(
     paths: &[PathBuf],
@@ -46,13 +48,14 @@ pub fn import_into_library(
     status: &mut String,
 ) -> bool {
     let Some(dir) = library.dir().map(|d| d.to_path_buf()) else {
-        *status = "Guarda la escena primero: su carpeta tendrá las imágenes (assets/)".to_string();
+        *status = "Guarda la escena primero: su carpeta tendrá las imágenes y modelos (assets/)"
+            .to_string();
         return false;
     };
     let mut imported = Vec::new();
     let mut errors = Vec::new();
     for path in paths {
-        match import_png(path, &dir) {
+        match import_asset(path, &dir) {
             Ok(name) => imported.push(name),
             Err(err) => errors.push(err),
         }
@@ -199,7 +202,10 @@ impl ElementsTab {
             .max_height(260.0)
             .show(ui, |ui| {
                 if library.dir().is_some() && files.is_empty() {
-                    ui.weak("Sin imágenes todavía: usa Importar… o copia PNG en la carpeta.");
+                    ui.weak(
+                        "Sin archivos todavía: usa Importar… o copia imágenes PNG o modelos \
+                         .glb en la carpeta.",
+                    );
                 }
                 for f in &files {
                     ui.horizontal(|ui| {
@@ -215,7 +221,33 @@ impl ElementsTab {
                             }
                         }
                         ui.label(&f.file);
-                        if f.is_valid() {
+                        if let Some(info) = &f.model {
+                            let [x, y, z] = info.size.map(|v| (v * 100.0).round() / 100.0);
+                            ui.weak(format!("modelo 3D {x}×{y}×{z}"));
+                            let create = ui
+                                .add_enabled(
+                                    session.can_edit(),
+                                    egui::Button::new("Crear elemento"),
+                                )
+                                .on_hover_text("Nuevo elemento que usa este modelo 3D");
+                            if create.clicked() {
+                                let world = session.world();
+                                let name = element_name_for_file(&f.file, world);
+                                let def = element_for_model(f, name.clone(), world.config.mode);
+                                match session.apply(&def_patch(&def)) {
+                                    Ok(_) => {
+                                        *status = format!("Creado: {name}");
+                                        self.selected = Some(name);
+                                    }
+                                    Err(err) => *status = err,
+                                }
+                            }
+                        } else if f.kind == motor_core::assets::AssetKind::Model {
+                            ui.colored_label(
+                                Color32::from_rgb(240, 190, 80),
+                                "⚠ no es un modelo 3D válido",
+                            );
+                        } else if f.is_valid() {
                             ui.weak(format!("{}×{}", f.width, f.height));
                             let create = ui
                                 .add_enabled(
@@ -253,13 +285,16 @@ impl ElementsTab {
             };
             let import = ui
                 .add_enabled(!self.picker.is_open(), egui::Button::new(label))
-                .on_hover_text("Copia imágenes PNG a la carpeta assets/ de la escena");
+                .on_hover_text(
+                    "Copia imágenes PNG o modelos 3D (.glb) a la carpeta assets/ de la escena",
+                );
             if import.clicked() {
                 if library.dir().is_some() {
                     self.picker.open();
                 } else {
-                    *status = "Guarda la escena primero: su carpeta tendrá las imágenes (assets/)"
-                        .to_string();
+                    *status =
+                        "Guarda la escena primero: su carpeta tendrá las imágenes y modelos (assets/)"
+                            .to_string();
                     action = Some(ElementsAction::AskSaveFirst);
                 }
             }
@@ -281,7 +316,7 @@ impl ElementsTab {
                 }
             }
         });
-        ui.small("También puedes soltar archivos PNG sobre la ventana.");
+        ui.small("También puedes soltar archivos PNG o .glb sobre la ventana.");
         action
     }
 
@@ -333,6 +368,22 @@ impl ElementsTab {
                                 c,
                                 ElementDef {
                                     sprite,
+                                    ..def.clone()
+                                },
+                            ));
+                        }
+                    });
+                    ui.end_row();
+
+                    ui.label("Modelo 3D");
+                    ui.vertical(|ui| {
+                        let (c, model) =
+                            model_editor(ui, "element", def.model.as_ref(), library.files());
+                        if c != Change::None {
+                            edits.push((
+                                c,
+                                ElementDef {
+                                    model,
                                     ..def.clone()
                                 },
                             ));

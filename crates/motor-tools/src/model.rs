@@ -48,7 +48,7 @@ pub fn find_sculta() -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
-/// Runs the `make_model` tool: `{name, code?}`. Without `code` it returns Sculta's language
+/// Runs the `make_model` tool: `{name, code?, preview?}`. Without `code` it returns Sculta's language
 /// reference. With it, Sculta builds the model and it is saved as `<assets_dir>/<name>.glb`.
 pub fn make_model(
     assets_dir: &Path,
@@ -105,7 +105,11 @@ pub fn make_model(
         RUNS.fetch_add(1, Ordering::Relaxed)
     ));
     std::fs::create_dir_all(&work).map_err(|e| format!("could not prepare Sculta: {e}"))?;
-    let result = build(sculta, &work, code, assets_dir, name, &target);
+    let preview = args
+        .get("preview")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let result = build(sculta, &work, code, preview, assets_dir, name, &target);
     let _ = std::fs::remove_dir_all(&work);
     result
 }
@@ -114,25 +118,24 @@ fn build(
     sculta: &Path,
     work: &Path,
     code: &str,
+    preview: bool,
     assets_dir: &Path,
     name: &str,
     target: &Path,
 ) -> Result<ModelMade, String> {
     let glb = work.join("model.glb");
     let png = work.join("preview.png");
-    let (ok, report) = run(
-        sculta,
-        &[
-            "eval".as_ref(),
-            "--strict".as_ref(),
-            "--scene".as_ref(),
-            "--out".as_ref(),
-            glb.as_os_str(),
-            "--render".as_ref(),
-            png.as_os_str(),
-        ],
-        Some(code),
-    )?;
+    let mut cmd: Vec<&std::ffi::OsStr> = vec![
+        "eval".as_ref(),
+        "--strict".as_ref(),
+        "--scene".as_ref(),
+        "--out".as_ref(),
+        glb.as_os_str(),
+    ];
+    if preview {
+        cmd.extend(["--render".as_ref(), png.as_os_str()]);
+    }
+    let (ok, report) = run(sculta, &cmd, Some(code))?;
     let bytes = std::fs::read(&glb).ok().filter(|_| ok);
     let Some(info) = bytes.as_deref().and_then(glb_info) else {
         return Err(format!(
@@ -148,12 +151,45 @@ fn build(
         text: format!(
             "saved assets/{name}.glb ({} meshes, size {x}x{y}x{z} as width x height x depth; \
              glTF is Y-up). Show it with mdl({name}.glb), e.g. `p <id> mdl({name}.glb)`, and \
-             give the entity a shape with the same proportions.\nSculta: {}",
+             give the entity a shape with the same proportions.{}",
             info.meshes,
-            clip(report.trim())
+            part_sizes(&report)
         ),
-        preview_png: std::fs::read(&png).ok(),
+        preview_png: preview.then(|| std::fs::read(&png).ok()).flatten(),
     })
+}
+
+/// Sculta's per-part sizes in one short line (Z-up, as written in the code), e.g.
+/// `\nparts: base 2x1x1, techo 2.2x1.2x0.5`. Empty when the report has none.
+fn part_sizes(report: &str) -> String {
+    const MAX_PARTS: usize = 12;
+    let parts: Vec<String> = report
+        .lines()
+        .filter_map(|line| {
+            let (name, rest) = line.strip_prefix("- ")?.split_once(':')?;
+            let size = rest.split("size=[").nth(1)?.split(']').next()?;
+            let dims: Vec<String> = size
+                .split(',')
+                .map(|v| {
+                    let v: f32 = v.trim().parse().unwrap_or(0.0);
+                    format!("{}", (v * 100.0).round() / 100.0)
+                })
+                .collect();
+            Some(format!("{name} {}", dims.join("x")))
+        })
+        .collect();
+    if parts.is_empty() {
+        return String::new();
+    }
+    let more = parts.len().saturating_sub(MAX_PARTS);
+    let mut line = format!(
+        "\nparts: {}",
+        parts[..parts.len().min(MAX_PARTS)].join(", ")
+    );
+    if more > 0 {
+        line.push_str(&format!(" (+{more} more)"));
+    }
+    line
 }
 
 fn validate_name(name: &str) -> Result<(), String> {

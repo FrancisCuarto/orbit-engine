@@ -96,8 +96,8 @@ fn list_assets_shows_models_with_size() {
 }
 
 #[test]
-fn sculta_makes_a_model_with_a_preview() {
-    let Some(sculta) = sculta("sculta_makes_a_model_with_a_preview") else {
+fn sculta_makes_a_model_with_a_short_report_and_no_image() {
+    let Some(sculta) = sculta("sculta_makes_a_model_with_a_short_report_and_no_image") else {
         return;
     };
     let dir = tempdir("make").join("assets");
@@ -108,19 +108,27 @@ fn sculta_makes_a_model_with_a_preview() {
     assert!(made.text.contains("mdl(casa.glb)"), "{}", made.text);
     // Sculta is Z-up; the saved glTF is Y-up: 2.2 wide, 1.5 tall, 1.2 deep.
     assert!(made.text.contains("2.2x1.5x1.2"), "{}", made.text);
-    assert!(made
-        .preview_png
-        .as_ref()
-        .is_some_and(|p| p.starts_with(b"\x89PNG")));
+    // Tokens matter: no image unless asked, and a compact report.
+    assert!(made.preview_png.is_none());
+    assert!(
+        made.text.len() < 600,
+        "{} chars: {}",
+        made.text.len(),
+        made.text
+    );
     assert!(dir.join("casa.glb").exists());
 
-    // Remaking a Sculta model with the same name is allowed.
-    make_model(
+    // Remaking a Sculta model with the same name is allowed; `preview` adds the image.
+    let again = make_model(
         &dir,
-        &json!({"name": "casa", "code": "x = box(1,1,1)"}),
+        &json!({"name": "casa", "code": "x = box(1,1,1)", "preview": true}),
         Some(&sculta),
     )
     .unwrap();
+    assert!(again
+        .preview_png
+        .as_ref()
+        .is_some_and(|p| p.starts_with(b"\x89PNG")));
 }
 
 #[test]

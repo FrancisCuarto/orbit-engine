@@ -10,13 +10,15 @@ use motor_core::{has_overrides, Entity, Patrol, RuleAction, RuleEvent, Shape};
 use crate::asset_library::AssetInfo;
 use crate::edit::EditSession;
 use crate::patches::{
-    color_patch, component_patch, delete_patch, instance_patch, link_patch, patrol_patch,
-    pos_patch, rot_patch, rule_patch, shape_patch, sprite_patch, tag_patch,
+    color_patch, component_patch, delete_patch, fit_body_patch, instance_patch, link_patch,
+    model_patch, patrol_patch, pos_patch, rot_patch, rule_patch, shape_patch, sprite_patch,
+    tag_patch,
 };
 use crate::pin_feedback::PinFeedback;
 use crate::templates::{next_free_id, EntityTemplate};
 use crate::widgets::{
-    behavior_editor, classify, shape_editor, sprite_editor, tag_list_editor, vec3_editor, Change,
+    behavior_editor, classify, model_editor, shape_editor, sprite_editor, tag_list_editor,
+    vec3_editor, Change,
 };
 
 /// Side panel content for the Escena tab.
@@ -234,6 +236,34 @@ fn inspector(
                     let (c, sprite) = sprite_editor(ui, &id, entity.sprite.as_ref(), files);
                     if c != Change::None {
                         edits.push((c, sprite_patch(&id, sprite.as_ref())));
+                    }
+                });
+                ui.end_row();
+
+                ui.label("Modelo 3D");
+                ui.vertical(|ui| {
+                    let (c, model) = model_editor(ui, &id, entity.model.as_ref(), files);
+                    if c != Change::None {
+                        edits.push((c, model_patch(&id, model.as_ref())));
+                    }
+                    let size = entity.model.as_ref().and_then(|m| {
+                        files
+                            .iter()
+                            .find(|f| f.file == m.file)
+                            .and_then(|f| f.model.as_ref())
+                            .map(|info| info.size)
+                    });
+                    if let Some(patch) = size.and_then(|s| fit_body_patch(&id, &entity.shape, s)) {
+                        if ui
+                            .button("Ajustar el cuerpo al modelo")
+                            .on_hover_text(
+                                "Da al cuerpo (con el que choca y se apoya) las proporciones del \
+                                 modelo, sin cambiar su altura",
+                            )
+                            .clicked()
+                        {
+                            edits.push((Change::Apply, patch));
+                        }
                     }
                 });
                 ui.end_row();

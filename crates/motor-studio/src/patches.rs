@@ -2,8 +2,9 @@
 
 use glam::Vec3;
 use motor_core::{
-    fmt_f32, format_def, format_hex_color, format_shape, format_sprite, validate_element_name,
-    ElementDef, Patrol, RuleAction, RuleEvent, Shape, Sprite, World,
+    fmt_f32, format_def, format_hex_color, format_model, format_shape, format_sprite,
+    validate_element_name, ElementDef, ModelRef, Patrol, RuleAction, RuleEvent, Shape, Sprite,
+    World,
 };
 
 /// Smallest size/radius the inspector allows.
@@ -117,6 +118,44 @@ pub fn sprite_patch(id: &str, sprite: Option<&Sprite>) -> String {
     }
 }
 
+/// Sets (`mdl(...)`) or removes (`-mdl`) an entity's 3D model.
+pub fn model_patch(id: &str, model: Option<&ModelRef>) -> String {
+    match model {
+        Some(m) => format!("p {id} {}", format_model(m)),
+        None => format!("p {id} -mdl"),
+    }
+}
+
+/// Reshapes the body to the model's proportions (`size` = width, height, depth), keeping
+/// the body's current height. Round shapes become boxes/rectangles. `None` when the model
+/// has no size.
+pub fn fit_body_patch(id: &str, shape: &Shape, size: [f32; 3]) -> Option<String> {
+    let model = Vec3::from_array(size);
+    let height = match *shape {
+        Shape::Box { size } => size.y,
+        Shape::Rect { size } => size.y,
+        Shape::Sphere { radius } | Shape::Circle { radius } => 2.0 * radius,
+    };
+    let reference = if model.y > 1e-6 {
+        model.y
+    } else {
+        model.max_element()
+    };
+    if reference <= 1e-6 {
+        return None;
+    }
+    let scaled = model * (height / reference);
+    let new_shape = match shape {
+        Shape::Box { .. } | Shape::Sphere { .. } => Shape::Box {
+            size: scaled.max(Vec3::splat(0.01)),
+        },
+        Shape::Rect { .. } | Shape::Circle { .. } => Shape::Rect {
+            size: scaled.truncate().max(glam::Vec2::splat(0.01)),
+        },
+    };
+    Some(shape_patch(id, &new_shape))
+}
+
 /// Why `name` can't be used for a new element, in Spanish, or `None` if it can.
 pub fn new_element_name_error(name: &str, world: &World) -> Option<String> {
     if name.is_empty() {
@@ -155,11 +194,48 @@ pub fn rule_patch(event: RuleEvent, action: Option<RuleAction>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use glam::Vec3;
+    use glam::{Vec2, Vec3};
     use motor_core::{apply_patch, parse_dsl, Patrol, RuleAction, RuleEvent, Shape, World};
 
     fn world() -> World {
         parse_dsl("scene t\ne a @box(1,1,1) at(0,0,0)").unwrap()
+    }
+
+    #[test]
+    fn model_patches_set_remove_and_fit_the_body() {
+        use motor_core::{ModelFit, ModelRef};
+        let mut w = world();
+        let m = ModelRef {
+            file: "casa.glb".into(),
+            fit: ModelFit::Stretch,
+        };
+        assert_eq!(model_patch("a", Some(&m)), "p a mdl(casa.glb fit=stretch)");
+        apply_patch(&mut w, &model_patch("a", Some(&m))).unwrap();
+        assert_eq!(w.get_entity("a").unwrap().model, Some(m));
+        apply_patch(&mut w, &model_patch("a", None)).unwrap();
+        assert_eq!(w.get_entity("a").unwrap().model, None);
+
+        // The body keeps its height and takes the model's proportions.
+        let box2 = Shape::Box {
+            size: Vec3::new(1.0, 2.0, 1.0),
+        };
+        assert_eq!(
+            fit_body_patch("a", &box2, [2.2, 1.0, 0.5]).as_deref(),
+            Some("p a @box(4.4,2,1)")
+        );
+        let ball = Shape::Sphere { radius: 0.5 };
+        assert_eq!(
+            fit_body_patch("a", &ball, [2.0, 1.0, 1.0]).as_deref(),
+            Some("p a @box(2,1,1)")
+        );
+        let rect = Shape::Rect {
+            size: Vec2::new(1.0, 1.0),
+        };
+        assert_eq!(
+            fit_body_patch("a", &rect, [3.0, 1.5, 9.0]).as_deref(),
+            Some("p a @rect(2,1)")
+        );
+        assert_eq!(fit_body_patch("a", &box2, [0.0, 0.0, 0.0]), None);
     }
 
     #[test]

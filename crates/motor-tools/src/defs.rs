@@ -44,7 +44,7 @@ const CAPTURE_FRAME_DESC: &str = "Render the active World offscreen and return i
 
 const ASSISTANT_FEEDBACK_DESC: &str = "Read the person's notes from Orbit Engine Studio, saved next to the open scene: viewport pins (PIN <entity> (pos): note) and Intent Board cards (CARD/LINK lines). Reading never deletes them.";
 const ASSISTANT_ASSETS_DESC: &str = "List the PNG images (pixel size) and .glb models (meshes, size) in the open scene's assets/ folder, to pick img(...) and mdl(...) files.";
-const MAKE_MODEL_DESC: &str = "Make a 3D model with Sculta and save it as assets/<name>.glb; then show it with mdl(<name>.glb). Use it when the scene needs a 3D object and no .glb in list_assets fits. Call it first with only `name` to get the Sculta-Pipe language reference, then with `code` (Z-up, meters; each named part is a piece, e.g. `casco = box(2,1,0.5) | mat(\"madera\", color=(0.5,0.3,0.1))`). Returns Sculta's report and a preview image. Never overwrites models the person added.";
+const MAKE_MODEL_DESC: &str = "Make a 3D model with Sculta and save it as assets/<name>.glb; then show it with mdl(<name>.glb). Use it when the scene needs a 3D object and no .glb in list_assets fits. Call it first with only `name` to get the Sculta-Pipe language reference, then with `code` (Z-up, meters; each named part is a piece, e.g. `casco = box(2,1,0.5) | mat(\"madera\", color=(0.5,0.3,0.1))`). Returns a short report with the saved size; set `preview` only if you must see it (an image costs many tokens). Never overwrites models the person added.";
 const ASSISTANT_CAPTURE_DESC: &str = "See the scene as the person sees it in Studio, as a PNG image. Prefer probe_spatial or get_dsl_slice when text is enough (far fewer tokens).";
 
 fn def(name: &'static str, description: &'static str, input_schema: Value) -> ToolDef {
@@ -206,6 +206,10 @@ fn make_model_schema() -> Value {
             "code": {
                 "type": "string",
                 "description": "Sculta-Pipe code; omit it to get the language reference"
+            },
+            "preview": {
+                "type": "boolean",
+                "description": "Also return a picture of the model (default false; costs many tokens)"
             }
         },
         "required": ["name"]
