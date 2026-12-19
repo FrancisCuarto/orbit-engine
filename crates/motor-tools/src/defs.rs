@@ -34,7 +34,7 @@ const SAVE_SCENE_DESC: &str = "Serialize the active World to a .dsl file.";
 const GET_DSL_SLICE_DESC: &str =
     "Return DSL lines for the active World, optionally filtered by substring.";
 const APPLY_PATCH_DESC: &str = "Apply DSL patch lines atomically (all or nothing). One command per line:\n`e <id> @box(w,h,d)|@sphere(r)|@rect(w,h)|@circle(r) at(x,y[,z]) [rot(x,y,z)] [col(#rrggbb)] [img(file.png [frames=N] [fps=F])] [+static +dyn +col +ctrl_basic +patrol(x,y,z..x,y,z v=2) +goal +hazard +<tag>]` add entity\n`def <name> @shape(..) [col(..)] [img(..)] [+static +dyn +col +ctrl_basic +<tag>]` create/replace a reusable element (copies keep their own overrides)\n`e <id> :<name> at(x,y[,z]) [overrides: @shape col img -img +comp -comp +tag -tag]` add a copy of an element\n`p <id> [at(..)] [rot(..)] [col(..)] [@shape(..)] [img(..)|-img] [v=<speed>] [+comp] [-comp]` patch entity; `p <id> :<name>` links it to an element and resets it to the element\n`d <id>` delete entity; `d :<name>` delete element (its copies stay as plain entities)\n`scene <name> [mode=2d|3d] [bg=#rrggbb]`\n`on goal|hazard|oob -> win|lose|respawn|none` gameplay rule\nImages are PNGs relative to the scene's assets/ folder (see list_assets); frames = horizontal sprite-sheet frames.\nExample: `p plat1 v=4 at(4,2,0)`";
-const SIMULATE_DESC: &str = "Advance the simulation by N ticks, optionally with scripted player input to play-test +ctrl_basic entities. Stops early on win/lose.";
+const SIMULATE_DESC: &str = "Play-test a copy of the scene (the scene never changes, no reload needed): run N ticks with optional scripted input for +ctrl_basic entities; stops on win/lose. Reports events and where each player ended. Use 'tries' to test several input scripts in one call (e.g. jump timings).";
 const PROBE_SPATIAL_DESC: &str = "Inspect spatial overlaps, out-of-bounds entities, and positions.";
 const GET_ENTITY_DESC: &str =
     "Compact state of one entity: shape, pos, vel, grounded, patrol, tags, element, img.";
@@ -42,7 +42,6 @@ const GET_FEEDBACK_DESC: &str = "Read human feedback from Orbit Engine Studio: v
 const LIST_ASSETS_DESC: &str = "List the PNG images in the scene's assets/ folder with their pixel size (use it to pick img(...) files and sprite-sheet frames).";
 const CAPTURE_FRAME_DESC: &str = "Render the active World offscreen and return it as a PNG image. Prefer probe_spatial when text is enough (far fewer tokens).";
 
-const ASSISTANT_SIMULATE_DESC: &str = "Play-test the open scene on a copy (the scene itself does not change): advance N ticks, optionally with scripted player input for +ctrl_basic entities. Stops early on win/lose.";
 const ASSISTANT_FEEDBACK_DESC: &str = "Read the person's notes from Orbit Engine Studio, saved next to the open scene: viewport pins (PIN <entity> (pos): note) and Intent Board cards (CARD/LINK lines). Reading never deletes them.";
 const ASSISTANT_ASSETS_DESC: &str = "List the PNG images in the open scene's assets/ folder with their pixel size (use it to pick img(...) files and sprite-sheet frames).";
 const ASSISTANT_CAPTURE_DESC: &str = "See the scene as the person sees it in Studio, as a PNG image. Prefer probe_spatial or get_dsl_slice when text is enough (far fewer tokens).";
@@ -130,7 +129,13 @@ fn simulate_schema() -> Value {
             },
             "inputs": {
                 "type": "string",
-                "description": "Comma-separated '<from>-<to>:<keys>' or '<tick>:<keys>' (ticks relative to this call, inclusive); keys = left|right|fwd|back|jump joined by '+'. E.g. '0-90:right,40-42:right+jump'"
+                "description": "Comma-separated '<from>-<to>:<keys>' or '<tick>:<keys>' (ticks from the start, inclusive); keys = left|right|fwd|back|jump joined by '+'. E.g. '0-90:right,40-42:right+jump'"
+            },
+            "tries": {
+                "type": "array",
+                "items": { "type": "string" },
+                "maxItems": 20,
+                "description": "Instead of 'inputs': several input scripts, each run from the same start; one result line per try"
             }
         },
         "required": [
@@ -228,7 +233,7 @@ pub fn tool_defs(set: ToolSet) -> Vec<ToolDef> {
             let mut defs = vec![
                 def("get_dsl_slice", GET_DSL_SLICE_DESC, get_dsl_slice_schema()),
                 def("apply_patch", APPLY_PATCH_DESC, apply_patch_schema()),
-                def("simulate", ASSISTANT_SIMULATE_DESC, simulate_schema()),
+                def("simulate", SIMULATE_DESC, simulate_schema()),
                 def("probe_spatial", PROBE_SPATIAL_DESC, probe_spatial_schema()),
                 def("get_entity", GET_ENTITY_DESC, get_entity_schema()),
                 def("get_feedback", ASSISTANT_FEEDBACK_DESC, no_params()),
