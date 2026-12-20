@@ -503,6 +503,15 @@ pub struct LogicState {
     /// The player's kept health, when the current scene's player has no `+hp`.
     #[serde(default)]
     pub carried_hp: Option<u32>,
+    /// Current scene name (file stem, without `.dsl`), set by the runner or client.
+    #[serde(default)]
+    pub scene: Option<String>,
+    /// Save slot requested by a `save` action this tick (the last one wins).
+    #[serde(default)]
+    pub save: Option<String>,
+    /// Save slot requested by a `load` action this tick (the last one wins).
+    #[serde(default)]
+    pub load: Option<String>,
 }
 
 /// A pending `goto(<scene>[ at=<id>])`.

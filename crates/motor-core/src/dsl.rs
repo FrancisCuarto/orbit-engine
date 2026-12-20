@@ -799,7 +799,7 @@ fn format_patrol(patrol: &Patrol) -> String {
     )
 }
 
-fn format_entity(entity: &Entity, world: &World) -> String {
+pub(crate) fn format_entity(entity: &Entity, world: &World) -> String {
     let mode = world.config.mode;
     if let Some(def) = entity.element.as_deref().and_then(|n| world.element(n)) {
         // A copy: its element, its own placement, then only what differs.

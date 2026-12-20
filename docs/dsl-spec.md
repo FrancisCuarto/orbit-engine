@@ -244,6 +244,54 @@ mdl(<file>.glb [fit=contain|stretch|none])
   the entity falls back to its image or color and the renderer reports the file as missing.
 - Probes show ` mdl=<file>`.
 
+## 3h. Saved Games
+Saved games use a line-oriented text format in the same style as the scene DSL, storing only
+what changed from the scene file so loading restores the exact running `World`:
+```text
+orbit-save 1
+scene nivel1
+tick 1834
+var monedas=3
+carry llaves=1
+gone moneda_1 moneda_3
+e moneda_4 :moneda at(2,1)
+s heroe pos(4.2500005,1.4,0) vel(0,-0.16349998,0) ground=1 hp=2 inv=31 face=left
+s plat1 pos(3.1,2,0) pat=0.53125,back
+touch heroe suelo
+cond 1 var(monedas>=5)
+held act
+```
+
+- **Slot names** are 1 to 32 ASCII letters, digits, `_` or `-` (no folders or spaces). Default
+  slot is `1`; `auto` is used for autosaves.
+- Blank lines and `#` comments are ignored. Default values (unchanged from the scene) are
+  omitted; a fresh scene with no changes writes only `orbit-save 1` and `scene <name>`.
+- State numbers (`var`, `carry`, `pos`, `spawn`, `vel`, `pat`) are written with exact `f32`
+  precision (`fmt_exact`) so reloading replays identically. Pending per-tick requests (`goto`,
+  `save`, `load`), `events`, and `input` are never written.
+
+| Line | Meaning |
+| --- | --- |
+| `orbit-save <version>` | Required first line (current format version `1`). Higher versions fail with a clear message. |
+| `scene <name>` | Required scene file stem (without `.dsl`). |
+| `tick <n>` | Current simulation tick (omitted when `0`). |
+| `status won\|lost` | Game status when not `playing`. |
+| `var <name>=<value>` | Scene variable whose value differs from its initial value. |
+| `carry <name>=<value>` | Kept variable carried from another scene that this scene does not declare. |
+| `carry_hp <n>` | Kept player health when this scene's player has no `+hp`. |
+| `gone <id>...` | Base scene entities that were destroyed (single line). |
+| `e <entity line>` | Newly spawned entity, or base entity whose DSL line changed (ignoring position/spawn), written with canonical `e` syntax. |
+| `s <id> <fields...>` | Entity gameplay state that differs from the base entity (or its `e` line): `pos(x,y,z)`, `spawn(x,y,z)`, `vel(x,y,z)`, `ground=0\|1`, `hp=<n>`, `inv=<ticks>`, `face=left\|right`, `pat=<progress>,fwd\|back`. |
+| `order <id>...` | Entity order, written only when the order after applying `gone` and `e` differs from the running world. |
+| `touch <a> <b>` | Entity pair touching at the end of the last tick. |
+| `cond 0\|1 <key>` | Last value of a `var(...)` rule condition. |
+| `held <action>...` | Actions held on the last tick (e.g. `held act`). |
+| `pending <id>...` | Entities awaiting `dead(...)` rules on the next tick. |
+
+When loading against a modified scene, entries that refer to entities, variables, or elements
+no longer in the scene are skipped and counted (`skipped`). Any other malformed line fails the
+load with the line number and leaves the world unchanged.
+
 ## 4. Atomic Patches (`apply_patch`)
 AI agents modify the world using atomic one-line commands (or multi-line patch batches):
 - **Add entity:** `e <id> @<primitive>(...) at(...) ...`
