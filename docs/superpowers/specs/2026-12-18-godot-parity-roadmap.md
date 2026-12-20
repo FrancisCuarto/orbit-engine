@@ -176,14 +176,16 @@ Fase A (nivel 1) — poder hacer y publicar un juego
   F6 Cámaras ────────────────────────────────┤
   F5 Interfaz en el juego (incluye diálogos) ┘
   F2 Audio (usa las acciones de F3)
+  F26 Pantalla y opciones del jugador (usa F2, F5 y F7)
   F1 Exportar (al final de la fase: empaqueta todo lo anterior)
   ★ Demo "La isla del faro" (sección 7), primera versión con sprites
 
 Fase B (nivel 2) — calidad comparable
+  F27 Depurar en Play (usa F3; primero, porque ayuda a construir todo lo demás)
   F11 Jerarquía ──> F9 Modelos 3D ──> F10 Animación
   F12 Física completa ──> F16 IA de enemigos y navegación
   F13 Luces y materiales ──> F17 Post procesado
-  F14 Partículas · F15 Tilemaps 2D
+  F14 Partículas · F15 Tilemaps 2D · F28 Fondos 2D con parallax (usa F6)
   ★ Demo "La isla del faro", segunda versión con modelos, luces y partículas
 
 Fase C (nivel 3) — profesional
@@ -466,6 +468,59 @@ juego no falla y avisa.
 
 ---
 
+### F26. Pantalla, resolución y opciones del jugador
+
+**Objetivo.** Que el juego exportado se vea bien en cualquier monitor (en ventana o a pantalla
+completa, de 720p a 4K, en 16:9, 16:10 o ultrapanorámico) y que el jugador tenga el menú de
+opciones que espera de un juego publicado (pantalla, volumen, teclas, idioma), guardado entre
+partidas. En Godot son los ajustes de ventana y los modos de estirado (`stretch mode` /
+`aspect`) del proyecto. Hoy la hoja de ruta reparte trozos del menú de opciones (volumen en
+F2, teclas en F7) pero no cubre la pantalla.
+
+**Propuesta.**
+- Atributos nuevos en la línea `game` de `proyecto.orbit` (F4):
+  ```text
+  game La_isla_del_faro start=menu size=1280x720 stretch=keep fullscreen
+  ```
+  - `size=<ancho>x<alto>`: resolución de diseño. La interfaz (F5) se coloca y se escala
+    respecto a ella, así que un botón queda en el mismo sitio en cualquier monitor.
+  - `stretch=expand|keep|pixel`: `expand` (por defecto) enseña más escenario en pantallas
+    más anchas; `keep` mantiene la proporción con bandas negras; `pixel` escala solo por
+    números enteros, para pixel art nítido.
+  - `fullscreen`: arranca a pantalla completa. En el reproductor, Alt+Intro y F11 alternan.
+- Menú de opciones por defecto en `motor-player` y en **Probar juego**, dibujado con F5:
+  pantalla completa, sincronización vertical, tamaño de la interfaz, volúmenes (F2), teclas
+  (F7) e idioma (F21 cuando exista). Se abre con la acción `options` (desde un `ui … button`
+  o desde la pausa). Quien quiera uno propio lo hace con `ui` y la misma acción.
+- Ajustes del jugador en un archivo de texto, en el estilo de líneas del DSL y con versión,
+  en la carpeta de datos del usuario (la misma que F8). Nunca en la escena ni en el paquete
+  exportado.
+
+**Reglas.**
+- Cosmético (1.2): resolución, modo de ventana y escala no entran en la simulación. Con
+  `stretch=expand` cambia lo que se ve, nunca lo que pasa: `motor-cli run` da el mismo
+  resultado.
+- Los clics y la posición del ratón (F7, F12) se convierten de píxeles de pantalla a la
+  resolución de diseño, así una interfaz funciona igual en 4K que en 720p.
+- Sin estos atributos, todo se comporta como hoy. Los valores por defecto no se escriben.
+- Si el archivo de ajustes falta, es antiguo o está roto, se usan los valores por defecto y se
+  avisa; el juego no falla.
+
+**Aceptación.**
+- Tests sin GPU de la función que calcula el rectángulo de dibujo y la escala para cada
+  `stretch` en varias ventanas (1920×1080, 2560×1080, 1366×768, 800×600 partiendo de
+  1280×720), y de la conversión de coordenadas de un clic.
+- Round-trip de los atributos nuevos de `game` y del archivo de ajustes; test de un archivo de
+  ajustes roto.
+- Test de render: con `stretch=pixel` a escala 2, cada píxel de diseño ocupa 2×2 píxeles
+  iguales (sin borrosidad).
+- Studio: en los ajustes del proyecto, una lista "Cómo se adapta a la pantalla" con frases
+  ("Enseñar más escenario", "Mantener la forma con bandas negras", "Pixel art nítido") y una
+  vista previa con varios tamaños de pantalla. `project_info` muestra
+  `size=1280x720 stretch=keep`.
+
+---
+
 ## 5. Nivel 2: para competir en calidad
 
 ### F9. Modelos 3D (glTF/GLB)
@@ -676,6 +731,85 @@ Cadena de pasadas en `motor-render` sobre un render en HDR. Cosmético.
 
 ---
 
+### F27. Depurar en Play: pausa, paso a paso, rebobinar y "¿por qué no pasó?"
+
+**Objetivo.** Cuando algo no funciona ("la puerta no se abre"), que quien no programa y el
+agente vean qué pasó sin adivinar: pausar, avanzar tick a tick, volver atrás y ver qué reglas
+se dispararon y cuáles no. Es el equivalente al depurador de Godot (pausa, árbol remoto,
+monitores), pero aprovechando la ventaja de Orbit Engine: como la simulación es
+determinista, cualquier momento de la partida se puede reproducir exactamente.
+
+**Propuesta.**
+- Studio, en Play: **Pausa**, **Avanzar un paso** (1 tick) y una barra de tiempo para
+  **rebobinar**. Rebobinar re-simula desde la escena de antes de Play con la entrada grabada,
+  usando instantáneas cada N ticks para ir rápido. El historial vive en Studio, no en el
+  `World`.
+- **Registro de la partida** en frases ("3,2 s: el héroe tocó moneda_2 → borrar, sumar 1 a
+  monedas"), con las acciones que fallaron (F3). Un clic en una línea salta a ese momento.
+- **"¿Por qué no?"**: al elegir una regla, Studio dice si su evento ocurrió alguna vez y, en
+  las de `var(...)`, hasta dónde llegó la variable ("monedas llegó a 4 de 5").
+- Panel con las variables y la vida en vivo.
+- **Guardar esta partida como prueba**: convierte la entrada jugada a mano en un guion de
+  `--inputs` (con rangos, compacto). Así un fallo encontrado jugando se puede reproducir con
+  `motor-cli run` y pasárselo al agente.
+- MCP: `simulate` acepta `trace=rules` y responde con un resumen compacto por regla
+  (`abrir: never (monedas max=4)`, `r3 touch(:heroe :moneda): 4× t=1.2,2.0,3.1,4.4`). Su
+  coste se mide con el banco de tokens.
+
+**Reglas.** El depurador solo mira: no cambia el mundo ni la escena. El rastro sale de los
+`SimEvent` y de leer el `World`; activarlo no puede cambiar el resultado de la partida.
+Rebobinar da exactamente el mismo mundo que había en ese tick.
+
+**Aceptación.**
+- Test de core: rebobinar al tick N re-simulando da el mismo `World` que se tenía en el tick N
+  durante la partida.
+- Test: grabar la entrada de una partida tick a tick, convertirla a guion y ejecutarla con
+  `motor-cli run` da el mismo resultado.
+- Test de `simulate trace=rules` con una regla que nunca se cumple (informa del máximo de la
+  variable) y otra que se cumple varias veces.
+- Studio: pausa, paso y rebobinar en la vista Play; registro y "¿Por qué no?" en español sin
+  jerga.
+
+---
+
+### F28. Fondos 2D con parallax
+
+**Objetivo.** Fondos en capas (cielo, montañas, nubes) que se mueven más despacio que el
+primer plano y se repiten sin fin, lo normal en un juego 2D publicado. En Godot es
+`Parallax2D`. Hoy un fondo 2D solo puede ser una entidad grande y quieta.
+
+**Propuesta.**
+```text
+bg cielo img(cielo.png) parallax=0
+bg montes img(montes.png) parallax=0.3 repeat=x at(0,2) h=8
+bg nubes img(nubes.png) parallax=0.5 repeat=x scroll(-0.4,0)
+```
+- Línea nueva `bg <id>`, solo en `mode=2d`, con sitio fijo en el orden canónico justo después
+  de `scene`. Se dibujan en orden de archivo (la primera, más al fondo) y siempre detrás de
+  las entidades.
+- `parallax=` de 0 (quieta en pantalla) a 1 (se mueve con el mundo); `repeat=x|y|xy`;
+  `at(x,y)` desplazamiento; `h=` alto en unidades del mundo (el ancho sale de la proporción
+  de la imagen); `scroll(vx,vy)` movimiento automático en unidades por segundo.
+- Se añade, cambia y borra con parches por su id, como las demás líneas.
+- En `mode=3d` es un error que remite al cielo de F13.
+
+**Reglas.** Cosmético: sin colisión y fuera de la simulación. La posición de cada capa se
+calcula a partir de la cámara del juego (F6) y del tick (no del reloj), así las capturas se
+pueden comparar. Si falta la imagen, la capa no se dibuja y se informa en `; missing assets`.
+Sin líneas `bg`, el dibujo es el de hoy.
+
+**Aceptación.**
+- Round-trip y parches de `bg`.
+- Test sin GPU de la función que da el desplazamiento de una capa a partir de la posición de
+  la cámara (factor de parallax y vuelta al repetir).
+- Test de render: dos capturas con la cámara movida muestran la capa desplazada según su
+  factor.
+- Studio: lista "Fondo" en la pestaña Escena, con selector de imagen, un deslizador
+  "Profundidad" (cerca / lejos) y vista previa moviendo la cámara. `inspect_world_summary`
+  lo resume en una línea (`bg cielo,montes,nubes`).
+
+---
+
 ## 6. Nivel 3: profesional
 
 Cada punto necesita su propio diseño antes de empezar. Aquí van el objetivo y las reglas que
@@ -739,7 +873,8 @@ licencia propia.
   opciones. Hay 5 monedas (algunas sobre plataformas móviles), murciélagos que patrullan,
   slimes que persiguen y se derrotan saltando encima, y vida con corazones en pantalla. Al
   reunir las monedas se abre la puerta del faro, y al subir se pasa a la pantalla de victoria.
-  Música y efectos, guardado al pasar por la hoguera. Exportada a los tres sistemas.
+  Música y efectos, guardado al pasar por la hoguera. Menú de opciones (pantalla completa,
+  volumen, teclas). Exportada a los tres sistemas.
 - **Fase B:** la misma isla con modelos glTF animados, luces (atardecer con sombras y faro
   encendido), partículas (polvo, chispas, olas) y post procesado. Física con rampas y zonas,
   y enemigos que rodean obstáculos.
