@@ -341,7 +341,9 @@ class ReportsTests(unittest.TestCase):
                 "feat: models (F9) (#20)",
             ],
         )
-        self.assertEqual(result, "Fase A: 3 de 8 · Fase B: 1 de 9 · Fase C: 0 de 8")
+        # The roadmap grows (the weekly Godot review adds items), so check the shape and the
+        # done counts, not the totals.
+        self.assertRegex(result, r"^Fase A: 3 de \d+ · Fase B: 1 de \d+ · Fase C: 0 de \d+$")
 
     def test_roadmap_progress_reads_git_develop_commits(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
