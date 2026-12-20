@@ -298,3 +298,19 @@ fn check_project_reports_issues() {
     assert!(!issues.contains(&ProjectIssue::UnusedKeep("hp".into())));
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn change_scene_sets_scene_name() {
+    let src = source(
+        &[
+            ("a", ground("a", "on start -> goto(b)")),
+            ("b", ground("b", "")),
+        ],
+        &[],
+    );
+    let mut w = load(&src, "a");
+    motor_core::step(&mut w, DT);
+    let ev = change_scene(&mut w, &src);
+    assert_eq!(ev, Some(SimEvent::SceneChanged { scene: "b".into() }));
+    assert_eq!(w.logic.scene.as_deref(), Some("b"));
+}

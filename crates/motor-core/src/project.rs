@@ -234,7 +234,8 @@ pub fn change_scene(world: &mut World, src: &dyn SceneSource) -> Option<SimEvent
         at: req.at.clone(),
     });
     match next_world(world, &req, src) {
-        Ok(next) => {
+        Ok(mut next) => {
+            next.logic.scene = Some(req.scene.clone());
             *world = next;
             Some(SimEvent::SceneChanged { scene: req.scene })
         }
