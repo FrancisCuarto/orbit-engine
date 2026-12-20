@@ -408,6 +408,8 @@ def _resumen(res: SessionResult) -> str:
 
 
 def _merged(ctx: _Ctx, pr: int, issue: int, titulo: str, resumen: str) -> None:
+    if issue:
+        gh.close_issue(ctx.runner, ctx.repo, issue, f"Integrado en develop con el PR #{pr}.")
     ctx.st.integrados.append({"pr": pr, "issue": issue, "titulo": titulo,
                               "resumen_usuario": resumen})
     ctx.st.eventos.append("integrado")
