@@ -61,7 +61,7 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(cfg.revisor.alternativa, RoleConfig("claude", "opus", "high"))
 
     def test_rejects_bad_horario(self) -> None:
-        bad_values = ["7-2", "07:00-02:00", "07:00-07:00", "25:00-07:00", "invalid"]
+        bad_values = ["7-2", "07:00-07:00", "25:00-07:00", "invalid"]
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "config.toml"
             for raw in bad_values:
@@ -70,6 +70,13 @@ class ConfigTests(unittest.TestCase):
                     with self.assertRaises(ValueError) as ctx:
                         load_config(path)
                     self.assertIn("horario", str(ctx.exception))
+
+    def test_horario_may_cross_midnight(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "config.toml"
+            path.write_text('horario = "19:00-07:00"\n', encoding="utf-8")
+            cfg = load_config(path)
+        self.assertEqual((cfg.horario_inicio, cfg.horario_fin), (time(19, 0), time(7, 0)))
 
     def test_tilde_expanded(self) -> None:
         home = str(Path.home())

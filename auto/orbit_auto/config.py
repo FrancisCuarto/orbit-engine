@@ -99,9 +99,9 @@ def _parse_horario(raw: object) -> tuple[time, time]:
         end = time(end_h, end_m)
     except ValueError as exc:
         raise ValueError(f"El horario {raw!r} tiene una hora no válida.") from exc
-    if start >= end:
+    if start == end:  # start after end is fine: the window crosses midnight
         raise ValueError(
-            f"El horario {raw!r} no es válido: la hora de inicio debe ser anterior a la de fin."
+            f"El horario {raw!r} no es válido: la hora de inicio y la de fin son iguales."
         )
     return start, end
 
