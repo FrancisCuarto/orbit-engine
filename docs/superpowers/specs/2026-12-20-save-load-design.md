@@ -46,8 +46,8 @@ una hoguera que guarda en un juego de plataformas, un "Continuar" en el menú, u
 - Que una partida rota o antigua tumbe el juego: cargarla falla, el mundo no cambia, se emite
   `ActionFailed` y el juego sigue.
 - Que el asistente o un agente lea o escriba archivos arbitrarios: las ranuras se validan como
-  nombres de escena (letras ASCII, dígitos, `_` y `-`), y el asistente no recibe herramientas
-  nuevas.
+  nombres de escena (letras ASCII, dígitos, `_` y `-`), la clave del juego pasa por la misma
+  limpieza, y el asistente no recibe herramientas nuevas.
 
 ## Enfoques considerados
 
@@ -179,7 +179,10 @@ pub struct DirSaves { /* carpeta */ }                       // Studio, motor-cli
   `<datos>/OrbitEngine/games/<juego>/saves`. La carpeta de datos la da el cliente (`dirs::data_dir()`
   en Studio; F1 hará lo mismo en `motor-player`), así `motor-core` no gana dependencias y sus
   tests nunca tocan la carpeta real. `<juego>` = `game_key(&DirSource)`: el nombre del proyecto,
-  o el de la carpeta de la escena si no hay proyecto.
+  o el de la carpeta de la escena si no hay proyecto, pasando ambos por la misma limpieza a
+  `[A-Za-z0-9_-]` (cualquier otro carácter pasa a `_`; vacío → `"game"`), y `saves_dir_in`
+  aplica la misma limpieza a `<juego>`, de modo que la ruta queda siempre dentro de
+  `<datos>/OrbitEngine/games/` y es válida en Windows.
 - `simulate` (MCP y asistente) y `motor-cli run` usan `MemSaves` nuevo en cada ejecución: guardar
   y cargar en la misma partida funciona, y nada se escribe en disco. `motor-cli run
   --saves <carpeta>` usa `DirSaves` en esa carpeta.
