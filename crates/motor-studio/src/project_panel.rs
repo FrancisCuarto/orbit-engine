@@ -4,12 +4,14 @@
 
 use std::path::{Path, PathBuf};
 
-use egui::{Color32, RichText};
+use egui::RichText;
 use motor_core::project::{DirSource, ProjectIssue, SceneSource};
 use motor_core::{
     parse_library, parse_project, serialize_project, validate_scene_ref, ElementDef, Project,
     SceneMode, World, DEFAULT_LIBRARY, PROJECT_FILE,
 };
+
+use crate::theme;
 
 /// What the app has to do after the panel was used.
 #[derive(Debug, Clone, PartialEq)]
@@ -259,7 +261,7 @@ pub fn ui(
             }
 
             for issue in &folder.issues {
-                ui.colored_label(Color32::from_rgb(240, 180, 60), issue_text(issue));
+                ui.colored_label(theme::WARNING, issue_text(issue));
             }
 
             let id = egui::Id::new("new_scene_name");

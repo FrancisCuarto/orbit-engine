@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
-use egui::{Color32, Key, Modifiers, Sense, Vec2 as EguiVec2};
+use egui::{Key, Modifiers, Sense, Vec2 as EguiVec2};
 use glam::{Vec2, Vec3};
 use motor_core::feedback::{assets_dir, feedback_dir, INTENT_IR_FILE, PIN_FEEDBACK_FILE};
 use motor_core::project::{change_scene, DirSource, SceneSource};
@@ -28,6 +28,7 @@ use crate::assistant::settings::{AssistantSettings, SystemKeys};
 use crate::edit::{reload_action, valid_selection, EditSession, ReloadAction};
 use crate::elements_tab::{import_into_library, ElementsAction, ElementsTab};
 use crate::intent_board::IntentBoard;
+use crate::theme;
 
 const FIXED_DT: f32 = 1.0 / 60.0;
 const HOT_RELOAD_INTERVAL: Duration = Duration::from_millis(250);
@@ -380,6 +381,7 @@ impl StudioApp {
         );
 
         {
+            let clear = egui::Rgba::from(theme::CANVAS);
             let rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("studio_egui_pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -387,9 +389,9 @@ impl StudioApp {
                     resolve_target: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color {
-                            r: 0.08,
-                            g: 0.08,
-                            b: 0.10,
+                            r: f64::from(clear.r()),
+                            g: f64::from(clear.g()),
+                            b: f64::from(clear.b()),
                             a: 1.0,
                         }),
                         store: wgpu::StoreOp::Store,
@@ -1094,10 +1096,10 @@ impl StudioState {
                 match self.session.world().status {
                     GameStatus::Playing => {}
                     GameStatus::Won => {
-                        ui.colored_label(Color32::from_rgb(120, 220, 120), "¡Ganaste! (Reset)");
+                        ui.colored_label(theme::SUCCESS, "¡Ganaste! (Reset)");
                     }
                     GameStatus::Lost => {
-                        ui.colored_label(Color32::from_rgb(240, 90, 90), "Perdiste (Reset)");
+                        ui.colored_label(theme::DANGER, "Perdiste (Reset)");
                     }
                 }
             });
@@ -1108,7 +1110,7 @@ impl StudioState {
         egui::TopBottomPanel::top("reload_banner").show(ctx, |ui| {
             ui.horizontal(|ui| {
                 ui.colored_label(
-                    Color32::from_rgb(240, 190, 80),
+                    theme::WARNING,
                     "⚠ El archivo cambió en disco y tienes cambios sin guardar.",
                 );
                 if ui
@@ -1148,7 +1150,7 @@ impl StudioState {
                 ui.small("WASD/flechas + Espacio para jugar, E para interactuar");
                 ui.separator();
                 if let Some(warning) = missing_assets_label(&self.missing_assets) {
-                    ui.colored_label(Color32::from_rgb(240, 190, 80), warning)
+                    ui.colored_label(theme::WARNING, warning)
                         .on_hover_text("Esas entidades se ven con su figura y color");
                     ui.separator();
                 }
@@ -1303,7 +1305,7 @@ impl StudioState {
                 });
                 if dirty {
                     ui.colored_label(
-                        Color32::from_rgb(240, 180, 80),
+                        theme::WARNING,
                         "Tienes cambios sin guardar: se perderán si abres otra escena.",
                     );
                 }
@@ -1471,9 +1473,7 @@ async fn init_gpu(window: Arc<Window>) -> GpuState {
     surface.configure(&device, &surface_config);
 
     let egui_ctx = egui::Context::default();
-    let mut visuals = egui::Visuals::dark();
-    visuals.window_fill = Color32::from_rgb(24, 26, 34);
-    egui_ctx.set_visuals(visuals);
+    theme::apply(&egui_ctx);
 
     let egui_state = egui_winit::State::new(
         egui_ctx,

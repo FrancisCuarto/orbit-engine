@@ -4,17 +4,15 @@ use std::collections::HashMap;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread;
 
-use egui::Color32;
 use motor_agent::{check_url, http_agent, AgentError, ErrorKind, ProviderKind};
 
 use crate::assistant::settings::{clean_key, AssistantSettings, Connection, KeyStore, Preset};
+use crate::theme;
 
 const PRIVACY: &str = "Qué se envía: tus mensajes, el texto de la escena y las capturas de la \
 vista van al proveedor que elijas. Nada más sale de tu computadora.";
 const BAD_ADDRESS: &str =
     "La dirección debe empezar con https:// (solo en tu computadora puede usar http://).";
-const WARNING: Color32 = Color32::from_rgb(240, 180, 80);
-const OK: Color32 = Color32::from_rgb(120, 220, 120);
 
 type ModelList = Result<Vec<String>, AgentError>;
 
@@ -387,7 +385,7 @@ impl AgentsTab {
                     }
                 });
                 if let Some(notice) = notice {
-                    ui.colored_label(WARNING, notice);
+                    ui.colored_label(theme::WARNING, notice);
                 }
                 if settings.connections.is_empty() {
                     ui.label("Todavía no conectaste ninguna IA.");
@@ -435,8 +433,8 @@ impl AgentsTab {
                     match self.states.get(&conn.id) {
                         None => ui.weak("Sin probar"),
                         Some(TestState::Testing) => ui.weak("Probando…"),
-                        Some(TestState::Works) => ui.colored_label(OK, "Funciona"),
-                        Some(TestState::Failed(why)) => ui.colored_label(WARNING, why),
+                        Some(TestState::Works) => ui.colored_label(theme::SUCCESS, "Funciona"),
+                        Some(TestState::Failed(why)) => ui.colored_label(theme::WARNING, why),
                     };
                     if ui.button("Probar").clicked() {
                         self.start_test(&conn, keys);
@@ -450,7 +448,10 @@ impl AgentsTab {
                 });
                 if self.confirm_remove.as_deref() == Some(&conn.id) {
                     ui.horizontal(|ui| {
-                        ui.colored_label(WARNING, "¿Quitar esta conexión y borrar su clave?");
+                        ui.colored_label(
+                            theme::WARNING,
+                            "¿Quitar esta conexión y borrar su clave?",
+                        );
                         if ui.button("Sí, quitar").clicked() {
                             self.remove(&conn.id, settings, keys);
                             self.confirm_remove = None;
@@ -521,7 +522,7 @@ impl AgentsTab {
             ui.checkbox(&mut form.images, "Esta IA puede ver imágenes");
         });
         if let Some(error) = &form.error {
-            ui.colored_label(WARNING, error);
+            ui.colored_label(theme::WARNING, error);
         }
         match form.step {
             FormStep::Fill => {
@@ -534,7 +535,7 @@ impl AgentsTab {
                 });
             }
             FormStep::PickModel => {
-                ui.colored_label(OK, "Funciona. Elige el modelo:");
+                ui.colored_label(theme::SUCCESS, "Funciona. Elige el modelo:");
                 ui.add(egui::TextEdit::singleline(&mut form.search).hint_text("Buscar modelo"));
                 let wanted = form.search.to_lowercase();
                 let models = form.saved.as_ref().and_then(|id| self.models.get(id));
