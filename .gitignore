@@ -11,3 +11,6 @@ graphify-out/
 
 # Python (auto/)
 __pycache__/
+
+# graphify graph (rebuilt locally: graphify update .)
+graphify-out/

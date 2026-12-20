@@ -1,0 +1,53 @@
+---
+name: port-godot-feature
+description: Ports the next pending task in PORTING.md from Godot (third_party/godot) into Orbit Engine, with its tests, and opens a PR into develop. Use when asked to port or implement something from Godot, or in the scheduled porting automation.
+---
+
+# Port one Godot task
+
+ONE task per run. If a step can't be met, stop and report why.
+
+## 0. Prepare
+- `git fetch origin`; the working tree must be clean (`git status --short` empty), or stop.
+- `bash scripts/godot-ref.sh` (no-op when the submodule and its graph exist).
+- No `graphify-out/graph.json` at the root? `graphify update .` (AST only).
+
+## 1. Pick the task
+- Read `origin/develop:PORTING.md`. Take the first `- [ ]` whose deps are all `[x]`.
+  None? Finish with no changes and say so.
+- `git switch -C port/<id> origin/develop`.
+
+## 2. Understand Godot
+- From `third_party/godot/`: `graphify query "<what <id> does and what it depends on>"`,
+  then `graphify outline <file>` / `graphify def <name>`.
+- Read only the task's files and what the graph marks as essential.
+- Its tests are named in the task (`third_party/godot/tests/...`, doctest `.cpp`).
+
+## 3. Understand the engine
+- From the root: `graphify query "<where <id> fits>"`. Reuse what exists (glam, `types.rs`,
+  earlier `algo/` modules).
+
+## 4. Implement (ponytail full)
+- The minimum that meets the task, as `crates/motor-core/src/algo/<name>.rs`: plain Rust,
+  glam, no Object/Variant/signals, deterministic, no DSL or Studio changes.
+- First line of each ported file: the attribution header from `CLAUDE.md` (and the extra
+  `LICENSES/` notice the task names).
+- External docs: `npx ctx7@latest library <name> "<question>"` → `npx ctx7@latest docs <id> "<question>"`.
+
+## 5. Tests
+- Port the task's Godot tests to `crates/motor-core/tests/algo_tests.rs` (one `mod <name>` per
+  task). Test first, red then green.
+- Run `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
+  `cargo test --workspace`. Up to 3 fix attempts.
+- Still failing: revert the code, mark the task `[!] … — blocked: <reason>`, and open the PR
+  with only that change and labels `godot-port` and `godot-port-blocked`.
+
+## 6. Deliver
+- Mark the task `[x]`; add new sub-tasks as `[ ]` if they came up (respect deps order).
+- Commit `port(<id>): <summary>`, `git push -u origin port/<id>`, then
+  `gh pr create --base develop --label godot-port --title "port(<id>): <summary>" --body "<what was ported, what was left out and why, which tests were ported>"`.
+- Reply with the PR link.
+
+## Forbidden
+Touching `CLAUDE.md`, `AGENTS.md`, `.claude/`, `.agents/`, `scripts/`, `.github/`, `auto/`,
+`LICENSES/`, `third_party/`; deleting or weakening tests; merging the PR.
