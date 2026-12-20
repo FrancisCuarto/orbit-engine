@@ -275,6 +275,7 @@ Contenido obligatorio de cada plantilla (el implementador escribe el texto):
 - Produces:
   - `run_day(cfg: Config, runner: Runner, now: Callable[[], datetime], engine=run_session) -> DayState`
   - `ROADMAP_PATH = "docs/superpowers/specs/2026-12-18-godot-parity-roadmap.md"`
+  - Toda sesión elegida por `pick_role` se lanza con `allow_claude=True`: el tope de la suscripción ya lo controló `pick_role`.
 
 Algoritmo (el orden importa):
 
