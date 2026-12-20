@@ -130,6 +130,7 @@ mod tests {
         let mut tools = Folder(MemSource {
             scenes: vec![("a".into(), a.into()), ("b".into(), "scene b".into())],
             keep: vec![],
+            autosave: false,
         });
         let mut session = EditSession::new(parse_dsl(a).unwrap());
         let out = execute_tool("simulate", &json!({"ticks": 3}), &mut session, &mut tools);

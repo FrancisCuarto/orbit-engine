@@ -309,6 +309,17 @@ fn summarize_events(events: &[SimEvent], overlaps: bool) -> String {
             SimEvent::Dead { entity } => format!("dead({entity})"),
             SimEvent::ActionFailed { rule, msg } => format!("failed({rule}: {msg})"),
             SimEvent::SceneChanged { scene } => format!("scene({scene})"),
+            SimEvent::GameSaved { slot } => format!("saved({slot})"),
+            SimEvent::GameLoaded {
+                slot,
+                scene,
+                skipped: 0,
+            } => format!("loaded({slot} {scene})"),
+            SimEvent::GameLoaded {
+                slot,
+                scene,
+                skipped,
+            } => format!("loaded({slot} {scene} skipped={skipped})"),
         };
         *counts.entry(key).or_insert(0) += 1;
     }

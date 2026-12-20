@@ -1,5 +1,9 @@
 //! Text format for saved games: stores only the differences from a scene's base `World`
-//! and reapplies them to reconstruct the exact running state.
+//! and reapplies them to reconstruct the exact running state, plus storage backends.
+
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
 
 use glam::Vec3;
 
@@ -608,4 +612,174 @@ pub fn read_save(text: &str, mut base: World) -> Result<Restored, String> {
         world: base,
         skipped,
     })
+}
+
+// ---------------------------------------------------------------------------------------
+// Save stores
+
+/// Storage backend for saved game slots (in memory or a folder on disk).
+pub trait SaveStore {
+    /// Reads the saved game text in `slot`, or `Ok(None)` when the slot is empty.
+    fn read(&self, slot: &str) -> Result<Option<String>, String>;
+    /// Stores `text` in `slot`, overwriting any previous save in that slot.
+    fn write(&mut self, slot: &str, text: &str) -> Result<(), String>;
+    /// Saved slot names, sorted alphabetically.
+    fn slots(&self) -> Vec<String>;
+    /// Removes all saved slots and returns how many were removed.
+    fn clear(&mut self) -> Result<usize, String>;
+}
+
+/// Saved games held in memory, for tests, `simulate`, and `motor-cli run` without `--saves`.
+#[derive(Debug, Clone, Default)]
+pub struct MemSaves {
+    pub slots: Vec<(String, String)>,
+}
+
+impl SaveStore for MemSaves {
+    fn read(&self, slot: &str) -> Result<Option<String>, String> {
+        let slot = validate_slot(slot)?;
+        Ok(self
+            .slots
+            .iter()
+            .find(|(k, _)| k == &slot)
+            .map(|(_, v)| v.clone()))
+    }
+
+    fn write(&mut self, slot: &str, text: &str) -> Result<(), String> {
+        let slot = validate_slot(slot)?;
+        match self.slots.iter_mut().find(|(k, _)| k == &slot) {
+            Some((_, v)) => *v = text.to_string(),
+            None => self.slots.push((slot, text.to_string())),
+        }
+        Ok(())
+    }
+
+    fn slots(&self) -> Vec<String> {
+        let mut names: Vec<String> = self.slots.iter().map(|(k, _)| k.clone()).collect();
+        names.sort();
+        names.dedup();
+        names
+    }
+
+    fn clear(&mut self) -> Result<usize, String> {
+        let count = self.slots.len();
+        self.slots.clear();
+        Ok(count)
+    }
+}
+
+/// Saved games stored as `<dir>/<slot>.save` files on disk.
+#[derive(Debug, Clone)]
+pub struct DirSaves {
+    dir: PathBuf,
+}
+
+impl DirSaves {
+    pub fn new(dir: PathBuf) -> Self {
+        Self { dir }
+    }
+
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+}
+
+impl SaveStore for DirSaves {
+    fn read(&self, slot: &str) -> Result<Option<String>, String> {
+        let slot = validate_slot(slot)?;
+        let path = self.dir.join(format!("{slot}.save"));
+        match fs::read_to_string(&path) {
+            Ok(text) => Ok(Some(text)),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(format!("cannot read {}: {e}", path.display())),
+        }
+    }
+
+    fn write(&mut self, slot: &str, text: &str) -> Result<(), String> {
+        let slot = validate_slot(slot)?;
+        fs::create_dir_all(&self.dir)
+            .map_err(|e| format!("cannot create {}: {e}", self.dir.display()))?;
+        let path = self.dir.join(format!("{slot}.save"));
+        let tmp = self.dir.join(format!("{slot}.save.tmp"));
+        fs::write(&tmp, text).map_err(|e| format!("cannot write {}: {e}", tmp.display()))?;
+        fs::rename(&tmp, &path)
+            .inspect_err(|_| {
+                let _ = fs::remove_file(&tmp);
+            })
+            .map_err(|e| format!("cannot save {}: {e}", path.display()))
+    }
+
+    fn slots(&self) -> Vec<String> {
+        let Ok(entries) = fs::read_dir(&self.dir) else {
+            return Vec::new();
+        };
+        let mut names: Vec<String> = entries
+            .flatten()
+            .filter_map(|e| {
+                let name = e.file_name().into_string().ok()?;
+                let stem = name.strip_suffix(".save")?;
+                if !e.path().is_file() {
+                    return None;
+                }
+                validate_slot(stem).ok()
+            })
+            .collect();
+        names.sort();
+        names
+    }
+
+    fn clear(&mut self) -> Result<usize, String> {
+        let entries = match fs::read_dir(&self.dir) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(0),
+            Err(e) => return Err(format!("cannot read {}: {e}", self.dir.display())),
+        };
+        let mut removed = 0usize;
+        for entry in entries {
+            let entry = entry.map_err(|e| format!("cannot read {}: {e}", self.dir.display()))?;
+            let Ok(name) = entry.file_name().into_string() else {
+                continue;
+            };
+            if !name.ends_with(".save") {
+                continue;
+            }
+            let path = entry.path();
+            if !path.is_file() {
+                continue;
+            }
+            fs::remove_file(&path).map_err(|e| format!("cannot remove {}: {e}", path.display()))?;
+            removed += 1;
+        }
+        Ok(removed)
+    }
+}
+
+/// Sanitizes a game name for use as a single path component: anything outside `[A-Za-z0-9_-]`
+/// becomes `_`, and an empty result falls back to `"game"`.
+pub(crate) fn sanitize_game_key(raw: &str) -> String {
+    let cleaned: String = raw
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    if cleaned.is_empty() {
+        "game".to_string()
+    } else {
+        cleaned
+    }
+}
+
+/// User data folder where a game's `.save` files live:
+/// `<data_dir>/OrbitEngine/games/<clean game key>/saves`.
+pub fn saves_dir_in(data_dir: &Path, game: &str) -> PathBuf {
+    data_dir
+        .join("OrbitEngine")
+        .join("games")
+        .join(sanitize_game_key(game))
+        .join("saves")
 }

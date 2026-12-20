@@ -270,7 +270,34 @@ fn two_scenes(first: &str) -> MemSource {
             ("b".into(), "scene b mode=2d".into()),
         ],
         keep: vec![],
+        autosave: false,
     }
+}
+
+#[test]
+fn simulate_reports_save_and_load_events() {
+    let src = two_scenes("on start -> save\non timer(0.1) -> load");
+    let mut world = parse_dsl(&src.scenes[0].1).unwrap();
+    world.logic.scene = Some("a".into());
+    let report = simulate(&world, &json!({"ticks": 10}), Some(&src)).unwrap();
+    assert!(report.text.contains("saved(1)"), "{}", report.text);
+    assert!(report.text.contains("loaded(1 a)"), "{}", report.text);
+
+    // Loaded with skipped entries includes `skipped=<n>` inside the parentheses.
+    let summary = motor_tools::format_sim_summary(
+        &world,
+        1,
+        1.0 / 60.0,
+        &[motor_core::SimEvent::GameLoaded {
+            slot: "auto".into(),
+            scene: "nivel2".into(),
+            skipped: 2,
+        }],
+    );
+    assert!(
+        summary.contains("loaded(auto nivel2 skipped=2)"),
+        "{summary}"
+    );
 }
 
 #[test]

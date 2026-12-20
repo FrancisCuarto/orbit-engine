@@ -19,6 +19,7 @@ fn source(scenes: &[(&str, String)], keep: &[&str]) -> MemSource {
             .map(|(n, s)| (n.to_string(), s.clone()))
             .collect(),
         keep: keep.iter().map(|k| k.to_string()).collect(),
+        autosave: false,
     }
 }
 
