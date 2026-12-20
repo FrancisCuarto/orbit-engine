@@ -47,6 +47,8 @@ class FakeGitHub:
         self.checks: list[int] = []  # exit codes for successive `gh pr checks`
         self.merged: list[int] = []
         self.calls: list[list[str]] = []
+        self.fail_pr_create = False
+        self.diff = "diff --git a/x b/x\n+cambio\n"
 
     def add_issue(self, title: str, body: str = "", labels=("auto",), state="OPEN") -> int:
         n = self.next_number
@@ -83,9 +85,12 @@ class FakeGitHub:
             for label in _flags(args, "--add-label"):
                 self.issues[int(args[3])]["labels"].append({"name": label})
             return ok()
-        if sub == ["issue", "comment"]:
-            self.issues[int(args[3])].setdefault("comments", []).append(_flag(args, "--body"))
+        if sub == ["issue", "comment"]:  # like GitHub, works on PRs too
+            target = self.issues.get(int(args[3])) or self.prs[int(args[3])]
+            target.setdefault("comments", []).append(_flag(args, "--body"))
             return ok()
+        if sub == ["pr", "create"] and self.fail_pr_create:
+            return CmdResult(1, "", "GraphQL: something went wrong", False)
         if sub == ["pr", "create"]:
             n = self.next_number
             self.next_number += 1
@@ -99,11 +104,17 @@ class FakeGitHub:
             out = [p for p in self.prs.values() if p["state"] == want
                    and (label is None or label in [x["name"] for x in p["labels"]])]
             return ok(json.dumps(out))
+        if sub == ["pr", "checks"] and "--watch" not in args:
+            return ok("build\tpending")  # checks are registered
         if sub == ["pr", "checks"]:
             code = self.checks.pop(0) if self.checks else 0
             return CmdResult(code, "", "", False)
         if sub == ["pr", "diff"]:
-            return ok("diff --git a/x b/x\n+cambio\n")
+            return ok(self.diff)
+        if sub == ["pr", "edit"]:
+            for label in _flags(args, "--add-label"):
+                self.prs[int(args[3])]["labels"].append({"name": label})
+            return ok()
         if sub == ["pr", "merge"]:
             n = int(args[3])
             self.prs[n]["state"] = "MERGED"
@@ -157,6 +168,8 @@ class FakeEngine:
     def __init__(self) -> None:
         self.script: dict[str, list[SessionResult]] = {}
         self.calls: list[tuple[str, str, str]] = []  # (role, motor, modelo)
+        self.prompts: list[str] = []
+        self.worker_file = ""  # relative path the implementer writes (default: its own name)
 
     def push(self, role: str, *results: SessionResult) -> None:
         self.script.setdefault(role, []).extend(results)
@@ -164,6 +177,7 @@ class FakeEngine:
     def __call__(self, role, prompt, cwd, runner, timeout_min, schema_path=None, allow_claude=False):
         name = _role_of(prompt)
         self.calls.append((name, role.motor, role.modelo))
+        self.prompts.append(prompt)
         queue = self.script.get(name) or []
         if queue:
             res = queue.pop(0)
@@ -174,7 +188,9 @@ class FakeEngine:
         else:
             res = _ok({"hecho": True, "resumen_usuario": "x", "notas": ""})
         if name in ("trabajador", "correccion", "planificador", "godot") and res.ok:
-            f = Path(cwd) / f"{name}-{len(self.calls)}.txt"
+            rel = self.worker_file if (name == "trabajador" and self.worker_file) else f"{name}-{len(self.calls)}.txt"
+            f = Path(cwd) / rel
+            f.parent.mkdir(parents=True, exist_ok=True)
             f.write_text("x")
             subprocess.run(["git", "add", "-A"], cwd=cwd, check=True)
             subprocess.run(["git", "commit", "-qm", f"{name}"], cwd=cwd, check=True)
@@ -407,6 +423,100 @@ class PipelineTests(unittest.TestCase):
         self.assertTrue((self.cfg.informes / "semanal.md").exists())
         self.assertTrue([c for c in self.gh_calls("issue", "create")
                          if "resumen-diario" in _flags(c, "--label")])
+
+    # --- regressions from the final review --------------------------------------
+
+    def test_gh_error_mid_night_still_writes_reports(self) -> None:
+        self.gh.add_issue("A")
+        self.gh.fail_pr_create = True
+        self.cfg = replace(self.cfg, tareas_por_dia=1)
+        st = self.run_day()  # must not raise
+        self.assertTrue(any("something went wrong" in x for x in st.notas))
+        self.assertTrue((self.cfg.informes / "diario" / f"{st.fecha}.md").exists())
+        self.assertEqual(st.trabajando_en, "")
+
+    def test_no_session_starts_after_window_end(self) -> None:
+        self.gh.add_issue("A")
+        self.engine.push("revisor", _changes())
+        from orbit_auto.pipeline import run_day
+
+        def clock() -> datetime:  # the window closes while the implementer works
+            return datetime(2026, 12, 21, 6, 50 if not self.engine.calls else 59) if not self.engine.calls \
+                else datetime(2026, 12, 21, 7, 5)
+        self.cfg = replace(self.cfg, tareas_por_dia=1)
+        st = run_day(self.cfg, self.runner, clock, engine=self.engine, url=self.url)
+        roles = [c[0] for c in self.engine.calls]
+        self.assertEqual(roles, ["trabajador"])
+        self.assertTrue(any("horario" in x for x in st.notas))
+
+    def test_waiting_pr_needing_human_is_not_retried(self) -> None:
+        n = self.gh.add_issue("A", labels=("auto", "necesita-humano"))
+        self.gh.prs[50] = {"number": 50, "title": "A", "body": f"Closes #{n}", "state": "OPEN",
+                           "headRefName": f"feature/auto-{n}-a",
+                           "labels": [{"name": "auto"}, {"name": "necesita-humano"}]}
+        self.cfg = replace(self.cfg, tareas_por_dia=0, planificador_por_dia=0)
+        self.run_day()
+        self.assertNotIn("revisor", [c[0] for c in self.engine.calls])
+
+    def test_human_outcome_labels_the_pr(self) -> None:
+        self.gh.add_issue("A")
+        self.engine.push("revisor", _changes(), _changes())
+        self.cfg = replace(self.cfg, tareas_por_dia=1)
+        self.run_day()
+        pr = next(iter(self.gh.prs.values()))
+        self.assertIn("necesita-humano", [x["name"] for x in pr["labels"]])
+
+    def test_pending_plan_kept_while_still_waiting(self) -> None:
+        self.cfg.estado.mkdir(parents=True, exist_ok=True)
+        plan = {"funcionalidad": "F1", "diseno": "d", "plan": "p",
+                "issues": [{"titulo": "Uno", "cuerpo": "c", "depende_de": []}]}
+        (self.cfg.estado / "plan-pendiente-60.json").write_text(json.dumps(plan))
+        subprocess.run(["git", "push", "-q", "origin", "develop:feature/auto-plan-2026-12-20"],
+                       cwd=self.cfg.clon, check=True)
+        self.gh.prs[60] = {"number": 60, "title": "docs", "body": "x", "state": "OPEN",
+                           "headRefName": "feature/auto-plan-2026-12-20", "labels": [{"name": "auto"}]}
+        self.runner.usage = USAGE_CLAUDE_LOW
+        self.cfg = replace(self.cfg, tareas_por_dia=0, planificador_por_dia=0,
+                           sesiones_suscripcion_por_dia=0)
+        self.run_day()
+        self.assertTrue((self.cfg.estado / "plan-pendiente-60.json").exists())
+
+    def test_large_diff_is_truncated_for_review(self) -> None:
+        self.gh.add_issue("A")
+        self.gh.diff = "+" + "x" * 300_000
+        self.cfg = replace(self.cfg, tareas_por_dia=1)
+        self.run_day()
+        review = [p for (c, p) in zip(self.engine.calls, self.engine.prompts) if c[0] == "revisor"][0]
+        self.assertLess(len(review), 100_000)
+        self.assertIn("git diff origin/develop", review)
+
+    def test_pr_touching_auto_rules_is_left_for_owner(self) -> None:
+        self.gh.add_issue("A")
+        self.engine.worker_file = "auto/orbit_auto/pipeline.py"
+        self.cfg = replace(self.cfg, tareas_por_dia=1)
+        st = self.run_day()
+        self.assertEqual(self.gh.merged, [])
+        pr = next(iter(self.gh.prs.values()))
+        self.assertIn("necesita-humano", [x["name"] for x in pr["labels"]])
+        self.assertTrue(any("reglas" in a.get("motivo", "") for a in st.abiertos))
+        self.assertNotIn("humano", st.eventos)
+
+    def test_notes_are_trimmed(self) -> None:
+        self.gh.add_issue("A")
+        self.engine.push("trabajador", SessionResult(False, False, "", None, 0, 0, 0, 0.0, "E" * 50_000),
+                         SessionResult(False, False, "", None, 0, 0, 0, 0.0, "E" * 50_000))
+        self.cfg = replace(self.cfg, tareas_por_dia=1)
+        st = self.run_day()
+        self.assertTrue(all(len(x) <= 600 for x in st.notas))
+        self.assertTrue(all(len(h["motivo"]) <= 600 for h in st.necesita_humano))
+
+    def test_tasks_budget_survives_a_second_run_same_day(self) -> None:
+        for t in "AB":
+            self.gh.add_issue(t)
+        self.cfg = replace(self.cfg, tareas_por_dia=1)
+        self.run_day()
+        self.run_day()
+        self.assertEqual(len(self.gh.merged), 1)
 
 
 if __name__ == "__main__":

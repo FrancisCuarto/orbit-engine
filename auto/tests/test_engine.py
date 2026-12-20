@@ -26,6 +26,7 @@ class _RecordingFakeRunner(FakeRunner):
         cwd: Path | None = None,
         timeout: float | None = None,
         input: str | None = None,
+        env: dict[str, str] | None = None,
     ) -> CmdResult:
         self.cwds.append(cwd)
         self.timeouts.append(timeout)
@@ -42,7 +43,7 @@ class EngineTests(unittest.TestCase):
                 "usage limit",
                 "limit reached",
                 "resource_exhausted",
-                "429",
+                "too many requests",
             ),
         )
 

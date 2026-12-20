@@ -34,6 +34,7 @@ class Runner:
         cwd: Path | None = None,
         timeout: float | None = None,
         input: str | None = None,
+        env: dict[str, str] | None = None,
     ) -> CmdResult:
         """Run a command and return its captured output and exit status."""
         try:
@@ -47,6 +48,7 @@ class Runner:
                 encoding="utf-8",
                 errors="replace",
                 check=False,
+                env=env,
             )
         except subprocess.TimeoutExpired as exc:
             return CmdResult(

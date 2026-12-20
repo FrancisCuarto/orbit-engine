@@ -167,6 +167,19 @@ def _parse_role(raw: object, default: RoleConfig, name: str) -> RoleConfig:
     )
 
 
+def _require_claude(role: RoleConfig | None, name: str) -> None:
+    """Deciding roles (planner, reviewer) and their fallbacks must be Claude models."""
+    if role is None:
+        return
+    is_claude = role.motor == "claude" or (
+        role.motor == "agy" and role.modelo.startswith("claude-"))
+    if not is_claude:
+        raise ValueError(
+            f"[{name}] tiene que usar Claude (decide qué se construye y qué se integra), "
+            f"no {role.motor}:{role.modelo}.")
+    _require_claude(role.alternativa, f"{name}.alternativa")
+
+
 def load_config(path: Path | None = None) -> Config:
     """Load configuration from a TOML file, applying defaults for missing files or keys."""
     target = (
@@ -182,7 +195,7 @@ def load_config(path: Path | None = None) -> Config:
 
     horario_inicio, horario_fin = _parse_horario(data.get("horario", _DEFAULT_HORARIO))
 
-    return Config(
+    cfg = Config(
         horario_inicio=horario_inicio,
         horario_fin=horario_fin,
         tareas_por_dia=_read_int(data, "tareas_por_dia", 3),
@@ -206,3 +219,6 @@ def load_config(path: Path | None = None) -> Config:
         max_sin_promocionar=_read_int(data, "max_sin_promocionar", 5),
         repo=_read_str(data, "repo", _DEFAULT_REPO),
     )
+    _require_claude(cfg.planificador, "planificador")
+    _require_claude(cfg.revisor, "revisor")
+    return cfg

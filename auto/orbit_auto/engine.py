@@ -5,7 +5,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 import json
 from pathlib import Path
+import os
 import re
+import shutil
+import subprocess
+import tempfile
 
 from orbit_auto.config import RoleConfig
 from orbit_auto.runner import CmdResult, Runner
@@ -39,7 +43,7 @@ LIMIT_PATTERNS: tuple[str, ...] = (
     "usage limit",
     "limit reached",
     "resource_exhausted",
-    "429",
+    "too many requests",
 )
 
 _EFFORT_SUFFIXES: tuple[str, ...] = (
@@ -132,6 +136,42 @@ def _extract_json_dict(text: str) -> dict | None:
     return last_dict
 
 
+_STRIPPED_ENV = ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN",
+                 "SSH_AUTH_SOCK")
+
+
+def _git_identity(key: str, fallback: str) -> str:
+    try:
+        out = subprocess.run(["git", "config", "--global", key], capture_output=True,
+                             text=True, timeout=10).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        out = ""
+    return out or fallback
+
+
+def sandbox_env(gh_config_dir: Path) -> dict[str, str]:
+    """Environment for AI sessions: local git works, GitHub does not.
+
+    No GitHub tokens, gh pointed at an empty config (not logged in), git without the global
+    config (so no credential helper), no prompts and no ssh. Commits keep the owner's name.
+    The orchestrator, which runs with the normal environment, is the only one that pushes.
+    """
+    env = {k: v for k, v in os.environ.items() if k not in _STRIPPED_ENV}
+    name = _git_identity("user.name", "Orbit Engine auto")
+    email = _git_identity("user.email", "auto@orbit-engine.invalid")
+    env.update({
+        "GH_CONFIG_DIR": str(gh_config_dir),
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_TERMINAL_PROMPT": "0",
+        "GIT_ASKPASS": "false",
+        "GIT_SSH_COMMAND": "false",
+        "GIT_AUTHOR_NAME": name, "GIT_AUTHOR_EMAIL": email,
+        "GIT_COMMITTER_NAME": name, "GIT_COMMITTER_EMAIL": email,
+    })
+    return env
+
+
 def _build_agy_command(
     role: RoleConfig,
     prompt: str,
@@ -146,8 +186,8 @@ def _build_agy_command(
             "--output-format",
             "json",
             # accept-edits cannot run shell commands, and the implementer must run cargo and
-            # git commit. Safety comes from the isolated worktree: the session has no gh and
-            # the orchestrator (not the AI) pushes, opens PRs and merges.
+            # git commit. The session runs with sandbox_env(): no GitHub credentials, so only
+            # the orchestrator can push, open PRs and merge.
             "--dangerously-skip-permissions",
             "--print-timeout",
             f"{timeout_min}m",
@@ -332,10 +372,13 @@ def run_session(
     else:
         return _failure(f"motor de IA desconocido: {role.motor}")
 
+    gh_dir = Path(tempfile.mkdtemp(prefix="orbit-auto-gh-"))
     try:
-        res = runner.run(cmd, cwd=cwd, timeout=timeout_min * 60 + 60)
+        res = runner.run(cmd, cwd=cwd, timeout=timeout_min * 60 + 60, env=sandbox_env(gh_dir))
     except OSError as exc:
         return _failure(f"no se pudo ejecutar {role.motor}: {exc}")
+    finally:
+        shutil.rmtree(gh_dir, ignore_errors=True)
 
     if res.timed_out:
         return _failure(

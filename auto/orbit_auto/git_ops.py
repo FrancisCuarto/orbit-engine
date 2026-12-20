@@ -79,8 +79,13 @@ def new_worktree(
     branch: str,
     base: str = "origin/develop",
 ) -> Path:
-    """Create a clean worktree on branch starting from base, replacing any stale one."""
+    """Create a clean worktree on branch starting from base, replacing any stale one.
+
+    Fetches first, so each task starts from what is on GitHub now (an issue that depends on
+    one merged earlier the same night sees that work).
+    """
     clon_path = Path(clon)
+    _run_git(runner, ["fetch", "--prune", "origin"], cwd=clon_path)
     wt_root = clon_path / ".worktrees"
     wt_path = wt_root / branch.replace("/", "-")
 

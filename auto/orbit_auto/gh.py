@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from collections.abc import Iterable
 from dataclasses import dataclass
 import json
 import re
+import time
 
 from orbit_auto.runner import CmdResult, Runner
 
@@ -269,8 +272,21 @@ def wait_checks(
     repo: str,
     pr: int,
     timeout_min: int = 60,
+    sleep: Callable[[float], None] = time.sleep,
+    appear_tries: int = 20,
 ) -> bool:
-    """Wait for PR checks to finish and return True only if all succeed."""
+    """Wait for PR checks to finish and return True only if all succeed.
+
+    Right after a push GitHub may not have registered the checks yet, and `--watch` would
+    exit at once with "no checks reported". Wait for them to appear first.
+    """
+    for attempt in range(appear_tries):
+        probe = _exec_gh(runner, ["gh", "pr", "checks", str(pr), "--repo", repo], timeout=120)
+        if "no checks reported" not in (probe.stdout + probe.stderr).lower():
+            break
+        if attempt == appear_tries - 1:
+            return False
+        sleep(15)
     args = [
         "gh",
         "pr",

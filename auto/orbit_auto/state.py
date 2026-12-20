@@ -205,6 +205,6 @@ def consecutive_needs_human(dir: Path, today: str) -> int:
         for event in reversed(day.eventos):
             if event == "humano":
                 streak += 1
-            elif event == "integrado":
+            elif event in ("integrado", "pausa"):
                 return streak
     return streak

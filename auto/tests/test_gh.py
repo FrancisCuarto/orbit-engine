@@ -188,7 +188,7 @@ class GhTests(unittest.TestCase):
         runner = FakeRunner([(["gh", "pr", "checks", "42"], CmdResult(0, "", "", False))])
 
         self.assertTrue(wait_checks(runner, REPO, 42, timeout_min=30))
-        call = runner.calls[0]
+        call = runner.calls[-1]
         self.assertIn("--watch", call)
         self.assertIn("--fail-fast", call)
 

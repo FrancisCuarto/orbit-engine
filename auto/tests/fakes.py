@@ -17,6 +17,7 @@ class FakeRunner(Runner):
     ) -> None:
         self._script = list(script)
         self.calls: list[list[str]] = []
+        self.envs: list[dict[str, str] | None] = []
 
     def run(
         self,
@@ -24,10 +25,12 @@ class FakeRunner(Runner):
         cwd: Path | None = None,
         timeout: float | None = None,
         input: str | None = None,
+        env: dict[str, str] | None = None,
     ) -> CmdResult:
         """Record the call and return the first matching scripted result."""
         call = list(args)
         self.calls.append(call)
+        self.envs.append(env)
         for matcher, result in self._script:
             if callable(matcher):
                 matched = bool(matcher(call))
