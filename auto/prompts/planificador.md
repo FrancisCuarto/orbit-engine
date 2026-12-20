@@ -20,7 +20,8 @@ Hoja de ruta (`docs/superpowers/specs/2026-12-18-godot-parity-roadmap.md`):
 {roadmap}
 </hoja_de_ruta>
 
-Ya hecho (issues cerrados y diseños existentes):
+Ya hecho (issues cerrados) y diseños ya escritos (un diseño escrito no significa que la
+funcionalidad esté implementada):
 
 <hechas>
 {hechas}
@@ -35,7 +36,9 @@ En curso (PRs abiertos; no los toques ni los dupliques):
 ## Qué hacer
 
 1. Elige la siguiente funcionalidad según el orden de la sección 3 de la hoja de ruta,
-   saltándote las hechas y las que estén en curso. Si la siguiente depende de algo que no
+   saltándote las hechas y las que estén en curso. Una funcionalidad con diseño o plan
+   escrito pero sin issues cerrados que la implementen no está hecha: si es la siguiente,
+   elígela y parte su plan en issues. Si la siguiente depende de algo que no
    está hecho, elige la primera cuyas dependencias sí lo estén.
 2. Lee el código que esa funcionalidad tocará hasta poder explicar cómo funciona hoy.
 3. Si ya existe su diseño o plan en `docs/superpowers/specs/` o `docs/superpowers/plans/`,

@@ -603,7 +603,7 @@ def _done_list(ctx: _Ctx, wt: Path) -> str:
         closed = []
     specs_dir = wt / "docs/superpowers/specs"
     specs = sorted(p.name for p in specs_dir.glob("*.md")) if specs_dir.is_dir() else []
-    return "\n".join(["Issues cerrados:", *closed, "", "Diseños existentes:", *specs])
+    return "\n".join(["Issues cerrados:", *closed, "", "Diseños escritos (pueden estar sin implementar):", *specs])
 
 
 def _open_pr_titles(ctx: _Ctx) -> str:
