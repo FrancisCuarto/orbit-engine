@@ -19,7 +19,7 @@ promocionar `develop` → `stage` → `main` y cuando algo queda marcado `necesi
   (F1–F25) y, una vez por semana, compararla con Godot para añadir lo que falte.
 - Crear issues, ramas, PRs y merges a `develop` sin intervención.
 - Respetar un presupuesto diario que el dueño puede cambiar en cualquier momento.
-- Enviar un resumen diario.
+- Informar por el bot de Telegram del dueño: `/status`, `/semanal` y un resumen diario automático.
 
 **No objetivos**
 
@@ -98,7 +98,8 @@ integrar no depende de que un modelo siga las instrucciones.
        ├─ bucle mientras haya presupuesto y sea antes de las 07:00:
        │     Trabajador → PR → esperar CI → Revisor → merge o corrección/necesita-humano
        └─ si aparece un aviso de límite de uso → parar en seco y anotarlo
-08:00  temporizador → resumen diario
+07:00  fin de jornada → escribir diario/<hoy>.md y semanal.md
+08:00  n8n envía el resumen diario por Telegram
 ```
 
 ### 4.3 Presupuesto (el margen para los otros agentes)
@@ -114,7 +115,7 @@ planificador_por_dia = 1
 modelo_trabajador = "sonnet"
 modelo_planificador = "opus"
 modelo_revisor = "opus"
-webhook_resumen = ""         # URL del webhook de n8n; vacío = solo issue
+informes = "~/.local/state/orbit-auto/informes"   # carpeta que lee el bot de Telegram
 ```
 
 - Cada sesión se lanza con la carga mínima: sin plugins ni skills ajenos al proyecto y sin
@@ -143,11 +144,26 @@ webhook_resumen = ""         # URL del webhook de n8n; vacío = solo issue
 - Un solo trabajador a la vez, para que los PRs no se pisen. Cada tarea parte de `develop`
   recién actualizado.
 
-### 4.5 Resumen diario (08:00)
+### 4.5 Informes por Telegram
 
-Se publica como issue con la etiqueta `resumen-diario` y, si hay webhook configurado, se envía
-el mismo texto en JSON al webhook de n8n, que lo reenvía a Telegram o al correo. Está en
-español y sin jerga:
+El dueño recibe los informes en su bot de Telegram de JobOps
+(`~/Descargas/Home Test/jobops-n8n`). Ese bot es un workflow de n8n que corre en Docker en el
+mismo PC: "JobOps – Telegram", con un nodo `Router` que reparte los comandos. Los workflows se
+generan con `node src/build.mjs` desde `src/code.mjs` y se importan con `scripts/setup.sh`.
+
+**Informes sin gastar tokens.** El orquestador escribe los informes como archivos Markdown,
+sin IA, en la carpeta `informes`:
+
+- `estado.md`: se reescribe en cada paso. Dice si está trabajando ahora y en qué, cuánto
+  presupuesto del día lleva, si está en pausa, los últimos PRs integrados, los issues
+  `necesita-humano` y qué toca después.
+- `diario/AAAA-MM-DD.md`: el resumen del día, que se escribe al terminar la jornada.
+- `semanal.md`: se regenera cada día a partir de los últimos 7 resúmenes diarios.
+
+La línea sin jerga de cada PR ("ahora puedes…") la escribe el trabajador como parte de su
+salida, así que no hace falta una llamada extra a la IA para el informe.
+
+**Contenido del resumen diario** (en español y sin jerga):
 
 - Qué se ha integrado en `develop` (PR, issue y una línea sobre lo que puede hacer ahora el
   usuario de Studio o el agente por MCP).
@@ -157,11 +173,38 @@ español y sin jerga:
 - Si `develop` acumula mucho sin promocionar (por defecto, más de 5 PRs), un aviso para
   revisar y pasar a `stage`.
 
+El semanal agrupa lo mismo para los 7 días: funcionalidades terminadas, PRs, consumo total y
+avance sobre la hoja de ruta (por ejemplo, "Fase A: 5 de 8").
+
+**En el bot:**
+
+- `/status`: responde con `estado.md`.
+- `/semanal`: responde con `semanal.md`.
+- **A las 08:00**, un disparador programado de n8n envía `diario/<hoy>.md`. Si no existe (el
+  PC estaba apagado en el horario o no hubo trabajo), envía una línea que lo explica.
+
+**Cambios en JobOps** (otro proyecto, sin git):
+
+- `docker-compose.yml`: montar la carpeta `informes` en solo lectura dentro de
+  `/home/node/.n8n-files/orbit` (n8n solo puede leer archivos bajo `/home/node/.n8n-files`).
+- Workflow nuevo "Orbit – Informes" con dos entradas: el disparador de las 08:00 y una llamada
+  desde el Router. Lee el archivo, lo parte si supera el límite de 4096 caracteres de
+  Telegram y lo envía solo al chat `TELEGRAM_ALLOWED_CHAT_ID`.
+- En el `Router` de "JobOps – Telegram", reconocer `/status` y `/semanal` y pasarlos a
+  "Orbit – Informes". Añadirlos al mensaje de `/start` y al README.
+- **Cuidado con los gastos:** los gastos del bot viven en los datos estáticos del workflow
+  "JobOps – Telegram". Antes de reimportarlo hay que exportar ese workflow desde n8n y
+  comprobar que los gastos siguen después. Si reimportar los borrara, el cambio del Router se
+  hace de forma que se conserven (por la API de n8n o desde el editor), nunca perdiéndolos.
+
+Además, el resumen diario se publica como issue con la etiqueta `resumen-diario` en el repo,
+como copia de respaldo.
+
 ### 4.6 Cambios en el repositorio
 
 - `auto/`: el orquestador (Python 3 solo con la biblioteca estándar, más `gh` y `git`), los
-  prompts de cada papel, las unidades systemd de usuario (`orbit-auto.timer`,
-  `orbit-auto-resumen.timer`), el script de instalación `auto/instalar.sh` y un README.
+  prompts de cada papel, la unidad systemd de usuario (`orbit-auto.timer`,
+  más la escritura de informes), el script de instalación `auto/instalar.sh` y un README.
 - `CLAUDE.md` y `CONTRIBUTING.md`: la regla de que cada merge necesita el OK del dueño pasa a
   "salvo los merges automáticos a `develop` del sistema `auto/`; `stage` y `main` siguen
   necesitando su OK".
@@ -183,5 +226,5 @@ español y sin jerga:
   `~/.local/state/orbit-auto/` vale).
 
 Decisiones del autor del diseño, que el dueño puede corregir: Python para el orquestador;
-3 tareas al día en horario 02:00–07:00; Opus para planificar y revisar, Sonnet para
+3 tareas al día en horario 02:00–07:00 (confirmado por el dueño); comandos `/status` y `/semanal`; informes escritos sin IA y leídos por n8n desde una carpeta montada; Opus para planificar y revisar, Sonnet para
 implementar; quitar la CI en `push` a `develop`; los días con el PC apagado se pierden.
