@@ -1,0 +1,75 @@
+# Configuración de ejemplo para el desarrollo automático de Orbit Engine.
+# Copia este archivo a ~/.config/orbit-auto/config.toml para personalizarlo.
+
+# Franja horaria (HH:MM-HH:MM) en la que se pueden lanzar sesiones nuevas.
+horario = "02:00-07:00"
+
+# Número máximo de issues implementados por noche.
+tareas_por_dia = 3
+
+# Límite de turnos del trabajador en cada sesión (si el motor lo admite).
+turnos_por_tarea = 80
+
+# Límite de turnos del revisor en cada sesión (si el motor lo admite).
+turnos_revision = 25
+
+# Veces al día que el planificador puede crear tareas nuevas.
+planificador_por_dia = 1
+
+# Tiempo máximo en minutos antes de cortar una sesión.
+minutos_por_sesion = 90
+
+# Carpeta donde se escriben los informes que lee tu bot de Telegram.
+informes = "~/.local/state/orbit-auto/informes"
+
+# Clon limpio del repositorio donde trabaja el sistema (nunca toca tus copias).
+clon = "~/.local/share/orbit-auto/repo"
+
+# Carpeta donde se guarda el estado diario y el archivo de bloqueo.
+estado = "~/.local/state/orbit-auto/estado"
+
+# Porcentaje mínimo libre en la cuota Gemini de agy para lanzar trabajo nuevo.
+reserva_agy_gemini = 20
+
+# Porcentaje mínimo libre en la cuota Claude de agy para planificar o revisar.
+reserva_agy_claude = 40
+
+# Tope diario de sesiones con tu suscripción de Claude Code (0 = nunca).
+sesiones_suscripcion_por_dia = 4
+
+# Aviso en el resumen diario cuando develop acumula más cambios que este número sin pasar a stage.
+max_sin_promocionar = 5
+
+# Repositorio de GitHub en formato dueño/nombre.
+repo = "FrancisCuarto/AIFENGINE"
+
+# Papeles que deciden (planificador y revisor): siempre Claude.
+# Primero usan la cuota Claude de agy; si baja de su reserva, pasan a tu suscripción de Claude Code.
+
+[planificador]
+# Motor del planificador ("agy" o "claude").
+motor = "agy"
+# Modelo Claude que decide qué funcionalidad toca y cómo dividirla en issues.
+modelo = "claude-opus-5-5-high"
+# Nivel de esfuerzo de la sesión.
+esfuerzo = "high"
+# Respaldo con tu suscripción de Claude Code si la cuota Claude de agy baja de su reserva.
+alternativa = { motor = "claude", modelo = "opus" }
+
+[trabajador]
+# Motor del trabajador ("agy" o "claude").
+motor = "agy"
+# Modelo Gemini que implementa y corrige (cámbialo por el ganador de prueba-modelos si procede).
+modelo = "gemini-4-neon-xhigh"
+# Nivel de esfuerzo de la sesión.
+esfuerzo = "high"
+
+[revisor]
+# Motor del revisor ("agy" o "claude").
+motor = "agy"
+# Modelo Claude que revisa cada PR antes de permitir el merge.
+modelo = "claude-opus-5-5-high"
+# Nivel de esfuerzo de la sesión.
+esfuerzo = "high"
+# Respaldo con tu suscripción de Claude Code si la cuota Claude de agy baja de su reserva.
+alternativa = { motor = "claude", modelo = "opus" }
