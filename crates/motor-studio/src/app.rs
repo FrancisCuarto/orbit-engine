@@ -380,6 +380,7 @@ impl StudioApp {
         );
 
         {
+            let clear = egui::Rgba::from(crate::theme::CANVAS);
             let rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("studio_egui_pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -387,9 +388,9 @@ impl StudioApp {
                     resolve_target: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color {
-                            r: 0.08,
-                            g: 0.08,
-                            b: 0.10,
+                            r: f64::from(clear.r()),
+                            g: f64::from(clear.g()),
+                            b: f64::from(clear.b()),
                             a: 1.0,
                         }),
                         store: wgpu::StoreOp::Store,
@@ -1471,9 +1472,7 @@ async fn init_gpu(window: Arc<Window>) -> GpuState {
     surface.configure(&device, &surface_config);
 
     let egui_ctx = egui::Context::default();
-    let mut visuals = egui::Visuals::dark();
-    visuals.window_fill = Color32::from_rgb(24, 26, 34);
-    egui_ctx.set_visuals(visuals);
+    crate::theme::apply(&egui_ctx);
 
     let egui_state = egui_winit::State::new(
         egui_ctx,
