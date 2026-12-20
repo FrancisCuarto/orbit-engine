@@ -15,7 +15,8 @@
 - Solo biblioteca estándar de Python. Nada de `pip install`.
 - La IA nunca ejecuta `gh pr merge`, `git push` ni `gh issue create`: los hace el orquestador. Esto sustituye "el trabajador abre el PR" del diseño 4.1 por una variante más segura, con el mismo resultado visible.
 - Nunca hay push a `main` ni a `stage`. Las ramas de tareas son `feature/auto-<issue>-<slug>`. Los merges van solo a `develop`.
-- Horario por defecto `02:00-07:00`, `tareas_por_dia = 3`, tiempo máximo por sesión 90 min, `reserva_agy_gemini = 20`, `reserva_agy_claude = 40`, `usar_suscripcion_claude = false`.
+- Horario por defecto `02:00-07:00`, `tareas_por_dia = 3`, tiempo máximo por sesión 90 min, `reserva_agy_gemini = 20`, `reserva_agy_claude = 40`, `sesiones_suscripcion_por_dia = 4`.
+- **Claude decide, agy ejecuta** (decisión del dueño): el planificador y el revisor son siempre Claude Opus (primero `agy` con `claude-opus-5-5-high`; si esa bolsa está por debajo de su reserva, `claude -p --model opus` con la suscripción, hasta el tope diario). Gemini nunca planifica ni aprueba. Sin Claude disponible no se planifica ni se fusiona esa noche.
 - Dos fallos en un issue → etiqueta `necesita-humano`. Tres issues `necesita-humano` seguidos → pausa automática.
 - Un solo trabajador a la vez. Cada tarea parte de `origin/develop` recién descargado.
 - Rutas: clon `~/.local/share/orbit-auto/repo`, configuración `~/.config/orbit-auto/config.toml`, estado `~/.local/state/orbit-auto/estado/AAAA-MM-DD.json`, informes `~/.local/state/orbit-auto/informes/` (`estado.md`, `diario/AAAA-MM-DD.md`, `semanal.md`).
@@ -79,15 +80,15 @@ Los tests se ejecutan con `python3 -m unittest discover -s auto/tests -t auto`. 
 
 **Interfaces:**
 - Produces:
-  - `@dataclass RoleConfig(motor: str, modelo: str, esfuerzo: str)`
-  - `@dataclass Config(horario_inicio: time, horario_fin: time, tareas_por_dia: int, turnos_por_tarea: int, turnos_revision: int, planificador_por_dia: int, minutos_por_sesion: int, informes: Path, clon: Path, estado: Path, planificador: RoleConfig, trabajador: RoleConfig, revisor: RoleConfig, reserva_agy_gemini: int, reserva_agy_claude: int, usar_suscripcion_claude: bool, max_sin_promocionar: int, repo: str)`
+  - `@dataclass RoleConfig(motor: str, modelo: str, esfuerzo: str, alternativa: "RoleConfig | None" = None)`
+  - `@dataclass Config(horario_inicio: time, horario_fin: time, tareas_por_dia: int, turnos_por_tarea: int, turnos_revision: int, planificador_por_dia: int, minutos_por_sesion: int, informes: Path, clon: Path, estado: Path, planificador: RoleConfig, trabajador: RoleConfig, revisor: RoleConfig, reserva_agy_gemini: int, reserva_agy_claude: int, sesiones_suscripcion_por_dia: int, max_sin_promocionar: int, repo: str)`
   - `load_config(path: Path | None) -> Config`: valores por defecto si falta el archivo o una clave; expande `~`.
   - `@dataclass CmdResult(code: int, stdout: str, stderr: str, timed_out: bool)`
   - `class Runner: def run(self, args: list[str], cwd: Path | None = None, timeout: float | None = None, input: str | None = None) -> CmdResult`. Con `timed_out=True`, `code=-1`.
   - `fakes.FakeRunner(script: list[tuple[list[str] | callable, CmdResult]])`: registra cada llamada en `.calls`. Responde con la primera regla cuyo prefijo coincide. Si ninguna coincide, falla el test.
 
 - [ ] **Step 1: Write the failing tests** (`test_config.py`)
-  - `test_defaults_without_file`: `load_config(Path('/nonexistent'))` → `tareas_por_dia == 3`, `horario_inicio == time(2,0)`, `horario_fin == time(7,0)`, `minutos_por_sesion == 90`, `trabajador.motor == 'agy'`, `revisor.modelo == 'claude-opus-5-5-high'`, `reserva_agy_claude == 40`, `usar_suscripcion_claude is False`, `max_sin_promocionar == 5`, `repo == 'FrancisCuarto/AIFENGINE'`.
+  - `test_defaults_without_file`: `load_config(Path('/nonexistent'))` → `tareas_por_dia == 3`, `horario_inicio == time(2,0)`, `horario_fin == time(7,0)`, `minutos_por_sesion == 90`, `trabajador.motor == 'agy'`, `revisor.modelo == 'claude-opus-5-5-high'`, `revisor.alternativa == RoleConfig('claude','opus','high')`, `planificador.modelo == 'claude-opus-5-5-high'`, `planificador.alternativa.motor == 'claude'`, `trabajador.alternativa is None`, `reserva_agy_claude == 40`, `sesiones_suscripcion_por_dia == 4`, `max_sin_promocionar == 5`, `repo == 'FrancisCuarto/AIFENGINE'`.
   - `test_partial_file_overrides_only_given_keys`: un TOML con `tareas_por_dia = 1` y `[trabajador] esfuerzo = "xhigh"` → esos dos cambian; `trabajador.motor` sigue siendo `'agy'`.
   - `test_rejects_bad_horario`: `horario = "7-2"` → `ValueError` cuyo mensaje contiene `horario`.
   - `test_tilde_expanded`: `informes` empieza por `str(Path.home())`.
@@ -142,7 +143,9 @@ Comando claude: `claude -p <prompt> --model <modelo> --output-format json --max-
 - Produces:
   - `read_agy_usage(runner) -> dict[str, int] | None`: claves `"gemini"` y `"claude"`, con el **mínimo** entre la ventana semanal y la de 5 horas. `None` si el comando falla.
   - `pool_for(modelo: str) -> str`: `"claude"` si empieza por `claude-` o `gpt-`; si no, `"gemini"`.
-  - `can_launch(role, cfg, usage) -> tuple[bool, str]`: con `motor == 'claude'` mira `usar_suscripcion_claude`. Con agy y `usage is None` → `(False, "no se pudo leer la cuota de agy")`.
+  - `can_launch(role, cfg, usage, subs_used_today: int) -> tuple[bool, str]`: con `motor == 'claude'` → True si `subs_used_today < sesiones_suscripcion_por_dia`. Con agy y `usage is None` → `(False, "no se pudo leer la cuota de agy")`.
+  - `pick_role(role, cfg, usage, subs_used_today) -> tuple[RoleConfig | None, str]`: devuelve `role` si se puede lanzar; si no, su `alternativa` si se puede; si no, `(None, motivo)`. **Nunca** devuelve un modelo de otra familia: un papel Claude solo cae en otro Claude.
+  - `DayState` lleva también `sesiones_suscripcion: int`.
   - `@dataclass SessionRecord(papel: str, issue: int | None, modelo: str, ok: bool, turns: int, input_tokens: int, output_tokens: int, seconds: float)`
   - `@dataclass DayState(fecha: str, sesiones: list[SessionRecord], integrados: list[dict], necesita_humano: list[dict], abiertos: list[dict], tareas_hechas: int, planificador_usado: int, godot_hecho: bool, limite: str, pausa: str, trabajando_en: str, notas: list[str], eventos: list[str])`. `integrados` contiene `{"pr": int, "issue": int, "titulo": str, "resumen_usuario": str}`; `necesita_humano` contiene `{"issue": int, "titulo": str, "motivo": str}`.
   - `load_day(dir: Path, fecha: str) -> DayState`, `save_day(dir: Path, st: DayState) -> None` (escritura atómica: temporal + `os.replace`).
@@ -162,6 +165,8 @@ Claude and GPT models	Five Hour Limit Remaining	100%
 - [ ] **Step 1: Write the failing tests**
   - `test_parse_usage_takes_min`: con la salida de arriba → `{"gemini": 99, "claude": 30}`.
   - `test_reserve_blocks_claude_pool`: revisor `claude-opus-5-5-high` con `usage={"gemini":99,"claude":30}` y `reserva_agy_claude=40` → `(False, …)`. El motivo contiene `30` y `40`.
+  - `test_pick_role_falls_back_to_subscription`: revisor con claude al 30 % y `subs_used_today=0` → devuelve la alternativa `motor='claude'`. Con `subs_used_today=4` → `(None, motivo)`, y el motivo menciona la suscripción.
+  - `test_pick_role_never_gemini_for_decisions`: con claude al 0 % y tope 0 → `None` (no hay ningún modelo `gemini-*`).
   - `test_usage_unreadable_blocks`: `read_agy_usage` con `code=1` → `None`, y `can_launch` → `False`.
   - `test_window`: `in_window(05:30)` es True, `in_window(07:00)` es False, `in_window(01:59)` es False.
   - `test_day_roundtrip`: `save_day` y después `load_day` devuelven el mismo `DayState`. Un día inexistente devuelve un `DayState` vacío con esa fecha.
@@ -280,14 +285,14 @@ con RunLock(estado/orbit-auto.lock):
   ensure_labels; ensure_clone
   motivo = paused() → si hay: st.pausa = motivo; informes; salir
   si consecutive_needs_human >= 3: crear issue "pausa" con explicación; st.pausa; informes; salir
-  si es domingo y no se hizo hoy: sesión godot (planificador) → PR docs → revisar/merge (igual que abajo)
+  si es domingo y no se hizo hoy: sesión godot (`pick_role(planificador)`) → PR docs → revisar/merge (igual que abajo)
   mientras in_window(now) y st.tareas_hechas < tareas_por_dia:
     issues = list_auto_issues
     si no hay listos y st.planificador_usado < planificador_por_dia:
         planificar() → crea issues con "Depende de: #n" traducido de índices y etiqueta auto
         continue
     issue = next_ready(...) o salir del bucle
-    can_launch(trabajador) → si no: st.limite = motivo; salir del bucle
+    pick_role(trabajador) → si None: st.limite = motivo; salir del bucle
     procesar(issue)   # ver abajo
     write_estado tras cada paso (Task 8)
   escribir diario y semanal (Task 8); guardar
@@ -297,12 +302,12 @@ con RunLock(estado/orbit-auto.lock):
 1. `new_worktree(feature/auto-<n>-<slug>)`. Sesión `trabajador` con esquema. Si `limit_hit`, guardar `st.limite` y parar el día.
 2. Sin commits nuevos → fallo. `run_checks`; si falla → sesión `correccion` con `tail` y volver a comprobar. Si falla otra vez → fallo.
 3. `push`, `open_pr` (cuerpo con `Closes #n` y `resumen_usuario`), `wait_checks`. Si fallan → `correccion` con el log de `gh run view --log-failed`, que trae Windows y macOS, push, y esperar otra vez.
-4. `can_launch(revisor)`. Si la bolsa Claude está por debajo de la reserva, se usa `planificador` como revisor (modelo Gemini) y se anota en `notas`. Sesión `revisor` con `pr_diff`. Si devuelve `cambios` → `correccion` con `problemas`, push, esperar CI y revisar una vez más.
+4. `pick_role(revisor)`. Si devuelve None, el PR queda abierto con la CI en verde, se guarda en `st.abiertos` con el motivo "esperando revisión de Claude" y se pasa al siguiente issue. Al empezar cada noche, **antes** de tomar issues nuevos, se revisan los PRs `auto` abiertos con la CI en verde (`gh pr list --label auto --state open`). Si la sesión usa la suscripción, `st.sesiones_suscripcion += 1`. Sesión `revisor` con `pr_diff`. (Para que el PR lleve la etiqueta, `open_pr` añade `--label auto`.) Si devuelve `cambios` → `correccion` con `problemas`, push, esperar CI y revisar una vez más.
 5. Aprobado y CI verde → `merge_pr`; `st.integrados` += …; evento `"integrado"`; `tareas_hechas += 1`.
 6. Cualquier fallo que agote los intentos → `add_labels(necesita-humano)`, un comentario en el issue con el motivo en español, `st.necesita_humano` += …, evento `"humano"`.
 7. Siempre: `remove_worktree`. Cada sesión deja un `SessionRecord` en `st.sesiones`.
 
-`planificar()`: worktree `feature/auto-plan-<fecha>` y sesión `planificador` con `{roadmap}` (el archivo), `{hechas}` (títulos de los issues `auto` cerrados y nombres de las especificaciones existentes) y `{en_curso}` (títulos de los PRs abiertos). Con commits → `run_checks` no aplica (solo documentos); se hace push, PR, revisión y merge como en los pasos 4 y 5. Los issues se crean **después** del merge del PR de documentos, en orden, con el número real de cada dependencia.
+`planificar()`: `pick_role(planificador)` (si None, nota y no se planifica); worktree `feature/auto-plan-<fecha>` y sesión `planificador` con `{roadmap}` (el archivo), `{hechas}` (títulos de los issues `auto` cerrados y nombres de las especificaciones existentes) y `{en_curso}` (títulos de los PRs abiertos). Con commits → `run_checks` no aplica (solo documentos); se hace push, PR, revisión y merge como en los pasos 4 y 5. Los issues se crean **después** del merge del PR de documentos, en orden, con el número real de cada dependencia.
 
 - [ ] **Step 1: Write the failing tests** (engine falso inyectado que devuelve `SessionResult` con guion y hace commits reales en el worktree; FakeRunner para `gh` y `agy usage`; git real)
   - `test_happy_path_merges_one_issue`: un issue listo, el trabajador hace un commit, las comprobaciones dan 0, CI verde y revisor `aprobado` → se llama a `gh pr merge`; `st.integrados[0]["resumen_usuario"]` es el del trabajador; `tareas_hechas == 1`.
@@ -314,7 +319,9 @@ con RunLock(estado/orbit-auto.lock):
   - `test_planner_creates_issues_with_real_numbers`: sin issues, el planificador devuelve 2 issues y el segundo `depende_de: [0]`. Tras el merge del PR de documentos, el segundo `gh issue create` lleva `Depende de: #<número del primero>`.
   - `test_respects_tareas_por_dia`: con 5 issues listos y `tareas_por_dia = 3` → exactamente 3 merges.
   - `test_sunday_runs_godot_once`: un domingo con `godot_hecho=False` → una sesión con la plantilla `godot` y `godot_hecho=True`. Una segunda llamada ese mismo día no la repite.
-  - `test_reviewer_falls_back_when_claude_pool_low`: `agy usage` con claude al 30 % → la sesión del revisor usa `cfg.planificador.modelo`, y en `notas` aparece `revisor`.
+  - `test_reviewer_uses_subscription_when_agy_claude_low`: `agy usage` con claude al 30 % → la sesión del revisor se lanza con `motor='claude'`, `modelo='opus'`, y `st.sesiones_suscripcion == 1`.
+  - `test_no_claude_leaves_pr_waiting`: claude al 30 % y tope 0 → no hay `pr merge`; el PR está en `st.abiertos` con `esperando revisión`. La noche siguiente (con cuota) se revisa y se fusiona antes de tomar issues nuevos.
+  - `test_planner_skipped_without_claude`: sin issues y sin Claude disponible → ninguna sesión de planificador, y queda una nota que lo explica.
 - [ ] **Step 2: Run** `… -k pipeline` → FAIL. **Step 3: Implement.** **Step 4: Run** → PASS.
 - [ ] **Step 5: Commit** `feat(auto): daily pipeline with review, retries and merge`
 
