@@ -18,6 +18,7 @@ server) and for people who don't program (Orbit Engine Studio, a desktop editor 
 | `crates/motor-agent` | Headless AI assistant runtime: Anthropic & OpenAI-compatible providers, SSE streaming, retries, tool loop. |
 | `crates/motor-cli` | `motor-cli run` (headless play-test) and `motor-cli mcp` (stdio MCP server, tools in `src/mcp.rs`). |
 | `crates/motor-studio` | Studio: winit 0.30 + egui 0.31. Tabs Escena / Elementos / Ideas / Agentes / Ayuda, plus the assistant panel (`src/assistant/`). |
+| `auto/` | Automatic nightly development (Python, stdlib only): plans with Claude, implements with agy, merges into `develop`, writes reports for the Telegram bot. Tests: `python3 -m unittest discover -s auto/tests -t auto`. |
 
 ## Commands
 
@@ -84,6 +85,7 @@ really ran when you touch rendering.
 
 - `feature/*`, `fix/*` or `docs/*` branches from `develop`; PR into `develop`; then
   `develop` → `stage` → `main`. Never commit directly to `develop`, `stage` or `main`.
-- Merging and promotions need the repository owner's OK.
+- Merging and promotions need the repository owner's OK, except the automatic merges into
+  `develop` made by `auto/` (see `auto/README.md`); `stage` and `main` always need it.
 - Conventional commit subjects: `feat(studio): …`, `fix(core): …`, `docs: …`.
 - Designs and implementation plans go in `docs/superpowers/specs/` and `docs/superpowers/plans/`.
