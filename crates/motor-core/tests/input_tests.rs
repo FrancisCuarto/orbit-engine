@@ -131,3 +131,89 @@ fn press_rule_round_trips() {
     assert_eq!(world.rules[0].event, RuleEvent::Press("dash".to_string()));
     assert_eq!(serialize_dsl(&world), src);
 }
+
+// ---------------------------------------------------------------------------------------
+// Actions in the running game
+
+const DT: f32 = 1.0 / 60.0;
+
+fn run(src: &str, ticks: u32, inputs: &str) -> motor_core::World {
+    let mut world = parse_dsl(src).unwrap();
+    let script = motor_core::InputScript::parse(inputs).unwrap();
+    motor_core::check_script_actions(&world, &script).unwrap();
+    motor_core::simulate_with_inputs(&mut world, ticks, DT, &script);
+    world
+}
+
+#[test]
+fn press_fires_once_per_press() {
+    let src = format!("{HEAD}\nvar n=0\ninput dash=Shift\non press(dash) -> add(n 1)");
+    let world = run(&src, 40, "0-10:dash,20-25:dash");
+    assert_eq!(world.var("n").unwrap().value, 2.0);
+}
+
+#[test]
+fn press_rule_self_is_the_player() {
+    let src = format!(
+        "{HEAD}\ninput dash=Shift\ne heroe @rect(1,1) at(0,0) +ctrl_basic\non press(dash) -> p(self at(5,0))"
+    );
+    let world = run(&src, 2, "0:dash");
+    assert_eq!(world.get_entity("heroe").unwrap().transform.pos.x, 5.0);
+}
+
+#[test]
+fn builtin_actions_can_be_pressed_without_input_lines() {
+    let src = format!("{HEAD}\nvar n=0\non press(attack) -> add(n 1)");
+    let world = run(&src, 5, "1:attack,3:attack");
+    assert_eq!(world.var("n").unwrap().value, 2.0);
+}
+
+#[test]
+fn act_alias_still_interacts() {
+    let script = motor_core::InputScript::parse("0:act,1:up,2:down").unwrap();
+    assert!(script.at(0).is_held("interact"));
+    assert!(script.at(1).is_held("fwd"));
+    assert!(script.at(2).is_held("back"));
+    assert!(!script.at(0).is_held("act"));
+}
+
+#[test]
+fn script_with_unknown_action_errors() {
+    let world = parse_dsl(&format!("{HEAD}\ninput dash=Shift")).unwrap();
+    let script = motor_core::InputScript::parse("0-3:dsah+right").unwrap();
+    let err = motor_core::check_script_actions(&world, &script).unwrap_err();
+    assert!(err.contains("unknown action 'dsah'"), "{err}");
+    assert!(err.contains("dash"), "{err}");
+    assert!(motor_core::InputScript::parse("0:no-va").is_err());
+}
+
+#[test]
+fn rebinding_does_not_change_scripts() {
+    // Scripts name actions, not keys: moving `right` to other keys plays the same.
+    let base = format!("{HEAD}\ne heroe @rect(1,1) at(0,0) +ctrl_basic");
+    let moved = base.replace(HEAD, &format!("{HEAD}\ninput right=L"));
+    let a = run(&base, 30, "0-29:right");
+    let b = run(&moved, 30, "0-29:right");
+    assert_eq!(a.entities, b.entities);
+    assert!(a.get_entity("heroe").unwrap().transform.pos.x > 1.0);
+}
+
+#[test]
+fn controls_example_turbo_wins_sooner() {
+    let src = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/controles/escena.dsl"
+    ))
+    .unwrap();
+    let with = run(&src, 600, "0-599:right,5:turbo");
+    let without = run(&src, 600, "0-599:right");
+    assert_eq!(with.status, motor_core::GameStatus::Won);
+    assert_eq!(without.status, motor_core::GameStatus::Won);
+    assert!(
+        with.tick * 3 / 2 < without.tick,
+        "{} vs {}",
+        with.tick,
+        without.tick
+    );
+    assert_eq!(with.var("turbos").unwrap().value, 1.0);
+}

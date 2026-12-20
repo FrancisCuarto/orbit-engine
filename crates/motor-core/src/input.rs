@@ -6,6 +6,7 @@
 //! player) turns physical keys into held actions.
 
 use crate::logic::validate_var_name;
+use crate::sim::InputScript;
 use crate::types::{InputBinding, World};
 
 /// Built-in actions and their default keys, in this order.
@@ -201,6 +202,23 @@ pub(crate) fn apply_input(world: &mut World, binding: InputBinding) -> Result<()
         (None, true) if is_builtin_action(&binding.action) => {}
         (None, true) => {
             return Err(format!("action '{}' does not exist", binding.action));
+        }
+    }
+    Ok(())
+}
+
+/// Fails when `script` names an action the scene does not have, listing the ones it has.
+pub fn check_script_actions(world: &World, script: &InputScript) -> Result<(), String> {
+    for action in script.actions() {
+        if !has_action(world, &action) {
+            let names: Vec<String> = effective_bindings(world)
+                .into_iter()
+                .map(|(a, _)| a)
+                .collect();
+            return Err(format!(
+                "unknown action '{action}' in inputs; this scene has: {}",
+                names.join(", ")
+            ));
         }
     }
     Ok(())

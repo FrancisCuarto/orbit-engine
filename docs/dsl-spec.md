@@ -76,7 +76,8 @@ an id.
 | --- | --- | --- |
 | `start` | on the first tick | — |
 | `touch(A B)` | when A and B **start** touching (boxes overlap or are ≤ 0.02 apart) | A / B |
-| `interact(A B)` | when the `act` key is pressed with A within 1 unit (box to box) of B | A / B |
+| `interact(A B)` | when the `interact` action is pressed with A within 1 unit (box to box) of B | A / B |
+| `press(action)` | the tick an input action goes from released to held (see §3h) | the player (first `+ctrl_basic` entity) / — |
 | `var(<v><op><n>)`, op `< <= > >= == !=` | when the condition **becomes** true | — |
 | `timer(s)` / `every(s)` | once at `s` seconds / every `s` seconds (`round(s×60)` ticks) | — |
 | `dead(A)` | when A's health reaches 0 | A |
@@ -244,6 +245,43 @@ mdl(<file>.glb [fit=contain|stretch|none])
   the entity falls back to its image or color and the renderer reports the file as missing.
 - Probes show ` mdl=<file>`.
 
+## 3h. Input Actions (`input`)
+
+Players press **actions**, and each action listens to some keys, mouse buttons and gamepad
+buttons. Eight actions are built in, with these keys:
+
+| Action | Keys | Used by |
+| --- | --- | --- |
+| `left` / `right` | `A,Left,PadLeft,StickLeft` / `D,Right,PadRight,StickRight` | `+ctrl_basic` (X) |
+| `fwd` / `back` | `W,Up,PadUp,StickUp` / `S,Down,PadDown,StickDown` | `+ctrl_basic` (Z, 3D only) |
+| `jump` | `Space,PadA` | `+ctrl_basic` |
+| `attack` | `J,MouseLeft,PadX` | rules (`press(attack)`) |
+| `interact` | `E,PadY` | `interact(A B)` |
+| `pause` | `Escape,PadStart` | rules |
+
+An `input` line replaces a built-in action's keys or adds an action of the scene's own:
+
+```text
+input jump=Space,PadA,W
+input dash=Shift,PadB
+on press(dash) -> p(self at(4,0))
+```
+
+- One line per action, written after the `var` lines. An action appears once; names follow
+  the variable name rules.
+- **Keys** (read case-insensitively, written as here): `A`–`Z`, `0`–`9`, `F1`–`F12`, `Space
+  Enter Escape Tab Backspace Shift Ctrl Alt Up Down Left Right` (arrows), `MouseLeft
+  MouseRight MouseMiddle`, gamepad `PadA PadB PadX PadY` (Xbox positions) `PadLB PadRB PadLT
+  PadRT PadStart PadSelect PadUp PadDown PadLeft PadRight` (d-pad) and the left stick
+  `StickLeft StickRight StickUp StickDown`. A stick direction counts as pressed past half its
+  travel (deadzone 0.5, as in Godot 4). A key may serve several actions.
+- Built-in actions without a line keep their keys and are not written.
+- Patches: `input <action>=<keys>` creates or replaces (in place); `input <action>=` removes
+  the scene's own action or resets a built-in one to its keys. Removing an action a rule
+  uses fails.
+- Input scripts (§5) and `press(...)` name actions, not keys, so changing the keys never
+  changes a play-test.
+
 ## 4. Atomic Patches (`apply_patch`)
 AI agents modify the world using atomic one-line commands (or multi-line patch batches):
 - **Add entity:** `e <id> @<primitive>(...) at(...) ...`
@@ -261,10 +299,12 @@ AI agents modify the world using atomic one-line commands (or multi-line patch b
 - **Share an element:** `share <name>` (every scene of the game can use it; see §3f)
 - **Scene config:** `scene <name> [mode=2d|3d] [bg=#rrggbb]`
 - **Variable:** `var <name>=<n> [max=<n>]` (create or replace), `var <name> none` (remove)
+- **Input action:** `input <action>=<key>,<key>…` (create or replace), `input <action>=` (remove / reset; see §3h)
 - **Rule:** `on <event> -> <action>[, <action>…]` or `on <event> -> none` (see §3b)
 
 Patches are **atomic**: if any line fails, nothing is applied and the error names the line.
-The patch summary counts elements and variables too (`defs:N`, `vars:N`). Rule references
+The patch summary counts elements, variables and input actions too (`defs:N`, `vars:N`,
+`inputs:N`). Rule references
 are checked after all lines, so a patch may declare a variable after the rule that uses it.
 
 ### Assets over MCP
@@ -282,7 +322,9 @@ are checked after all lines, so a patch may declare a variable after the rule th
 ## 5. Scripted Input (headless play-testing)
 `simulate(ticks, inputs)` (MCP) and `motor-cli run --inputs` accept comma-separated segments
 `<from>-<to>:<keys>` (inclusive) or `<tick>:<keys>`, with ticks relative to the start of the run
-and keys `left|right|fwd|back|jump|act` joined by `+` (`act` = interact, E in Studio):
+and input actions joined by `+`: the built-in ones (`left|right|fwd|back|jump|attack|interact|pause`)
+or the scene's own (§3h). `act`, `up` and `down` still mean `interact`, `fwd` and `back`. An
+action the starting scene does not have is an error that lists the ones it has:
 ```text
 0-500:right,60-70:jump
 ```

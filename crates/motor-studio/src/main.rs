@@ -3,6 +3,7 @@ mod app;
 mod asset_library;
 mod assistant;
 mod controls;
+mod controls_panel;
 mod edit;
 mod elements_tab;
 mod help_tab;

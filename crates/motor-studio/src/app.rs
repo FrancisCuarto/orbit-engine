@@ -9,8 +9,8 @@ use motor_core::project::{change_scene, DirSource, SceneSource};
 
 use crate::project_panel::{FolderView, ProjectAction};
 use motor_core::{
-    parse_dsl, read_scene_file, step, write_scene_file, GameStatus, InputState, SceneMode,
-    SimEvent, World, PROJECT_FILE,
+    effective_bindings, parse_dsl, read_scene_file, step, write_scene_file, GameStatus, InputState,
+    SceneMode, SimEvent, World, PROJECT_FILE,
 };
 use motor_render::{pick_entity, Camera, MotorRenderer};
 use winit::application::ApplicationHandler;
@@ -25,6 +25,7 @@ use crate::assistant::controller::Assistant;
 use crate::assistant::host::StudioTools;
 use crate::assistant::panel::{ui_panel, PanelAction, PanelState};
 use crate::assistant::settings::{AssistantSettings, SystemKeys};
+use crate::controls::{actions_from, read_keyboard_and_mouse, Gamepads, Pressed};
 use crate::edit::{reload_action, valid_selection, EditSession, ReloadAction};
 use crate::elements_tab::{import_into_library, ElementsAction, ElementsTab};
 use crate::intent_board::IntentBoard;
@@ -96,8 +97,13 @@ pub struct StudioState {
     scene_status: String,
     intent_board: IntentBoard,
     desired_viewport_px: [u32; 2],
-    /// Keyboard state captured from the viewport, fed to `world.input` while playing.
+    /// Input actions held this frame, fed to `world.input` while playing.
     input: InputState,
+    /// Where the scene view was drawn last frame, for mouse buttons in Play.
+    view_rect: Option<egui::Rect>,
+    /// Keys and buttons down this frame (Play and "Controles" read them).
+    pressed: Pressed,
+    gamepads: Gamepads,
     /// Path typed in the "Guardar como" window, when it is open.
     save_dialog: Option<String>,
     /// The "Abrir escena" window, when it is open.
@@ -230,6 +236,9 @@ impl StudioApp {
                 intent_board: IntentBoard::new(),
                 desired_viewport_px: [800, 600],
                 input: InputState::default(),
+                view_rect: None,
+                pressed: Pressed::default(),
+                gamepads: Gamepads::new(),
                 save_dialog: None,
                 open_dialog: None,
                 reload_prompt: false,
@@ -435,20 +444,20 @@ impl StudioState {
         feedback_dir(self.scene_path.as_deref()).join(file)
     }
 
-    /// Reads WASD/arrows + Space unless a text field has keyboard focus.
+    /// Reads the keys, mouse buttons (over the scene view) and gamepad buttons down and turns
+    /// them into the scene's input actions, unless a text field has keyboard focus.
     fn capture_input(&mut self, ctx: &egui::Context) {
         if ctx.wants_keyboard_input() {
+            self.pressed = Pressed::default();
             self.input = InputState::default();
             return;
         }
-        self.input = ctx.input(|i| InputState {
-            left: i.key_down(Key::A) || i.key_down(Key::ArrowLeft),
-            right: i.key_down(Key::D) || i.key_down(Key::ArrowRight),
-            forward: i.key_down(Key::W) || i.key_down(Key::ArrowUp),
-            back: i.key_down(Key::S) || i.key_down(Key::ArrowDown),
-            jump: i.key_down(Key::Space),
-            act: i.key_down(Key::E),
-        });
+        let over_view = self
+            .view_rect
+            .is_some_and(|r| ctx.input(|i| i.pointer.hover_pos().is_some_and(|p| r.contains(p))));
+        self.pressed = ctx.input(|i| read_keyboard_and_mouse(i, over_view));
+        self.gamepads.read(&mut self.pressed);
+        self.input = actions_from(&effective_bindings(self.session.world()), &self.pressed);
     }
 
     /// Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y / Ctrl+S, ignored while a text field has focus.
@@ -511,7 +520,7 @@ impl StudioState {
         self.session.start_play();
         self.playing = false;
         let world = self.session.world_mut();
-        world.input = self.input;
+        world.input = self.input.clone();
         step(world, FIXED_DT);
         self.follow_goto();
     }
@@ -521,7 +530,7 @@ impl StudioState {
         self.accumulator += dt;
         while self.accumulator >= FIXED_DT {
             let world = self.session.world_mut();
-            world.input = self.input;
+            world.input = self.input.clone();
             step(world, FIXED_DT);
             self.accumulator -= FIXED_DT;
             self.follow_goto();
@@ -838,6 +847,7 @@ impl StudioState {
                             files: self.assets.files(),
                             folder: self.folder.as_ref(),
                             current: current.as_deref(),
+                            pressed: &self.pressed,
                         };
                         let mut project_action = None;
                         if let Some(element) = crate::scene_panel::ui(
@@ -1169,6 +1179,7 @@ impl StudioState {
             let response = ui.add(
                 egui::Image::new((viewport_tex_id, image_size)).sense(Sense::click_and_drag()),
             );
+            self.view_rect = Some(response.rect);
 
             // Camera orbit / pan on drag
             if response.dragged() {

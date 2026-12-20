@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use glam::{EulerRot, Mat3, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 
@@ -313,24 +315,26 @@ pub struct InputBinding {
     pub keys: Vec<String>,
 }
 
-/// Player input sampled once per tick. Not part of the DSL; set by Studio or `simulate`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+/// Player input sampled once per tick: the input actions held down (`left`, `jump`, `dash`…).
+/// Not part of the DSL; set by Studio or `simulate`. Ordered, so runs replay the same.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct InputState {
-    pub left: bool,
-    pub right: bool,
-    /// Towards -Z in 3D (ignored in 2D).
-    pub forward: bool,
-    /// Towards +Z in 3D (ignored in 2D).
-    pub back: bool,
-    pub jump: bool,
-    /// The "interact" action (E in Studio, `act` in input scripts).
     #[serde(default)]
-    pub act: bool,
+    pub held: BTreeSet<String>,
 }
 
 impl InputState {
+    /// Marks `action` as held this tick.
+    pub fn press(&mut self, action: &str) {
+        self.held.insert(action.to_string());
+    }
+
+    pub fn is_held(&self, action: &str) -> bool {
+        self.held.contains(action)
+    }
+
     pub fn is_idle(&self) -> bool {
-        *self == InputState::default()
+        self.held.is_empty()
     }
 }
 
@@ -499,8 +503,9 @@ pub struct LogicState {
     pub touching: Vec<(String, String)>,
     /// Last value of each `var(...)` condition, keyed by its event text.
     pub conds: Vec<(String, bool)>,
-    /// Whether `act` was held on the last tick.
-    pub prev_act: bool,
+    /// The input actions held on the last tick, to notice new presses.
+    #[serde(default)]
+    pub prev_held: BTreeSet<String>,
     /// Entities that ran out of health too late in a tick for `dead` rules; handled next tick.
     pub pending_dead: Vec<String>,
     /// Scene change asked for by a `goto` action this tick (the last one wins).

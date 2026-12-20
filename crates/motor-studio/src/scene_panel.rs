@@ -8,6 +8,7 @@ use glam::Vec3;
 use motor_core::{has_overrides, Entity, Patrol, Shape};
 
 use crate::asset_library::AssetInfo;
+use crate::controls::Pressed;
 use crate::edit::EditSession;
 use crate::patches::{
     color_patch, component_patch, delete_patch, fit_body_patch, hp_patch, instance_patch,
@@ -34,6 +35,8 @@ pub struct PanelEnv<'a> {
     pub folder: Option<&'a FolderView>,
     /// The open scene's name (its file name without `.dsl`).
     pub current: Option<&'a str>,
+    /// Keys and buttons down now, for "＋" in Controles.
+    pub pressed: &'a Pressed,
 }
 
 /// Side panel content for the Escena tab. Returns the element to show when the user asks to
@@ -61,6 +64,8 @@ pub fn ui(
             ui.separator();
             let scenes = env.folder.map_or(&[][..], |f| &f.scenes[..]);
             crate::rules_panel::ui(ui, session, status, scenes);
+            ui.separator();
+            crate::controls_panel::ui(ui, session, status, env.pressed);
             ui.separator();
             *project =
                 crate::project_panel::ui(ui, session.world(), env.folder, env.current, status);
