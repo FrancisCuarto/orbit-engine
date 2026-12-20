@@ -19,6 +19,7 @@ class ConfigTests(unittest.TestCase):
 
         self.assertIsInstance(cfg, Config)
         self.assertEqual(cfg.tareas_por_dia, 3)
+        self.assertFalse(cfg.hasta_funcionalidad)
         self.assertEqual(cfg.horario_inicio, time(2, 0))
         self.assertEqual(cfg.horario_fin, time(7, 0))
         self.assertEqual(cfg.turnos_por_tarea, 80)
@@ -180,3 +181,11 @@ class FakeRunnerTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FeatureModeConfigTests(unittest.TestCase):
+    def test_hasta_funcionalidad_read_from_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "c.toml"
+            path.write_text("hasta_funcionalidad = true\n", encoding="utf-8")
+            self.assertTrue(load_config(path).hasta_funcionalidad)

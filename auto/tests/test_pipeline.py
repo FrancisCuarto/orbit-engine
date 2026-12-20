@@ -331,6 +331,48 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(len(heads), 1)
         self.assertNotEqual(heads[0], "feature/auto-plan-2026-12-21")
 
+    def test_feature_mode_runs_until_all_issues_are_merged(self) -> None:
+        plan = {"funcionalidad": "F8", "diseno": "d", "plan": "p", "issues": [
+            {"titulo": "Uno", "cuerpo": "c1", "depende_de": []},
+            {"titulo": "Dos", "cuerpo": "c2", "depende_de": [0]},
+            {"titulo": "Tres", "cuerpo": "c3", "depende_de": [1]},
+            {"titulo": "Cuatro", "cuerpo": "c4", "depende_de": [2]},
+        ]}
+        self.engine.push("planificador", _ok(plan))
+        self.cfg = replace(self.cfg, tareas_por_dia=1, hasta_funcionalidad=True)
+        st = self.run_day()
+        self.assertEqual(len(self.gh.merged), 5)  # docs PR + 4 issues, despite tareas_por_dia=1
+        self.assertEqual([c[0] for c in self.engine.calls].count("planificador"), 1)
+        self.assertTrue(any("F8" in x and "complet" in x for x in st.notas))
+
+    def test_feature_mode_stops_when_the_rest_is_blocked(self) -> None:
+        first = self.gh.add_issue("Uno")
+        self.gh.add_issue("Dos", body=f"Depende de: #{first}")
+        self.runner.cargo = [0, 1, 0, 1]  # the first issue fails twice
+        self.cfg = replace(self.cfg, hasta_funcionalidad=True)
+        st = self.run_day()
+        self.assertEqual(self.gh.merged, [])
+        self.assertNotIn("planificador", [c[0] for c in self.engine.calls])
+        self.assertTrue(any("sin terminar" in x for x in st.notas))
+
+    def test_merged_plan_without_saved_issues_plans_again(self) -> None:
+        self.gh.prs[50] = {"number": 50, "title": "docs: diseño y plan de F8", "body": "",
+                           "headRefName": "feature/auto-plan-2026-12-20", "state": "OPEN",
+                           "labels": [{"name": "auto"}]}
+        subprocess.run(["git", "push", "-q", self.url, "HEAD:refs/heads/feature/auto-plan-2026-12-20"],
+                       cwd=self.cfg.clon, check=True)
+        from orbit_auto.state import load_day, save_day
+        st = load_day(self.cfg.estado, self.now.date().isoformat())
+        st.planificador_usado = 1  # today's planning already spent
+        save_day(self.cfg.estado, st)
+        plan = {"funcionalidad": "F8", "diseno": "d", "plan": "p",
+                "issues": [{"titulo": "Uno", "cuerpo": "c", "depende_de": []}]}
+        self.engine.push("planificador", _ok(plan))
+        self.cfg = replace(self.cfg, tareas_por_dia=0)
+        self.run_day()
+        self.assertIn(50, self.gh.merged)
+        self.assertIn("planificador", [c[0] for c in self.engine.calls])
+
     def test_limit_hit_stops_day(self) -> None:
         self.gh.add_issue("A")
         self.gh.add_issue("B")

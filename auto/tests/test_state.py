@@ -6,6 +6,8 @@ from datetime import datetime
 from pathlib import Path
 import tempfile
 import unittest
+from dataclasses import replace
+from datetime import time
 
 from orbit_auto.config import load_config
 from orbit_auto.state import (
@@ -28,6 +30,14 @@ class StateTests(unittest.TestCase):
         self.assertTrue(in_window(datetime(2026, 12, 20, 5, 30), cfg))
         self.assertFalse(in_window(datetime(2026, 12, 20, 7, 0), cfg))
         self.assertFalse(in_window(datetime(2026, 12, 20, 1, 59), cfg))
+
+    def test_window_across_midnight(self) -> None:
+        cfg = replace(load_config(Path("/nonexistent")), horario_inicio=time(19, 0),
+                      horario_fin=time(7, 0))
+        self.assertTrue(in_window(datetime(2026, 12, 20, 23, 30), cfg))
+        self.assertTrue(in_window(datetime(2026, 12, 21, 3, 0), cfg))
+        self.assertFalse(in_window(datetime(2026, 12, 21, 7, 0), cfg))
+        self.assertFalse(in_window(datetime(2026, 12, 21, 12, 0), cfg))
 
     def test_day_roundtrip(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
