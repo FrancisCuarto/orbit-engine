@@ -41,7 +41,7 @@ promocionar `develop` → `stage` → `main` y cuando algo queda marcado `necesi
 
 | Enfoque | Ventajas | Inconvenientes |
 | --- | --- | --- |
-| **A. PC del dueño con temporizador systemd** (elegido) | Usa la suscripción de Claude Code ya iniciada; GPU real para los tests de render; Rust y caché de compilación ya instalados; control fino del presupuesto | El PC tiene que estar encendido en el horario de trabajo |
+| **A. PC del dueño con temporizador systemd** (elegido) | Usa `agy` y Claude Code ya iniciados en el PC; GPU real para los tests de render; Rust y caché de compilación ya instalados; control fino del presupuesto | El PC tiene que estar encendido en el horario de trabajo |
 | B. GitHub Actions con `claude-code-action` | No depende del PC | Repo privado: sesiones de 30–90 min agotan los minutos gratis enseguida; sin GPU; compila desde cero cada vez |
 | C. Tareas programadas en la nube de Claude | No depende del PC | Cada ejecución instala Rust de cero; sin GPU; menos control del presupuesto y de la orquestación |
 
@@ -60,10 +60,10 @@ adelante si el PC no está encendido de noche.
 
 ### 4.1 Piezas
 
-Hay tres papeles. Cada uno es un proceso `claude -p` aparte, lanzado por un orquestador. El
+Hay tres papeles. Cada uno es una sesión sin interfaz aparte (`agy -p` por defecto, ver 4.3), lanzado por un orquestador. El
 orquestador es un script sin IA que decide el orden, el presupuesto y los merges.
 
-1. **Planificador** (Opus, como mucho una vez al día)
+1. **Planificador** (modelo avanzado con esfuerzo máximo, como mucho una vez al día)
    - Si no queda ningún issue `auto` abierto, toma la siguiente funcionalidad de la hoja de
      ruta, siguiendo el orden de la sección 3 de ese documento.
    - Escribe su diseño y su plan en `docs/superpowers/specs/` y `docs/superpowers/plans/`,
@@ -73,12 +73,12 @@ orquestador es un script sin IA que decide el orden, el presupuesto y los merges
    - Una vez por semana (domingo) compara la hoja de ruta con la documentación de Godot y
      propone añadidos en un PR de documentación. Sigue la regla de portar algoritmos pequeños
      con licencia MIT y aviso, nunca subsistemas enteros.
-2. **Trabajador** (Sonnet)
+2. **Trabajador** (modelo avanzado con esfuerzo alto)
    - Toma el siguiente issue `auto` cuyas dependencias ya estén fusionadas.
    - Trabaja en un worktree limpio sobre la rama `feature/auto-<n>-<slug>`, creada desde
      `develop` actualizado. Escribe primero los tests, pasa fmt, clippy (`-D warnings`) y
      tests, hace commits convencionales y abre el PR hacia `develop` enlazando el issue.
-3. **Revisor** (Opus, una vez por PR)
+3. **Revisor** (Claude Opus vía agy, una vez por PR)
    - Lee el diff, el issue y las reglas de `CLAUDE.md` y de la hoja de ruta.
    - Devuelve un veredicto en JSON: `aprobado` o `cambios`, con la lista de problemas.
    - Si pide cambios, el trabajador tiene **un** intento de corrección. Si vuelve a fallar, el
@@ -109,19 +109,52 @@ Archivo local `~/.config/orbit-auto/config.toml`, fuera del repo. Valores por de
 ```toml
 horario = "02:00-07:00"      # fuera de este horario no se lanza nada nuevo
 tareas_por_dia = 3           # issues implementados como mucho
-turnos_por_tarea = 80        # --max-turns del Trabajador
+turnos_por_tarea = 80        # límite de turnos del Trabajador (si el motor lo admite)
 turnos_revision = 25
 planificador_por_dia = 1
-modelo_trabajador = "sonnet"
-modelo_planificador = "opus"
-modelo_revisor = "opus"
 informes = "~/.local/state/orbit-auto/informes"   # carpeta que lee el bot de Telegram
+
+# Motor y modelo de cada papel. motor = "agy" | "claude"
+[planificador]
+motor = "agy"
+modelo = "<el mejor en la prueba inicial>"
+esfuerzo = "xhigh"
+[trabajador]
+motor = "agy"
+modelo = "<el mejor en la prueba inicial>"
+esfuerzo = "high"
+[revisor]
+motor = "agy"
+modelo = "claude-opus-5-5-high"      # si la bolsa Claude de agy baja del mínimo, usa Gemini
+esfuerzo = "high"
+
+# Reservas: por debajo de estos porcentajes de `agy usage` no se lanza nada nuevo
+reserva_agy_gemini = 20
+reserva_agy_claude = 40
+usar_suscripcion_claude = false      # Claude Code (tu suscripción) no se toca salvo que lo actives
 ```
 
+- **Motores: `agy` por defecto.** El dueño paga aparte `agy` (Antigravity CLI), que es barato
+  y tiene su propia cuota. Así la suscripción de Claude Code queda entera para sus otros
+  agentes. `agy -p` corre sin interfaz, acepta `--model`, `--effort`, `--output-format json` y
+  `--json-schema` (útil para el veredicto del revisor), y `agy usage` informa del porcentaje
+  restante de cada bolsa (Gemini, y Claude/GPT) en la ventana de 5 horas y en la semanal. El
+  orquestador consulta `agy usage` antes de cada sesión y respeta las reservas. Con esto el
+  freno deja de ser solo un contador: es la cuota real.
+- Se pueden usar modelos avanzados y esfuerzo alto, porque es barato. La bolsa Claude de agy
+  es la más escasa (30 % restante en la semana del 2026-12-20), así que se reserva para la
+  revisión. El trabajo pesado va en Gemini.
+- **Prueba inicial para elegir modelos:** el primer paso de la implementación pasa a cada
+  candidato de Gemini (los niveles más altos de `agy models`) un mismo issue pequeño del motor
+  y compara si pasan los tests y clippy, el número de turnos y el tiempo. Los ganadores quedan
+  en la configuración.
+- El orquestador tiene una capa de motor con la misma interfaz para `agy` y `claude`: lanzar
+  una sesión con prompt, modelo, esfuerzo y tiempo máximo, y devolver texto, JSON, uso y si
+  hubo límite de cuota. Cambiar de motor es editar la configuración.
 - Cada sesión se lanza con la carga mínima: sin plugins ni skills ajenos al proyecto y sin
   servidores MCP salvo los que la tarea necesite. El constructor verifica cuánto pesa una
   sesión vacía y lo anota en el resumen del primer día.
-- Del JSON de salida de `claude -p` se guardan los turnos, los tokens y el coste estimado de
+- Del JSON de salida de cada sesión se guardan los turnos, los tokens y el coste estimado de
   cada sesión, para el resumen.
 - Si `claude` informa de que se alcanzó el límite de uso, el orquestador no reintenta: termina
   el día y lo deja escrito.
@@ -226,5 +259,4 @@ como copia de respaldo.
   `~/.local/state/orbit-auto/` vale).
 
 Decisiones del autor del diseño, que el dueño puede corregir: Python para el orquestador;
-3 tareas al día en horario 02:00–07:00 (confirmado por el dueño); comandos `/status` y `/semanal`; informes escritos sin IA y leídos por n8n desde una carpeta montada; Opus para planificar y revisar, Sonnet para
-implementar; quitar la CI en `push` a `develop`; los días con el PC apagado se pierden.
+3 tareas al día en horario 02:00–07:00 (confirmado por el dueño); comandos `/status` y `/semanal`; informes escritos sin IA y leídos por n8n desde una carpeta montada; agy como motor por defecto (Gemini para planificar e implementar, Claude Opus vía agy para revisar) y la suscripción de Claude Code sin usar; quitar la CI en `push` a `develop`; los días con el PC apagado se pierden.
