@@ -144,9 +144,9 @@ Comando claude: `claude -p <prompt> --model <modelo> --output-format json --max-
   - `pool_for(modelo: str) -> str`: `"claude"` si empieza por `claude-` o `gpt-`; si no, `"gemini"`.
   - `can_launch(role, cfg, usage) -> tuple[bool, str]`: con `motor == 'claude'` mira `usar_suscripcion_claude`. Con agy y `usage is None` → `(False, "no se pudo leer la cuota de agy")`.
   - `@dataclass SessionRecord(papel: str, issue: int | None, modelo: str, ok: bool, turns: int, input_tokens: int, output_tokens: int, seconds: float)`
-  - `@dataclass DayState(fecha: str, sesiones: list[SessionRecord], integrados: list[dict], necesita_humano: list[dict], abiertos: list[dict], tareas_hechas: int, planificador_usado: int, limite: str, pausa: str, trabajando_en: str, notas: list[str])`. `integrados` contiene `{"pr": int, "issue": int, "titulo": str, "resumen_usuario": str}`; `necesita_humano` contiene `{"issue": int, "titulo": str, "motivo": str}`.
+  - `@dataclass DayState(fecha: str, sesiones: list[SessionRecord], integrados: list[dict], necesita_humano: list[dict], abiertos: list[dict], tareas_hechas: int, planificador_usado: int, godot_hecho: bool, limite: str, pausa: str, trabajando_en: str, notas: list[str], eventos: list[str])`. `integrados` contiene `{"pr": int, "issue": int, "titulo": str, "resumen_usuario": str}`; `necesita_humano` contiene `{"issue": int, "titulo": str, "motivo": str}`.
   - `load_day(dir: Path, fecha: str) -> DayState`, `save_day(dir: Path, st: DayState) -> None` (escritura atómica: temporal + `os.replace`).
-  - `in_window(now: datetime, cfg) -> bool`, y `fits_before_end(now, cfg) -> bool`: `now + minutos_por_sesion <= fin + minutos_por_sesion`, es decir, solo se lanza si `now < fin`. Cada sesión queda acotada por su propio tiempo máximo.
+  - `in_window(now: datetime, cfg) -> bool`: `inicio <= now.time() < fin`. Solo se lanza una sesión dentro del horario; cada sesión queda acotada por `minutos_por_sesion`, así que nada sigue más allá de las 07:00 + 90 min.
   - `class RunLock(path: Path)`: gestor de contexto que usa `fcntl.flock` sin bloquear. `__enter__` lanza `AlreadyRunning` si otro proceso lo tiene.
   - `consecutive_needs_human(dir: Path, today: str) -> int`: recorre los días hacia atrás contando el final de la racha.
 
@@ -168,7 +168,7 @@ Claude and GPT models	Five Hour Limit Remaining	100%
   - `test_lock_second_holder_fails`: con dos `RunLock` sobre el mismo archivo, el segundo lanza `AlreadyRunning`.
   - `test_consecutive_needs_human`: 2 issues ayer y 1 hoy (sin integrados en medio) → `3`. Si hay un integrado después del primero → `1`.
 - [ ] **Step 2: Run** `… -k "quota or state"` → FAIL.
-- [ ] **Step 3: Implement.** Para `consecutive_needs_human`, cada día guarda en orden cronológico `eventos: list[str]` con valores `"integrado"` o `"humano"`. Añade ese campo a `DayState` y cuenta los `"humano"` finales recorriendo los días hacia atrás.
+- [ ] **Step 3: Implement.** `eventos` guarda en orden cronológico `"integrado"` o `"humano"`. `consecutive_needs_human` cuenta los `"humano"` finales recorriendo los días hacia atrás.
 - [ ] **Step 4: Run** → PASS.
 - [ ] **Step 5: Commit** `feat(auto): quota reserves, day state, window and run lock`
 
@@ -191,7 +191,7 @@ Claude and GPT models	Five Hour Limit Remaining	100%
   - `merge_pr(runner, repo, pr) -> None`: `gh pr merge <pr> --merge --delete-branch`. Antes de implementar, comprueba en el historial de `develop` que los PRs anteriores (#15, #16) se integraron con commit de merge; si no, usa el mismo método que ellos.
   - `add_labels(runner, repo, number, labels)`, `comment(runner, repo, number, text)`
   - `paused(runner, repo) -> str`: `""` si no hay pausa. Si no, el motivo: existe `auto/PAUSA` en `origin/develop` (`gh api repos/{repo}/contents/auto/PAUSA?ref=develop`; un 404 significa que no) o hay un issue abierto con la etiqueta `pausa`.
-  - `unpromoted_count(runner, repo) -> int`: commits de merge en `develop` que no están en `stage` (`gh api repos/{repo}/compare/stage...develop` → `ahead_by`).
+  - `unpromoted_count(runner, repo) -> int`: commits de `develop` que no están en `stage` (`gh api repos/{repo}/compare/stage...develop` → `ahead_by`).
   - `ensure_labels(runner, repo)`: crea las 4 etiquetas si faltan (`gh label create … --force`).
 
 - [ ] **Step 1: Write the failing tests**
@@ -226,7 +226,7 @@ Claude and GPT models	Five Hour Limit Remaining	100%
   - `test_new_worktree_replaces_stale`: crear dos veces el mismo worktree no falla.
   - `test_slugify`: `"Cámaras: seguir al jugador (F6)"` → `"camaras-seguir-al-jugador-f6"`.
   - `test_push_refuses_protected`: `push(…, "main")` lanza `ValueError`.
-  - `test_run_checks_stops_at_first_failure`: con un FakeRunner donde fmt da 0 y clippy da 1 (`stderr` de 200 líneas) → `ok False`, `failed_step == "clippy"`, y `tail` tiene 150 líneas. Test no ejecuta nada más después.
+  - `test_run_checks_stops_at_first_failure`: con un FakeRunner donde fmt da 0 y clippy da 1 (`stderr` de 200 líneas) → `ok False`, `failed_step == "clippy"`, y `tail` tiene 150 líneas. No se ejecuta `cargo test`.
 - [ ] **Step 2: Run** `… -k git_ops` → FAIL. **Step 3: Implement.** **Step 4: Run** → PASS.
 - [ ] **Step 5: Commit** `feat(auto): clone, worktrees, checks and guarded push`
 
@@ -313,6 +313,7 @@ con RunLock(estado/orbit-auto.lock):
   - `test_pause_file_stops`: `paused` devuelve el motivo → ninguna sesión y `st.pausa` relleno.
   - `test_planner_creates_issues_with_real_numbers`: sin issues, el planificador devuelve 2 issues y el segundo `depende_de: [0]`. Tras el merge del PR de documentos, el segundo `gh issue create` lleva `Depende de: #<número del primero>`.
   - `test_respects_tareas_por_dia`: con 5 issues listos y `tareas_por_dia = 3` → exactamente 3 merges.
+  - `test_sunday_runs_godot_once`: un domingo con `godot_hecho=False` → una sesión con la plantilla `godot` y `godot_hecho=True`. Una segunda llamada ese mismo día no la repite.
   - `test_reviewer_falls_back_when_claude_pool_low`: `agy usage` con claude al 30 % → la sesión del revisor usa `cfg.planificador.modelo`, y en `notas` aparece `revisor`.
 - [ ] **Step 2: Run** `… -k pipeline` → FAIL. **Step 3: Implement.** **Step 4: Run** → PASS.
 - [ ] **Step 5: Commit** `feat(auto): daily pipeline with review, retries and merge`
@@ -356,7 +357,8 @@ Si `st.limite`, `st.pausa` o no hubo sesiones, sale una línea que lo explica (p
   - `test_semanal_sums_seven_days`: con 8 días guardados, solo suma los últimos 7, en sesiones y en integrados.
   - `test_estado_working`: con `trabajando_en="#31 Cámaras"` → empieza por `🔧 Trabajando en #31`.
   - `test_roadmap_progress`: con una hoja de ruta mínima en un tmpdir (fases A: F1, F2; B: F9) y un PR integrado `(F2)` → `"Fase A: 1 de 2 · Fase B: 0 de 1"`.
-- [ ] **Step 2: Run** `… -k reports` → FAIL. **Step 3: Implement**, y en `pipeline.run_day` llama a `write_estado` tras cada cambio de `trabajando_en` y a `write_diario`/`write_semanal` al final. **Step 4: Run** todos → PASS.
+  - `test_diario_published_as_issue`: `publish_diario(cfg, runner, st)` llama a `gh issue create` con `--label resumen-diario` y el título `Resumen del <fecha>`; el cuerpo es el texto del diario.
+- [ ] **Step 2: Run** `… -k reports` → FAIL. **Step 3: Implement**, y en `pipeline.run_day` llama a `write_estado` tras cada cambio de `trabajando_en` y, al final, a `write_diario`, `write_semanal` y `publish_diario(cfg, runner, st) -> None` (la copia de respaldo en GitHub del diseño 4.5; si `gh` falla, solo se añade una nota). **Step 4: Run** todos → PASS.
 - [ ] **Step 5: Commit** `feat(auto): daily, weekly and status reports`
 
 ### Task 9: Bot de Telegram en JobOps
@@ -399,6 +401,6 @@ Proyecto aparte, sin git: `~/Descargas/Home Test/jobops-n8n`. Antes de tocar nad
 - [ ] **Step 4: Reglas del repo.** En `CLAUDE.md` (Git workflow) y en `CONTRIBUTING.md`, la frase sobre que los merges necesitan el OK del dueño pasa a: "Merging and promotions need the repository owner's OK, except the automatic merges into `develop` made by `auto/` (see `auto/README.md`); `stage` and `main` always need it." Añade a la tabla de `CLAUDE.md` una fila para `auto/`.
 - [ ] **Step 5: CI.** En `.github/workflows/build.yml`: `push.branches` pasa a `[main, stage]`. Añade un paso, solo en `ubuntu-latest`, que ejecuta `python3 -m unittest discover -s auto/tests -t auto`.
 - [ ] **Step 6: Verificación completa.** `cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace && python3 -m unittest discover -s auto/tests -t auto` → todo en verde.
-- [ ] **Step 7: Prueba de modelos.** Implementa `prueba-modelos <issue> <modelo>...`: por cada modelo crea un worktree, lanza la sesión `trabajador` sobre ese issue **sin push ni PR**, ejecuta `run_checks` y escribe en `informes/prueba-modelos.md` una tabla: modelo, comprobaciones (✅/❌ y el paso que falló), turnos, minutos y tokens. Crea un issue de prueba pequeño y real (por ejemplo, una sonda o un mensaje de error del DSL que falte) y ejecuta la prueba con los niveles más altos de `agy models` (`gemini-4-neon-xhigh`, `gemini-helium-xhigh`, `gemini-4-hydrogen-xhigh`, `gemini-4-carbon-high`). Pon los ganadores en `config.ejemplo.toml` (`[planificador]` y `[trabajador]`) y en la configuración local.
+- [ ] **Step 7: Prueba de modelos.** Implementa `prueba-modelos <issue> <modelo>...`: por cada modelo crea un worktree, lanza la sesión `trabajador` sobre ese issue **sin push ni PR**, ejecuta `run_checks` y escribe en `informes/prueba-modelos.md` una tabla: modelo, comprobaciones (✅/❌ y el paso que falló), turnos, minutos y tokens. Crea un issue de prueba pequeño y real (por ejemplo, una sonda o un mensaje de error del DSL que falte) y ejecuta la prueba con los niveles más altos de `agy models` (`gemini-4-neon-xhigh`, `gemini-helium-xhigh`, `gemini-4-hydrogen-xhigh`, `gemini-4-carbon-high`). Pon los ganadores en `config.ejemplo.toml` (`[planificador]` y `[trabajador]`) y en la configuración local. La tabla incluye también los tokens de entrada de una sesión casi vacía (`agy -p "ok"`, unos 14.800 el 2026-12-20): es la carga fija por sesión que pide el diseño 4.3.
 - [ ] **Step 8: Primera noche en seco.** `python3 -m orbit_auto run` a mano con `horario` ampliado temporalmente y `tareas_por_dia = 1`. Comprueba que se integra 1 PR en `develop` y que `/status` y el diario lo muestran. Restaura el horario.
 - [ ] **Step 9: Commit** `feat(auto): installer, systemd timer, repo rules and CI` y abre el PR de `feature/desarrollo-automatico` hacia `develop`.
