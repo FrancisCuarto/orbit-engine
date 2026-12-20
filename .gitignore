@@ -7,6 +7,7 @@ pin_feedback.json
 intent.ir.txt
 .superpowers/
 .claude/settings.local.json
+graphify-out/
 
 # Python (auto/)
 __pycache__/
