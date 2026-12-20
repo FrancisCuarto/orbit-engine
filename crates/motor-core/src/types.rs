@@ -306,6 +306,13 @@ pub struct Library {
     pub removed: Vec<String>,
 }
 
+/// An `input <action>=<key>,<key>…` line: the keys, mouse and gamepad buttons of an action.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InputBinding {
+    pub action: String,
+    pub keys: Vec<String>,
+}
+
 /// Player input sampled once per tick. Not part of the DSL; set by Studio or `simulate`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct InputState {
@@ -368,6 +375,8 @@ pub enum RuleEvent {
     /// Every this many seconds.
     Every(f32),
     Dead(Selector),
+    /// The tick an input action goes from released to held.
+    Press(String),
 }
 
 /// The entity an action works on: the event's `self`, its `other`, or a fixed id.
@@ -524,6 +533,10 @@ pub struct World {
     /// The shared elements file (`use` line), if the scene has one.
     #[serde(default)]
     pub library: Option<Library>,
+    /// `input` lines (action bindings), in file order. Built-in actions not listed keep
+    /// their default keys.
+    #[serde(default)]
+    pub inputs: Vec<InputBinding>,
     pub entities: Vec<Entity>,
     pub tick: u64,
     pub events: Vec<SimEvent>,

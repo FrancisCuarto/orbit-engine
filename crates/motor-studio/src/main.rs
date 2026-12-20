@@ -2,6 +2,7 @@ mod agents_tab;
 mod app;
 mod asset_library;
 mod assistant;
+mod controls;
 mod edit;
 mod elements_tab;
 mod help_tab;
