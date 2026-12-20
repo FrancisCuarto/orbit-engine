@@ -5,9 +5,33 @@ from __future__ import annotations
 from dataclasses import dataclass
 import json
 from pathlib import Path
+import re
 
 from orbit_auto.config import RoleConfig
 from orbit_auto.runner import CmdResult, Runner
+
+PROMPTS_DIR = Path(__file__).resolve().parent.parent / "prompts"
+
+_PLACEHOLDER = re.compile(r"\{([a-z_]+)\}")
+
+
+def render_prompt(name: str, **values: str) -> str:
+    """Fill a role template from auto/prompts/<name>.md in a single pass.
+
+    Placeholders are ``{lowercase_name}``. Substituted values are never re-expanded,
+    so diffs or code containing braces pass through unchanged. A placeholder with no
+    value raises KeyError.
+    """
+    template = (PROMPTS_DIR / f"{name}.md").read_text(encoding="utf-8")
+
+    def _sub(match: re.Match[str]) -> str:
+        key = match.group(1)
+        if key not in values:
+            raise KeyError(key)
+        return str(values[key])
+
+    return _PLACEHOLDER.sub(_sub, template)
+
 
 LIMIT_PATTERNS: tuple[str, ...] = (
     "quota",
