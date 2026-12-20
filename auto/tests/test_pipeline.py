@@ -513,6 +513,26 @@ class PipelineTests(unittest.TestCase):
         self.assertTrue(seen["planificador"].startswith("🔧"))
         self.assertIn("planific", seen["planificador"].lower())
 
+    def test_changes_without_list_use_reviewer_text(self) -> None:
+        self.gh.add_issue("A")
+        empty = SessionResult(True, False, "Falta el test de guardado con tildes.",
+                              {"veredicto": "cambios", "problemas": []}, 3, 1, 1, 1.0, "")
+        self.engine.push("revisor", empty, _approve())
+        self.cfg = replace(self.cfg, tareas_por_dia=1)
+        self.run_day()
+        fix = [p for (c, p) in zip(self.engine.calls, self.engine.prompts) if c[0] == "correccion"][0]
+        self.assertIn("Falta el test de guardado con tildes.", fix)
+
+    def test_plan_kept_when_its_pr_needs_human(self) -> None:
+        plan = {"funcionalidad": "F8", "diseno": "d", "plan": "p",
+                "issues": [{"titulo": "Uno", "cuerpo": "c", "depende_de": []}]}
+        self.engine.push("planificador", _ok(plan))
+        self.engine.push("revisor", _changes(), _changes())
+        self.cfg = replace(self.cfg, tareas_por_dia=0)
+        self.run_day()
+        pr = next(iter(self.gh.prs))
+        self.assertTrue((self.cfg.estado / f"plan-pendiente-{pr}.json").exists())
+
     def test_notes_are_trimmed(self) -> None:
         self.gh.add_issue("A")
         self.engine.push("trabajador", SessionResult(False, False, "", None, 0, 0, 0, 0.0, "E" * 50_000),

@@ -366,6 +366,11 @@ def run_session(
     if role.motor == "claude":
         if not allow_claude:
             return _failure("suscripción de Claude desactivada")
+        if schema_path is not None:
+            # claude -p has no --json-schema: put the required output format in the prompt.
+            schema = Path(schema_path).read_text(encoding="utf-8")
+            prompt = (f"{prompt}\n\nTermina tu respuesta con un único bloque JSON que cumpla "
+                      f"exactamente este esquema (sin texto después):\n\n{schema}")
         cmd = _build_claude_command(role, prompt)
     elif role.motor == "agy":
         cmd = _build_agy_command(role, prompt, timeout_min, schema_path)

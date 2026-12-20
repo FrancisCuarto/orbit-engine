@@ -304,8 +304,9 @@ def _ci_and_review(
             if not res.ok:
                 _note(ctx.st, f"La revisión del PR #{pr} falló: {res.error}")
                 return "waiting"
-            problem = "La revisión pidió cambios:\n" + "\n".join(
-                f"- {p}" for p in verdict.get("problemas", []))
+            problemas = [str(p) for p in verdict.get("problemas") or [] if str(p).strip()]
+            detalle = "\n".join(f"- {p}" for p in problemas) or res.text.strip()[-4000:]
+            problem = "La revisión pidió cambios:\n" + (detalle or "(sin detalle)")
         failures += 1
         if failures >= MAX_FAILURES:
             _label_pr(ctx, pr, "necesita-humano")
@@ -495,8 +496,10 @@ def _plan(ctx: _Ctx) -> bool:
         outcome = _ci_and_review(ctx, pr, wt, branch, fake_issue, ctx.cfg.trabajador, 0)
         if outcome == "merged":
             return _create_issues(ctx, plan)
-        if outcome == "waiting":
+        if outcome != "merged":
+            # Keep the issues until the docs PR merges (now or after the owner fixes it).
             _save_pending_plan(ctx, pr, plan)
+        if outcome == "waiting":
             st.abiertos.append({"pr": pr, "issue": 0, "titulo": title,
                                 "motivo": "esperando revisión de Claude"})
         return False

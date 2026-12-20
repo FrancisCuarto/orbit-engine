@@ -150,5 +150,22 @@ class DecidingRolesAreClaudeTests(unittest.TestCase):
                 load_config(p)
 
 
+class ClaudeSchemaTests(unittest.TestCase):
+    """Shift 2026-12-20: claude -p got no output format, so the reviewer's problems were lost."""
+
+    def test_claude_prompt_includes_schema(self) -> None:
+        out = json.dumps({"result": '{"veredicto":"aprobado","problemas":[]}', "is_error": False,
+                          "num_turns": 1, "usage": {}})
+        runner = FakeRunner([(["claude"], CmdResult(0, out, "", False))])
+        from orbit_auto.engine import PROMPTS_DIR
+        with tempfile.TemporaryDirectory() as d:
+            res = run_session(RoleConfig("claude", "opus", "high"), "revisa", Path(d), runner, 5,
+                              schema_path=PROMPTS_DIR / "schemas" / "revisor.json", allow_claude=True)
+        prompt = runner.calls[0][runner.calls[0].index("-p") + 1]
+        self.assertIn('"veredicto"', prompt)
+        self.assertIn("JSON", prompt)
+        self.assertEqual(res.data["veredicto"], "aprobado")
+
+
 if __name__ == "__main__":
     unittest.main()
