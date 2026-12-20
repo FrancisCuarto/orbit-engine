@@ -434,12 +434,15 @@ def _review_waiting_prs(ctx: _Ctx) -> None:
                 body = ""
         issue = gh.Issue(number, str(pr.get("title", "")), body or str(pr.get("body", "")), [])
         pending = _load_pending_plan(ctx, int(pr["number"]))
+        ctx.st.trabajando_en = f"la revisión del PR #{pr['number']} {pr.get('title', '')}".strip()
+        ctx.save()
         wt = git_ops.new_worktree(ctx.runner, ctx.cfg.clon, branch, base=f"origin/{branch}")
         try:
             outcome = _ci_and_review(ctx, int(pr["number"]), wt, branch, issue,
                                      ctx.cfg.trabajador, 0)
         finally:
             git_ops.remove_worktree(ctx.runner, ctx.cfg.clon, wt)
+            ctx.st.trabajando_en = ""
         if outcome == "merged":
             if pending is not None:
                 _create_issues(ctx, pending)
@@ -468,6 +471,8 @@ def _plan(ctx: _Ctx) -> bool:
         ctx.save()
         return False
     st.planificador_usado += 1
+    st.trabajando_en = "la planificación de la siguiente funcionalidad"
+    ctx.save()
     branch = f"feature/auto-plan-{st.fecha}"
     wt = git_ops.new_worktree(ctx.runner, ctx.cfg.clon, branch)
     try:
@@ -497,6 +502,7 @@ def _plan(ctx: _Ctx) -> bool:
         return False
     finally:
         git_ops.remove_worktree(ctx.runner, ctx.cfg.clon, wt)
+        st.trabajando_en = ""
         ctx.save()
 
 
@@ -534,6 +540,8 @@ def _godot_review(ctx: _Ctx) -> None:
         _note(st, f"No se hizo la revisión semanal frente a Godot: {motivo}")
         return
     st.godot_hecho = True
+    st.trabajando_en = "la comparación de la hoja de ruta con Godot"
+    ctx.save()
     branch = f"feature/auto-godot-{st.fecha}"
     wt = git_ops.new_worktree(ctx.runner, ctx.cfg.clon, branch)
     try:
@@ -551,6 +559,7 @@ def _godot_review(ctx: _Ctx) -> None:
             _note(st, f"Hoja de ruta ampliada tras revisar Godot (PR #{pr}).")
     finally:
         git_ops.remove_worktree(ctx.runner, ctx.cfg.clon, wt)
+        st.trabajando_en = ""
         ctx.save()
 
 

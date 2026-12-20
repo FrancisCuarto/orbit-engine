@@ -170,6 +170,7 @@ class FakeEngine:
         self.calls: list[tuple[str, str, str]] = []  # (role, motor, modelo)
         self.prompts: list[str] = []
         self.worker_file = ""  # relative path the implementer writes (default: its own name)
+        self.on_call = None  # optional callback(role_name) run before each session
 
     def push(self, role: str, *results: SessionResult) -> None:
         self.script.setdefault(role, []).extend(results)
@@ -178,6 +179,8 @@ class FakeEngine:
         name = _role_of(prompt)
         self.calls.append((name, role.motor, role.modelo))
         self.prompts.append(prompt)
+        if self.on_call:
+            self.on_call(name)
         queue = self.script.get(name) or []
         if queue:
             res = queue.pop(0)
@@ -500,6 +503,15 @@ class PipelineTests(unittest.TestCase):
         self.assertIn("necesita-humano", [x["name"] for x in pr["labels"]])
         self.assertTrue(any("reglas" in a.get("motivo", "") for a in st.abiertos))
         self.assertNotIn("humano", st.eventos)
+
+    def test_status_says_working_while_planning(self) -> None:
+        seen = {}
+        self.engine.on_call = lambda name: seen.setdefault(
+            name, (self.cfg.informes / "estado.md").read_text())
+        self.cfg = replace(self.cfg, tareas_por_dia=0)
+        self.run_day()
+        self.assertTrue(seen["planificador"].startswith("🔧"))
+        self.assertIn("planific", seen["planificador"].lower())
 
     def test_notes_are_trimmed(self) -> None:
         self.gh.add_issue("A")
