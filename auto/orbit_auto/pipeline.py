@@ -1,0 +1,560 @@
+"""The nightly run: plan, implement, check, review and merge within budget and window.
+
+AI sessions only edit files and commit inside a worktree. Everything that touches GitHub
+(push, PRs, issues, merges) and every decision to merge is made here, without AI.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+
+from orbit_auto import gh, git_ops
+from orbit_auto.config import Config, RoleConfig
+from orbit_auto.engine import PROMPTS_DIR, SessionResult, render_prompt, run_session
+from orbit_auto.quota import pick_role, read_agy_usage
+from orbit_auto.runner import Runner
+from orbit_auto.state import (
+    AlreadyRunning,
+    DayState,
+    RunLock,
+    SessionRecord,
+    consecutive_needs_human,
+    in_window,
+    load_day,
+    save_day,
+)
+
+ROADMAP_PATH = "docs/superpowers/specs/2026-12-18-godot-parity-roadmap.md"
+MAX_FAILURES = 2
+AUTO_PAUSE_AFTER = 3
+_TAIL = 150
+_BRANCH_ISSUE_RE = re.compile(r"^feature/auto-(\d+)-")
+
+Engine = Callable[..., SessionResult]
+
+
+class _StopDay(Exception):
+    """Raised when the night must end now (quota limit reached)."""
+
+
+@dataclass
+class _Ctx:
+    cfg: Config
+    runner: Runner
+    now: Callable[[], datetime]
+    engine: Engine
+    st: DayState
+
+    @property
+    def repo(self) -> str:
+        return self.cfg.repo
+
+    def save(self, proximo: str = "") -> None:
+        save_day(self.cfg.estado, self.st)
+        _report("write_estado", self.cfg, self.st, self.now(), proximo)
+
+
+def run_day(
+    cfg: Config,
+    runner: Runner,
+    now: Callable[[], datetime],
+    engine: Engine = run_session,
+    url: str | None = None,
+) -> DayState:
+    """Run one night of automatic development and return the day's state."""
+    fecha = now().strftime("%Y-%m-%d")
+    cfg.estado.mkdir(parents=True, exist_ok=True)
+    try:
+        with RunLock(cfg.estado / "orbit-auto.lock"):
+            st = load_day(cfg.estado, fecha)
+            ctx = _Ctx(cfg, runner, now, engine, st)
+            _night(ctx, url or f"https://github.com/{cfg.repo}.git")
+            return ctx.st
+    except AlreadyRunning:
+        st = load_day(cfg.estado, fecha)
+        st.notas.append("Ya había otra ejecución en marcha; esta no hizo nada.")
+        return st
+
+
+def _night(ctx: _Ctx, url: str) -> None:
+    cfg, st = ctx.cfg, ctx.st
+    if not in_window(ctx.now(), cfg):
+        st.notas.append(f"Arrancó fuera de horario ({ctx.now():%H:%M}); no se hizo nada.")
+        save_day(cfg.estado, st)
+        return
+
+    gh.ensure_labels(ctx.runner, ctx.repo)
+    git_ops.ensure_clone(ctx.runner, cfg.clon, url)
+
+    motivo = gh.paused(ctx.runner, ctx.repo)
+    if motivo:
+        st.pausa = motivo
+        _finish(ctx)
+        return
+    if consecutive_needs_human(cfg.estado, st.fecha) >= AUTO_PAUSE_AFTER:
+        _auto_pause(ctx)
+        _finish(ctx)
+        return
+    st.pausa = ""
+
+    try:
+        _review_waiting_prs(ctx)
+        if ctx.now().weekday() == 6 and not st.godot_hecho:
+            _godot_review(ctx)
+        if not gh.list_auto_issues(ctx.runner, ctx.repo):
+            _plan(ctx)
+        tried: set[int] = set()
+        while in_window(ctx.now(), cfg) and len(tried) < cfg.tareas_por_dia:
+            busy = tried | _issues_with_open_pr(ctx)
+            issues = [i for i in gh.list_auto_issues(ctx.runner, ctx.repo) if i.number not in busy]
+            issue = gh.next_ready(issues, ctx.runner, ctx.repo)
+            if issue is None:
+                if _plan(ctx):
+                    continue
+                break
+            tried.add(issue.number)
+            _process_issue(ctx, issue)
+    except _StopDay:
+        pass
+    _finish(ctx)
+
+
+# --- budget and sessions -------------------------------------------------------
+
+
+def _pick(ctx: _Ctx, role: RoleConfig) -> tuple[RoleConfig | None, str]:
+    usage = read_agy_usage(ctx.runner)
+    return pick_role(role, ctx.cfg, usage, ctx.st.sesiones_suscripcion)
+
+
+def _session(
+    ctx: _Ctx,
+    papel: str,
+    role: RoleConfig,
+    prompt: str,
+    cwd: Path,
+    issue: int | None,
+    schema: str | None,
+) -> SessionResult:
+    if role.motor == "claude":
+        ctx.st.sesiones_suscripcion += 1
+    schema_path = PROMPTS_DIR / "schemas" / f"{schema}.json" if schema else None
+    res = ctx.engine(
+        role,
+        prompt,
+        cwd,
+        ctx.runner,
+        ctx.cfg.minutos_por_sesion,
+        schema_path=schema_path,
+        allow_claude=True,
+    )
+    ctx.st.sesiones.append(
+        SessionRecord(papel, issue, role.modelo, res.ok, res.turns, res.input_tokens,
+                      res.output_tokens, res.seconds)
+    )
+    if res.limit_hit:
+        ctx.st.limite = f"Se alcanzó el límite de uso de {role.modelo}: {res.error}".strip()
+        ctx.save()
+        raise _StopDay
+    return res
+
+
+# --- one issue -----------------------------------------------------------------
+
+
+def _process_issue(ctx: _Ctx, issue: gh.Issue) -> None:
+    st = ctx.st
+    role, motivo = _pick(ctx, ctx.cfg.trabajador)
+    if role is None:
+        st.limite = motivo
+        raise _StopDay
+
+    branch = f"feature/auto-{issue.number}-{git_ops.slugify(issue.title)}"
+    st.trabajando_en = f"#{issue.number} {issue.title}"
+    ctx.save()
+    wt = git_ops.new_worktree(ctx.runner, ctx.cfg.clon, branch)
+    try:
+        prompt = render_prompt("trabajador", issue_numero=str(issue.number),
+                               issue_titulo=issue.title, issue_cuerpo=issue.body)
+        res = _session(ctx, "trabajador", role, prompt, wt, issue.number, "trabajador")
+        resumen = _resumen(res)
+        problem = _work_problem(ctx, res, wt)
+        failures = 0
+        while problem:
+            failures += 1
+            if failures >= MAX_FAILURES:
+                _needs_human(ctx, issue, problem)
+                return
+            problem = _correct(ctx, role, wt, issue.number, problem)
+
+        git_ops.push(ctx.runner, wt, branch)
+        body = f"Closes #{issue.number}\n\n{resumen}\n\nPR automático de Orbit Engine (`auto/`)."
+        pr = gh.open_pr(ctx.runner, ctx.repo, branch, issue.title, body)
+        outcome = _ci_and_review(ctx, pr, wt, branch, issue, role, failures)
+        if outcome == "merged":
+            _merged(ctx, pr, issue.number, issue.title, resumen)
+        elif outcome == "waiting":
+            st.abiertos.append({"pr": pr, "issue": issue.number, "titulo": issue.title,
+                                "motivo": "esperando revisión de Claude"})
+    finally:
+        git_ops.remove_worktree(ctx.runner, ctx.cfg.clon, wt)
+        st.trabajando_en = ""
+        ctx.save()
+
+
+def _work_problem(ctx: _Ctx, res: SessionResult, wt: Path) -> str:
+    """Return a description of what is wrong with the work in wt, or '' if it is fine."""
+    if not res.ok:
+        return f"La sesión falló: {res.error}"
+    if isinstance(res.data, dict) and res.data.get("hecho") is False:
+        return f"El agente no terminó: {res.data.get('notas', '')}"
+    if not git_ops.has_new_commits(ctx.runner, wt):
+        return "No hubo cambios (ningún commit nuevo)."
+    checks = git_ops.run_checks(ctx.runner, wt)
+    if not checks.ok:
+        return f"Falló la comprobación {checks.failed_step}:\n{checks.tail}"
+    return ""
+
+
+def _correct(ctx: _Ctx, role: RoleConfig, wt: Path, issue: int | None, problem: str) -> str:
+    prompt = render_prompt("correccion", problemas=problem)
+    res = _session(ctx, "correccion", role, prompt, wt, issue, "trabajador")
+    return _work_problem(ctx, res, wt)
+
+
+def _ci_and_review(
+    ctx: _Ctx,
+    pr: int,
+    wt: Path,
+    branch: str,
+    issue: gh.Issue,
+    worker: RoleConfig,
+    failures: int,
+) -> str:
+    """Wait for CI and review; correct within the failure budget. Returns merged|waiting|human."""
+    while True:
+        if not gh.wait_checks(ctx.runner, ctx.repo, pr):
+            problem = "Fallaron las comprobaciones de GitHub (CI):\n" + _ci_log(ctx, branch)
+        else:
+            reviewer, motivo = _pick(ctx, ctx.cfg.revisor)
+            if reviewer is None:
+                ctx.st.notas.append(f"PR #{pr} sin revisar: {motivo}")
+                return "waiting"
+            prompt = render_prompt("revisor", issue_cuerpo=issue.body or issue.title,
+                                   diff=gh.pr_diff(ctx.runner, ctx.repo, pr))
+            res = _session(ctx, "revisor", reviewer, prompt, wt, issue.number or None, "revisor")
+            verdict = res.data if isinstance(res.data, dict) else {}
+            if res.ok and verdict.get("veredicto") == "aprobado":
+                gh.merge_pr(ctx.runner, ctx.repo, pr)
+                return "merged"
+            if not res.ok:
+                ctx.st.notas.append(f"La revisión del PR #{pr} falló: {res.error}")
+                return "waiting"
+            problem = "La revisión pidió cambios:\n" + "\n".join(
+                f"- {p}" for p in verdict.get("problemas", []))
+        failures += 1
+        if failures >= MAX_FAILURES:
+            if issue.number:
+                _needs_human(ctx, issue, problem)
+            return "human"
+        local = _correct(ctx, worker, wt, issue.number or None, problem)
+        if local:
+            failures += 1
+            if issue.number:
+                _needs_human(ctx, issue, local)
+            return "human"
+        git_ops.push(ctx.runner, wt, branch)
+
+
+def _ci_log(ctx: _Ctx, branch: str) -> str:
+    res = ctx.runner.run(["gh", "run", "list", "--branch", branch, "--limit", "1",
+                          "--json", "databaseId", "--repo", ctx.repo], timeout=120)
+    try:
+        run_id = json.loads(res.stdout)[0]["databaseId"]
+    except (ValueError, LookupError, TypeError):
+        return "(no se pudo leer el registro de la CI)"
+    log = ctx.runner.run(["gh", "run", "view", str(run_id), "--log-failed",
+                          "--repo", ctx.repo], timeout=300)
+    return "\n".join(log.stdout.splitlines()[-_TAIL:])
+
+
+def _resumen(res: SessionResult) -> str:
+    if isinstance(res.data, dict):
+        return str(res.data.get("resumen_usuario", "")).strip()
+    return ""
+
+
+def _merged(ctx: _Ctx, pr: int, issue: int, titulo: str, resumen: str) -> None:
+    ctx.st.integrados.append({"pr": pr, "issue": issue, "titulo": titulo,
+                              "resumen_usuario": resumen})
+    ctx.st.eventos.append("integrado")
+    ctx.st.tareas_hechas += 1
+    ctx.save()
+
+
+def _needs_human(ctx: _Ctx, issue: gh.Issue, motivo: str) -> None:
+    short = motivo.strip().splitlines()[0][:200] if motivo.strip() else "sin detalle"
+    gh.add_labels(ctx.runner, ctx.repo, issue.number, ["necesita-humano"])
+    gh.comment(ctx.runner, ctx.repo, issue.number,
+               "El desarrollo automático lo intentó dos veces y no lo consiguió. "
+               "Lo dejo para que lo mires tú.\n\nÚltimo problema:\n\n```\n"
+               + motivo.strip()[-3000:] + "\n```")
+    ctx.st.necesita_humano.append({"issue": issue.number, "titulo": issue.title, "motivo": short})
+    ctx.st.eventos.append("humano")
+    ctx.save()
+
+
+# --- PRs left waiting for review -------------------------------------------------
+
+
+def _open_auto_prs(ctx: _Ctx) -> list[dict]:
+    res = ctx.runner.run(["gh", "pr", "list", "--label", "auto", "--state", "open",
+                          "--json", "number,title,body,headRefName", "--repo", ctx.repo],
+                         timeout=120)
+    try:
+        prs = json.loads(res.stdout) if res.code == 0 else []
+    except ValueError:
+        return []
+    return prs if isinstance(prs, list) else []
+
+
+def _issues_with_open_pr(ctx: _Ctx) -> set[int]:
+    numbers = set()
+    for pr in _open_auto_prs(ctx):
+        m = _BRANCH_ISSUE_RE.match(str(pr.get("headRefName", "")))
+        if m:
+            numbers.add(int(m.group(1)))
+    return numbers
+
+
+def _review_waiting_prs(ctx: _Ctx) -> None:
+    for pr in _open_auto_prs(ctx):
+        branch = str(pr.get("headRefName", ""))
+        m = _BRANCH_ISSUE_RE.match(branch)
+        number = int(m.group(1)) if m else 0
+        body = ""
+        if number:
+            view = ctx.runner.run(["gh", "issue", "view", str(number), "--json", "body",
+                                   "--repo", ctx.repo], timeout=120)
+            try:
+                body = json.loads(view.stdout).get("body", "")
+            except ValueError:
+                body = ""
+        issue = gh.Issue(number, str(pr.get("title", "")), body or str(pr.get("body", "")), [])
+        pending = _load_pending_plan(ctx, int(pr["number"]))
+        wt = git_ops.new_worktree(ctx.runner, ctx.cfg.clon, branch, base=f"origin/{branch}")
+        try:
+            outcome = _ci_and_review(ctx, int(pr["number"]), wt, branch, issue,
+                                     ctx.cfg.trabajador, 0)
+        finally:
+            git_ops.remove_worktree(ctx.runner, ctx.cfg.clon, wt)
+        if outcome == "merged":
+            if pending is not None:
+                _create_issues(ctx, pending)
+            elif number:
+                _merged(ctx, int(pr["number"]), number, issue.title,
+                        _pr_resumen(str(pr.get("body", ""))))
+
+
+def _pr_resumen(body: str) -> str:
+    lines = [x for x in body.splitlines() if x.strip()]
+    return lines[1] if len(lines) > 1 else ""
+
+
+# --- planning --------------------------------------------------------------------
+
+
+def _plan(ctx: _Ctx) -> bool:
+    """Plan the next feature. Returns True if new issues were created."""
+    st = ctx.st
+    if st.planificador_usado >= ctx.cfg.planificador_por_dia:
+        return False
+    role, motivo = _pick(ctx, ctx.cfg.planificador)
+    if role is None:
+        st.notas.append(f"No se planificó: {motivo}")
+        ctx.save()
+        return False
+    st.planificador_usado += 1
+    branch = f"feature/auto-plan-{st.fecha}"
+    wt = git_ops.new_worktree(ctx.runner, ctx.cfg.clon, branch)
+    try:
+        prompt = render_prompt("planificador", roadmap=_read(wt / ROADMAP_PATH),
+                               hechas=_done_list(ctx, wt), en_curso=_open_pr_titles(ctx))
+        res = _session(ctx, "planificador", role, prompt, wt, None, "planificador")
+        plan = res.data if isinstance(res.data, dict) else None
+        if not res.ok or not plan or not plan.get("issues"):
+            st.notas.append(f"El planificador no devolvió un plan válido: {res.error}")
+            return False
+        if not git_ops.has_new_commits(ctx.runner, wt):
+            return _create_issues(ctx, plan)
+        git_ops.push(ctx.runner, wt, branch)
+        title = f"docs: diseño y plan de {plan.get('funcionalidad', 'la siguiente funcionalidad')}"
+        pr = gh.open_pr(ctx.runner, ctx.repo, branch, title,
+                        "Diseño y plan escritos por el planificador automático.")
+        fake_issue = gh.Issue(0, title, "Revisa que el diseño y el plan respeten la hoja de "
+                              "ruta y CLAUDE.md, y que los issues sean pequeños y completos.\n\n"
+                              + json.dumps(plan, ensure_ascii=False, indent=1), [])
+        outcome = _ci_and_review(ctx, pr, wt, branch, fake_issue, ctx.cfg.trabajador, 0)
+        if outcome == "merged":
+            return _create_issues(ctx, plan)
+        if outcome == "waiting":
+            _save_pending_plan(ctx, pr, plan)
+            st.abiertos.append({"pr": pr, "issue": 0, "titulo": title,
+                                "motivo": "esperando revisión de Claude"})
+        return False
+    finally:
+        git_ops.remove_worktree(ctx.runner, ctx.cfg.clon, wt)
+        ctx.save()
+
+
+def _create_issues(ctx: _Ctx, plan: dict) -> bool:
+    numbers: list[int] = []
+    for item in plan.get("issues", []):
+        deps = [numbers[i] for i in item.get("depende_de", []) if 0 <= i < len(numbers)]
+        body = str(item.get("cuerpo", ""))
+        if deps:
+            body += "\n\nDepende de: " + ", ".join(f"#{d}" for d in deps)
+        numbers.append(gh.create_issue(ctx.runner, ctx.repo, str(item.get("titulo", "")),
+                                       body, ["auto"]))
+    return bool(numbers)
+
+
+def _pending_path(ctx: _Ctx, pr: int) -> Path:
+    return ctx.cfg.estado / f"plan-pendiente-{pr}.json"
+
+
+def _save_pending_plan(ctx: _Ctx, pr: int, plan: dict) -> None:
+    _pending_path(ctx, pr).write_text(json.dumps(plan, ensure_ascii=False), encoding="utf-8")
+
+
+def _load_pending_plan(ctx: _Ctx, pr: int) -> dict | None:
+    path = _pending_path(ctx, pr)
+    if not path.exists():
+        return None
+    plan = json.loads(path.read_text(encoding="utf-8"))
+    path.unlink()
+    return plan
+
+
+def _godot_review(ctx: _Ctx) -> None:
+    st = ctx.st
+    role, motivo = _pick(ctx, ctx.cfg.planificador)
+    if role is None:
+        st.notas.append(f"No se hizo la revisión semanal frente a Godot: {motivo}")
+        return
+    st.godot_hecho = True
+    branch = f"feature/auto-godot-{st.fecha}"
+    wt = git_ops.new_worktree(ctx.runner, ctx.cfg.clon, branch)
+    try:
+        prompt = render_prompt("godot", roadmap=_read(wt / ROADMAP_PATH))
+        res = _session(ctx, "godot", role, prompt, wt, None, None)
+        if not res.ok or not git_ops.has_new_commits(ctx.runner, wt):
+            st.notas.append("Revisión frente a Godot: sin cambios en la hoja de ruta.")
+            return
+        git_ops.push(ctx.runner, wt, branch)
+        title = "docs: añadidos a la hoja de ruta tras revisar Godot"
+        pr = gh.open_pr(ctx.runner, ctx.repo, branch, title, res.text.strip()[:3000])
+        issue = gh.Issue(0, title, "Revisa que los añadidos a la hoja de ruta tengan sentido "
+                         "para Orbit Engine y sigan su formato.", [])
+        if _ci_and_review(ctx, pr, wt, branch, issue, ctx.cfg.trabajador, 0) == "merged":
+            st.notas.append(f"Hoja de ruta ampliada tras revisar Godot (PR #{pr}).")
+    finally:
+        git_ops.remove_worktree(ctx.runner, ctx.cfg.clon, wt)
+        ctx.save()
+
+
+def _read(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8")
+    except OSError:
+        return "(no se encontró la hoja de ruta)"
+
+
+def _done_list(ctx: _Ctx, wt: Path) -> str:
+    res = ctx.runner.run(["gh", "issue", "list", "--label", "auto", "--state", "closed",
+                          "--json", "title", "--limit", "200", "--repo", ctx.repo], timeout=120)
+    try:
+        closed = [i["title"] for i in json.loads(res.stdout)] if res.code == 0 else []
+    except (ValueError, LookupError, TypeError):
+        closed = []
+    specs_dir = wt / "docs/superpowers/specs"
+    specs = sorted(p.name for p in specs_dir.glob("*.md")) if specs_dir.is_dir() else []
+    return "\n".join(["Issues cerrados:", *closed, "", "Diseños existentes:", *specs])
+
+
+def _open_pr_titles(ctx: _Ctx) -> str:
+    res = ctx.runner.run(["gh", "pr", "list", "--state", "open", "--json", "title",
+                          "--repo", ctx.repo], timeout=120)
+    try:
+        return "\n".join(p["title"] for p in json.loads(res.stdout)) if res.code == 0 else ""
+    except (ValueError, LookupError, TypeError):
+        return ""
+
+
+# --- pause and reports -------------------------------------------------------------
+
+
+def _auto_pause(ctx: _Ctx) -> None:
+    st = ctx.st
+    gh.create_issue(ctx.runner, ctx.repo, "Desarrollo automático en pausa",
+                    "Tres tareas seguidas necesitaron ayuda humana, así que el desarrollo "
+                    "automático se ha pausado solo. Revisa los issues `necesita-humano` y "
+                    "cierra este issue para reanudarlo.", ["pausa"])
+    st.pausa = "pausa automática: tres tareas seguidas necesitaron ayuda"
+    st.eventos.append("pausa")
+
+
+def _finish(ctx: _Ctx) -> None:
+    st, cfg = ctx.st, ctx.cfg
+    save_day(cfg.estado, st)
+    proximo = _next_title(ctx)
+    usage = read_agy_usage(ctx.runner)
+    try:
+        unpromoted: int | None = gh.unpromoted_count(ctx.runner, ctx.repo)
+    except gh.GhError:
+        unpromoted = None
+    _report("write_estado", cfg, st, ctx.now(), proximo, usage)
+    _report("write_diario", cfg, st, proximo, usage, unpromoted)
+    progress = _call_report("roadmap_progress", cfg.clon, _merged_pr_titles(ctx)) or ""
+    _report("write_semanal", cfg, st.fecha, progress)
+    _report("publish_diario", cfg, ctx.runner, st)
+
+
+def _next_title(ctx: _Ctx) -> str:
+    try:
+        busy = _issues_with_open_pr(ctx)
+        issues = [i for i in gh.list_auto_issues(ctx.runner, ctx.repo) if i.number not in busy]
+    except gh.GhError:
+        return ""
+    return f"#{issues[0].number} {issues[0].title}" if issues else ""
+
+
+def _merged_pr_titles(ctx: _Ctx) -> list[str]:
+    res = ctx.runner.run(["gh", "pr", "list", "--state", "merged", "--base", "develop",
+                          "--json", "title", "--limit", "300", "--repo", ctx.repo], timeout=120)
+    try:
+        return [p["title"] for p in json.loads(res.stdout)] if res.code == 0 else []
+    except (ValueError, LookupError, TypeError):
+        return []
+
+
+def _report(name: str, *args: object) -> None:
+    """Call a reports function; a failing report never breaks the night."""
+    _call_report(name, *args)
+
+
+def _call_report(name: str, *args: object) -> object:
+    from orbit_auto import reports
+
+    try:
+        return getattr(reports, name)(*args)
+    except Exception as exc:  # noqa: BLE001 - reports are best effort
+        st = next((a for a in args if isinstance(a, DayState)), None)
+        if st is not None:
+            st.notas.append(f"No se pudo escribir el informe ({name}): {exc}")
+        return None
