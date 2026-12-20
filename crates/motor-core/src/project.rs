@@ -23,6 +23,8 @@ pub struct Project {
     pub start: String,
     /// Variables kept between scenes; `hp` is the player's health.
     pub keep: Vec<String>,
+    /// Save automatically to the `auto` slot on every scene change.
+    pub autosave: bool,
 }
 
 /// Checks a scene name (the `.dsl` file stem, in the game's folder) and drops a `.dsl` suffix.
@@ -41,10 +43,10 @@ pub fn validate_scene_ref(s: &str) -> Result<String, String> {
     Ok(stem.to_string())
 }
 
-/// Parses `proyecto.orbit`: one `game <name> start=<scene>` line, optional `keep <name>...`
-/// lines, `#` comments.
+/// Parses `proyecto.orbit`: one `game <name> start=<scene> [autosave]` line, optional
+/// `keep <name>...` lines, `#` comments.
 pub fn parse_project(src: &str) -> Result<Project, String> {
-    let mut game: Option<(String, String)> = None;
+    let mut game: Option<(String, String, bool)> = None;
     let mut keep: Vec<String> = Vec::new();
     for (i, raw) in src.lines().enumerate() {
         let line = raw.trim();
@@ -58,17 +60,22 @@ pub fn parse_project(src: &str) -> Result<Project, String> {
                 if game.is_some() {
                     return Err(err("only one 'game' line is allowed".into()));
                 }
-                let usage = || err("expected 'game <name> start=<scene>'".into());
+                let usage = || err("expected 'game <name> start=<scene> [autosave]'".into());
                 let name = tokens.next().ok_or_else(usage)?;
                 let start = tokens
                     .next()
                     .and_then(|t| t.strip_prefix("start="))
                     .ok_or_else(usage)?;
+                let autosave = match tokens.next() {
+                    None => false,
+                    Some("autosave") => true,
+                    Some(_) => return Err(usage()),
+                };
                 if tokens.next().is_some() || name.contains('=') {
                     return Err(usage());
                 }
                 let start = validate_scene_ref(start).map_err(err)?;
-                game = Some((name.to_string(), start));
+                game = Some((name.to_string(), start, autosave));
             }
             Some("keep") => {
                 for name in tokens {
@@ -84,14 +91,20 @@ pub fn parse_project(src: &str) -> Result<Project, String> {
             None => {}
         }
     }
-    let (name, start) =
+    let (name, start, autosave) =
         game.ok_or_else(|| format!("{PROJECT_FILE} needs a 'game <name> start=<scene>' line"))?;
-    Ok(Project { name, start, keep })
+    Ok(Project {
+        name,
+        start,
+        keep,
+        autosave,
+    })
 }
 
 /// Canonical text of `proyecto.orbit`.
 pub fn serialize_project(p: &Project) -> String {
-    let mut out = format!("game {} start={}\n", p.name, p.start);
+    let autosave = if p.autosave { " autosave" } else { "" };
+    let mut out = format!("game {} start={}{autosave}\n", p.name, p.start);
     if !p.keep.is_empty() {
         out.push_str(&format!("keep {}\n", p.keep.join(" ")));
     }

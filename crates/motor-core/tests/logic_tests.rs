@@ -213,6 +213,40 @@ fn bad_rule_syntax_errors() {
 }
 
 #[test]
+fn save_load_actions_roundtrip() {
+    let src = "scene s mode=2d bg=#121218\non goal -> save\non start -> save(2), load(auto)\non oob -> respawn, load";
+    let world = parse_dsl(src).unwrap();
+    let out = serialize_dsl(&world);
+    assert!(out.contains("on goal -> save\n"), "{out}");
+    assert!(out.contains("save(2), load(auto)"), "{out}");
+    assert!(out.contains("respawn, load"), "{out}");
+    assert_eq!(parse_dsl(&out).unwrap(), world);
+    assert_roundtrip(&world);
+
+    let explicit_default =
+        parse_dsl("scene s mode=2d bg=#121218\non goal -> save(1)\non oob -> load(1)").unwrap();
+    let out_default = serialize_dsl(&explicit_default);
+    assert!(out_default.contains("on goal -> save\n"), "{out_default}");
+    assert!(out_default.contains("on oob -> load"), "{out_default}");
+    assert!(!out_default.contains("save(1)"), "{out_default}");
+    assert!(!out_default.contains("load(1)"), "{out_default}");
+    assert_eq!(parse_dsl(&out_default).unwrap(), explicit_default);
+}
+
+#[test]
+fn bad_slot_is_parse_error() {
+    for bad in [
+        "on goal -> save(../x)",
+        "on goal -> load(a b)",
+        "on goal -> save()",
+        "on goal -> load()",
+        "on goal -> save(a/b)",
+    ] {
+        assert!(parse_dsl(&with_rule(bad)).is_err(), "{bad} should fail");
+    }
+}
+
+#[test]
 fn summary_shows_vars_and_entity_hp() {
     let mut w =
         parse_dsl("scene s mode=2d\nvar monedas=2\nvar vida=3\ne heroe @rect(1,1) at(0,0) +hp(3)")

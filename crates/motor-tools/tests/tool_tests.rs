@@ -251,6 +251,8 @@ fn apply_patch_description_mentions_logic() {
         "every(",
         "spawn(",
         "interact(",
+        "save[(slot)]",
+        "load[(slot)]",
     ] {
         assert!(desc.contains(want), "missing {want}");
     }

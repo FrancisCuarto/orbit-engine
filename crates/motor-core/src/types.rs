@@ -404,6 +404,10 @@ pub enum RuleAction {
         scene: String,
         at: Option<String>,
     },
+    /// `save` (slot `"1"`) or `save(<slot>)`: after this tick, save the game to `<slot>`.
+    Save(String),
+    /// `load` (slot `"1"`) or `load(<slot>)`: after this tick, load the game from `<slot>`.
+    Load(String),
 }
 
 /// `on <event> -> <action>, <action>…`. At most one rule per event.

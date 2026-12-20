@@ -94,6 +94,8 @@ an id.
 | `hurt(x [n])` | take `n` (default 1) health unless invulnerable; 1 s invulnerability |
 | `heal(x [n])` | give `n` (default 1) health, up to the maximum |
 | `goto(scene [at=id])` | after this tick, the game moves to another scene of its folder (§3e) |
+| `save`, `save(<slot>)` | after this tick, save the game to `<slot>` (default `1`, written `save`; last one in a tick wins; §3h) |
+| `load`, `load(<slot>)` | after this tick, load the game from `<slot>` (default `1`, written `load`; last one in a tick wins; §3h) |
 
 An action that cannot run in the game (e.g. the entity was destroyed) is skipped and reported
 as `failed(<event>: <reason>)`; the game goes on.
@@ -180,13 +182,15 @@ folder's `assets/`. Each scene still opens and plays on its own.
   where it is and reports `failed(goto(nivel2): <reason>)`.
 
 The optional **project file** `proyecto.orbit`, in the same folder, names the game, its first
-scene and what carries over from one scene to the next:
+scene, whether to autosave on scene changes, and what carries over from one scene to the next:
 ```text
 # comments start with #
-game La_isla_del_faro start=nivel1
+game La_isla_del_faro start=nivel1 autosave
 keep monedas hp
 ```
-- `game <name> start=<scene>`: required, once. Use `_` instead of spaces in the name.
+- `game <name> start=<scene> [autosave]`: required, once. Use `_` instead of spaces in the
+  name. Optional `autosave` saves the game to slot `auto` after every scene change (omitted on
+  serialization when off).
 - `keep <name>...`: variables whose value passes to the next scene (clamped to its `max`);
   `hp` is the health of the player (`+ctrl_basic` with `+hp`). A kept variable the next scene
   does not declare waits for the next scene that does. Without `keep`, every scene starts from
