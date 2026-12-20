@@ -341,9 +341,9 @@ class ReportsTests(unittest.TestCase):
                 "feat: models (F9) (#20)",
             ],
         )
-        # The roadmap grows (the weekly Godot review adds items), so check the shape and the
-        # done counts, not the totals.
-        self.assertRegex(result, r"^Fase A: 3 de \d+ · Fase B: 1 de \d+ · Fase C: 0 de \d+$")
+        # The real roadmap changes every week (Godot review, new designs), so only check that
+        # it parses; exact counts are covered by the temp-repo tests.
+        self.assertRegex(result, r"^Fase A: \d+ de \d+ · Fase B: \d+ de \d+ · Fase C: \d+ de \d+$")
 
     def test_roadmap_progress_reads_git_develop_commits(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

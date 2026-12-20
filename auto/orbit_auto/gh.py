@@ -341,6 +341,12 @@ def add_labels(
     _run_gh(runner, cmd)
 
 
+def close_issue(runner: Runner, repo: str, number: int, text: str) -> None:
+    """Close an issue with a comment. Merging into develop does not close it ("Closes #n" only
+    works on the default branch)."""
+    _run_gh(runner, ["gh", "issue", "close", str(number), "--comment", text, "--repo", repo])
+
+
 def comment(runner: Runner, repo: str, number: int, text: str) -> None:
     """Post a comment on an issue or pull request."""
     _run_gh(

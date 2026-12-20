@@ -119,10 +119,11 @@ class FakeGitHub:
             n = int(args[3])
             self.prs[n]["state"] = "MERGED"
             self.merged.append(n)
-            body = self.prs[n]["body"] or ""
-            for word in body.split():
-                if word.startswith("#") and word[1:].isdigit() and int(word[1:]) in self.issues:
-                    self.issues[int(word[1:])]["state"] = "CLOSED"
+            # Like GitHub: "Closes #n" only closes issues on the default branch (main), not
+            # on develop, so the pipeline has to close them itself.
+            return ok()
+        if sub == ["issue", "close"]:
+            self.issues[int(args[3])]["state"] = "CLOSED"
             return ok()
         if sub == ["run", "list"]:
             return ok(json.dumps([{"databaseId": 99}]))
@@ -272,6 +273,7 @@ class PipelineTests(unittest.TestCase):
         self.assertIn("integrado", st.eventos)
         pr_body = next(iter(self.gh.prs.values()))["body"]
         self.assertIn(f"Closes #{n}", pr_body)
+        self.assertEqual(self.gh.issues[n]["state"], "CLOSED")
 
     def test_review_changes_then_approved(self) -> None:
         self.gh.add_issue("A")
