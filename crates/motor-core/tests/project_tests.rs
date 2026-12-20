@@ -11,6 +11,7 @@ fn project_roundtrip() {
             name: "La_isla".into(),
             start: "nivel1".into(),
             keep: vec!["monedas".into(), "hp".into()],
+            autosave: false,
         }
     );
     let text = serialize_project(&p);
@@ -18,6 +19,24 @@ fn project_roundtrip() {
     assert_eq!(parse_project(&text).unwrap(), p);
     let bare = parse_project("game x start=a").unwrap();
     assert_eq!(serialize_project(&bare), "game x start=a\n");
+}
+
+#[test]
+fn project_autosave_roundtrip() {
+    let with = parse_project("game J start=a autosave\n").unwrap();
+    assert!(with.autosave);
+    let text = serialize_project(&with);
+    assert_eq!(text, "game J start=a autosave\n");
+    assert_eq!(parse_project(&text).unwrap(), with);
+
+    let without = parse_project("game J start=a\n").unwrap();
+    assert!(!without.autosave);
+    let text = serialize_project(&without);
+    assert_eq!(text, "game J start=a\n");
+    assert!(!text.contains("autosave"));
+
+    assert!(parse_project("game J start=a otra\n").is_err());
+    assert!(parse_project("game J start=a autosave extra\n").is_err());
 }
 
 #[test]

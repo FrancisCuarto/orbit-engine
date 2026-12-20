@@ -263,3 +263,11 @@ fn spawned_on_top_is_touched_next_tick() {
     assert_eq!(var(&w, "c"), 1.0, "a coin created on the hero is picked up");
     assert!(w.get_entity("moneda_1").is_none());
 }
+
+#[test]
+fn save_action_marks_request() {
+    let mut w = scene("on start -> save(2), save(3), load");
+    motor_core::step(&mut w, DT);
+    assert_eq!(w.logic.save.as_deref(), Some("3"));
+    assert_eq!(w.logic.load.as_deref(), Some("1"));
+}

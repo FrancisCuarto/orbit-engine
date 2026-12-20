@@ -135,6 +135,7 @@ pub fn create_scene(
             name: game_name(dir),
             start: current.unwrap_or(&name).to_string(),
             keep: Vec::new(),
+            autosave: false,
         };
         write_project(dir, &p)?;
     }

@@ -410,6 +410,13 @@ fn run_action(world: &mut World, action: &RuleAction, c: &Ctx, t: &mut Tick) -> 
                 at: at.clone(),
             });
         }
+        // Save and load requests are handled after the tick by the runner.
+        RuleAction::Save(slot) => {
+            world.logic.save = Some(slot.clone());
+        }
+        RuleAction::Load(slot) => {
+            world.logic.load = Some(slot.clone());
+        }
     }
     Ok(())
 }
