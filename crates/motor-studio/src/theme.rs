@@ -35,7 +35,6 @@ pub const INK: Color32 = Color32::from_rgb(0x09, 0x09, 0x0b);
 #[allow(dead_code)]
 pub const INK_SECONDARY: Color32 = Color32::from_rgb(0x3f, 0x3f, 0x46);
 /// Muted text colour (`#64636e`).
-#[allow(dead_code)]
 pub const MUTED: Color32 = Color32::from_rgb(0x64, 0x63, 0x6e);
 /// Faint decorative colour (`#81818b`); never use for text.
 #[allow(dead_code)]
@@ -44,7 +43,6 @@ pub const FAINT: Color32 = Color32::from_rgb(0x81, 0x81, 0x8b);
 /// Brand accent for primary actions, selection, and focus (`#2171cc`).
 pub const BRAND: Color32 = Color32::from_rgb(0x21, 0x71, 0xcc);
 /// Semantic success colour (`#1c882d`).
-#[allow(dead_code)]
 pub const SUCCESS: Color32 = Color32::from_rgb(0x1c, 0x88, 0x2d);
 /// Semantic warning colour (`#b45309`).
 pub const WARNING: Color32 = Color32::from_rgb(0xb4, 0x53, 0x09);
@@ -52,13 +50,10 @@ pub const WARNING: Color32 = Color32::from_rgb(0xb4, 0x53, 0x09);
 pub const DANGER: Color32 = Color32::from_rgb(0xc0, 0x36, 0x2c);
 
 /// Ideas board colour for Entidad cards.
-#[allow(dead_code)]
 pub const IDEA_ENTIDAD: Color32 = BRAND;
 /// Ideas board colour for Regla cards.
-#[allow(dead_code)]
 pub const IDEA_REGLA: Color32 = WARNING;
 /// Ideas board colour for Estética cards (`#7c3aed`).
-#[allow(dead_code)]
 pub const IDEA_ESTETICA: Color32 = Color32::from_rgb(0x7c, 0x3a, 0xed);
 
 const INTER_REGULAR: &[u8] = include_bytes!("../assets/fonts/Inter-Regular.ttf");
@@ -311,5 +306,78 @@ mod tests {
         let ctx = egui::Context::default();
         apply(&ctx);
         assert_eq!(ctx.style().visuals.panel_fill, SURFACE);
+    }
+
+    #[test]
+    fn no_hand_written_colors_outside_theme() {
+        fn has_hand_written_color(line: &str) -> bool {
+            let mut rest = line;
+            while let Some(idx) = rest.find("Color32::") {
+                let after = &rest[idx + "Color32::".len()..];
+                if let Some(args) = after.strip_prefix("from_rgb(") {
+                    if args.trim_start().starts_with(|c: char| c.is_ascii_digit()) {
+                        return true;
+                    }
+                } else if let Some(rgba_rest) = after.strip_prefix("from_rgba") {
+                    if let Some(open) = rgba_rest.find('(') {
+                        let fn_tail = &rgba_rest[..open];
+                        let args = &rgba_rest[open + 1..];
+                        if fn_tail
+                            .chars()
+                            .all(|c| c.is_ascii_alphanumeric() || c == '_')
+                            && args.trim_start().starts_with(|c: char| c.is_ascii_digit())
+                        {
+                            return true;
+                        }
+                    }
+                } else if after.starts_with(|c: char| c.is_ascii_uppercase()) {
+                    let ident: String = after
+                        .chars()
+                        .take_while(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || *c == '_')
+                        .collect();
+                    if ident != "TRANSPARENT" {
+                        return true;
+                    }
+                }
+                rest = after;
+            }
+            false
+        }
+
+        fn visit_rs_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            let mut entries: Vec<_> = std::fs::read_dir(dir)
+                .expect("read src dir")
+                .map(|e| e.expect("dir entry").path())
+                .collect();
+            entries.sort();
+            for path in entries {
+                if path.is_dir() {
+                    visit_rs_files(&path, out);
+                } else if path.extension().and_then(|s| s.to_str()) == Some("rs") {
+                    out.push(path);
+                }
+            }
+        }
+
+        // Scans the crate's sources; theme.rs is the only place allowed to name colours.
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let theme_rs = src.join("theme.rs");
+        let mut files = Vec::new();
+        visit_rs_files(&src, &mut files);
+
+        let mut bad = Vec::new();
+        for file in files {
+            if file == theme_rs {
+                continue;
+            }
+            let rel = file.strip_prefix(&src).unwrap_or(&file);
+            let content = std::fs::read_to_string(&file).expect("read source file");
+            for (i, line) in content.lines().enumerate() {
+                if has_hand_written_color(line) {
+                    bad.push(format!("{}:{}: {}", rel.display(), i + 1, line.trim()));
+                }
+            }
+        }
+        assert!(bad.is_empty(), "hand-written colours:\n{}", bad.join("\n"));
     }
 }

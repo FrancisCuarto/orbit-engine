@@ -2,6 +2,8 @@ use std::path::Path;
 
 use egui::{Color32, Pos2, Rect, Sense, Stroke, Vec2};
 
+use crate::theme;
+
 /// Category of an intent card on the planning board.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CardKind {
@@ -23,9 +25,9 @@ impl CardKind {
 
     pub fn color(self) -> Color32 {
         match self {
-            CardKind::Entidad => Color32::from_rgb(70, 145, 230),
-            CardKind::Regla => Color32::from_rgb(225, 155, 55),
-            CardKind::Estética => Color32::from_rgb(170, 100, 220),
+            CardKind::Entidad => theme::IDEA_ENTIDAD,
+            CardKind::Regla => theme::IDEA_REGLA,
+            CardKind::Estética => theme::IDEA_ESTETICA,
         }
     }
 }
@@ -258,7 +260,7 @@ impl IntentBoard {
         if let Some(src) = self.linking_from.clone() {
             ui.horizontal(|ui| {
                 ui.colored_label(
-                    Color32::YELLOW,
+                    theme::BRAND,
                     format!("Conectando desde {src} — clic en destino"),
                 );
                 if ui.small_button("Cancelar").clicked() {
@@ -278,11 +280,11 @@ impl IntentBoard {
             ui.allocate_exact_size(canvas_size, Sense::click_and_drag());
 
         let painter = ui.painter_at(canvas_rect);
-        painter.rect_filled(canvas_rect, 4.0, Color32::from_rgb(20, 22, 28));
+        painter.rect_filled(canvas_rect, 4.0, theme::SUNKEN);
         painter.rect_stroke(
             canvas_rect,
             4.0,
-            Stroke::new(1.0_f32, Color32::from_rgb(55, 60, 72)),
+            Stroke::new(1.0_f32, theme::LINE),
             egui::StrokeKind::Inside,
         );
 
@@ -318,12 +320,7 @@ impl IntentBoard {
             if let (Some(a), Some(b)) = (from_card, to_card) {
                 let a_center = world_to_screen(a.pos) + card_base_size * (0.5 * zoom);
                 let b_center = world_to_screen(b.pos) + card_base_size * (0.5 * zoom);
-                draw_arrow(
-                    &painter,
-                    a_center,
-                    b_center,
-                    Color32::from_rgb(180, 200, 230),
-                );
+                draw_arrow(&painter, a_center, b_center, theme::MUTED);
             }
         }
 
@@ -332,7 +329,7 @@ impl IntentBoard {
             if let Some(src_card) = self.cards.iter().find(|c| &c.id == src_id) {
                 if let Some(pointer) = ui.input(|i| i.pointer.hover_pos()) {
                     let a_center = world_to_screen(src_card.pos) + card_base_size * (0.5 * zoom);
-                    draw_arrow(&painter, a_center, pointer, Color32::YELLOW);
+                    draw_arrow(&painter, a_center, pointer, theme::BRAND);
                 }
             }
         }
@@ -369,9 +366,9 @@ impl IntentBoard {
 
             let is_source = self.linking_from.as_deref() == Some(card.id.as_str());
             let accent = card.kind.color();
-            let bg = Color32::from_rgb(34, 38, 48);
+            let bg = theme::SURFACE;
             let border = if is_source {
-                Stroke::new(2.0_f32, Color32::YELLOW)
+                Stroke::new(2.0_f32, theme::BRAND)
             } else {
                 Stroke::new(1.5_f32, accent)
             };
@@ -382,7 +379,7 @@ impl IntentBoard {
             // Header strip
             let header_h = 20.0 * zoom;
             let header_rect = Rect::from_min_size(top_left, Vec2::new(size.x, header_h));
-            painter.rect_filled(header_rect, 4.0 * zoom, accent.gamma_multiply(0.35));
+            painter.rect_filled(header_rect, 4.0 * zoom, accent.gamma_multiply(0.12));
 
             let font_small = egui::FontId::proportional((11.0 * zoom).max(8.0));
             let font_body = egui::FontId::proportional((10.5 * zoom).max(8.0));
@@ -392,7 +389,7 @@ impl IntentBoard {
                 egui::Align2::LEFT_TOP,
                 format!("[{}] {}", card.kind.label(), card.id),
                 font_small.clone(),
-                Color32::WHITE,
+                theme::INK,
             );
 
             painter.text(
@@ -400,7 +397,7 @@ impl IntentBoard {
                 egui::Align2::LEFT_TOP,
                 &card.title,
                 egui::FontId::proportional((12.5 * zoom).max(9.0)),
-                Color32::from_rgb(240, 244, 250),
+                theme::INK,
             );
 
             if !card.description.is_empty() {
@@ -409,7 +406,7 @@ impl IntentBoard {
                     egui::Align2::LEFT_TOP,
                     truncate_chars(&card.description, 26),
                     font_body,
-                    Color32::from_rgb(185, 192, 205),
+                    theme::MUTED,
                 );
             }
 
@@ -433,13 +430,13 @@ impl IntentBoard {
                 ui.make_persistent_id(format!("intent_link_btn_{}", card.id)),
                 Sense::click(),
             );
-            painter.rect_filled(link_rect, 3.0, Color32::from_rgb(55, 65, 85));
+            painter.rect_filled(link_rect, 3.0, theme::SUNKEN);
             painter.text(
                 link_rect.center(),
                 egui::Align2::CENTER_CENTER,
                 "->",
                 font_small.clone(),
-                Color32::WHITE,
+                theme::INK,
             );
             if link_resp.clicked() {
                 if self.linking_from.is_some() {
@@ -454,13 +451,13 @@ impl IntentBoard {
                 ui.make_persistent_id(format!("intent_del_btn_{}", card.id)),
                 Sense::click(),
             );
-            painter.rect_filled(del_rect, 3.0, Color32::from_rgb(130, 45, 50));
+            painter.rect_filled(del_rect, 3.0, theme::DANGER);
             painter.text(
                 del_rect.center(),
                 egui::Align2::CENTER_CENTER,
                 "X",
                 font_small,
-                Color32::WHITE,
+                theme::SURFACE,
             );
             if del_resp.clicked() {
                 delete_id = Some(card.id.clone());
