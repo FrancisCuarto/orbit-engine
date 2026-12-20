@@ -31,8 +31,8 @@ pub use probe::{
 };
 pub use project::{parse_project, serialize_project, validate_scene_ref, Project, PROJECT_FILE};
 pub use save::{
-    fmt_exact, read_save, save_scene_of, validate_slot, write_save, Restored, AUTOSAVE_SLOT,
-    DEFAULT_SLOT, SAVE_VERSION,
+    fmt_exact, read_save, save_scene_of, saves_dir_in, validate_slot, write_save, DirSaves,
+    MemSaves, Restored, SaveStore, AUTOSAVE_SLOT, DEFAULT_SLOT, SAVE_VERSION,
 };
 pub use sim::{simulate, simulate_with_inputs, step, InputScript};
 pub use types::*;

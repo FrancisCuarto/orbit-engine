@@ -296,6 +296,20 @@ When loading against a modified scene, entries that refer to entities, variables
 no longer in the scene are skipped and counted (`skipped`). Any other malformed line fails the
 load with the line number and leaves the world unchanged.
 
+**Order after each tick** (fixed, handled between ticks by the runner):
+1. **Save**, if requested this tick: saves the world in its current scene, without any pending
+   `goto`, emitting `saved(<slot>)`.
+2. **Load**, if requested this tick: on success, replaces the world, discards any pending
+   `goto`, and emits `loaded(<slot> <scene>)` (or `loaded(<slot> <scene> skipped=<n>)` when
+   `n > 0`). On failure (empty slot, broken file, missing scene), leaves the world unchanged,
+   emits `failed(load...: <reason>)`, and continues to step 3.
+3. **Scene change** (`goto`), only while the game status is `playing`.
+4. **Autosave**: if step 3 changed the scene and `proyecto.orbit` enables `autosave`, saves
+   the new scene (at tick 0) to slot `auto`, emitting `saved(auto)`.
+
+Steps 1 and 2 still run when the game is `won` or `lost`. Each save or load failure reports
+`failed(save...: <reason>)` or `failed(load...: <reason>)` without stopping the game.
+
 ## 4. Atomic Patches (`apply_patch`)
 AI agents modify the world using atomic one-line commands (or multi-line patch batches):
 - **Add entity:** `e <id> @<primitive>(...) at(...) ...`

@@ -476,11 +476,21 @@ pub enum SimEvent {
     Dead {
         entity: String,
     },
-    /// A rule action could not run (the rule is named by its event).
     /// The game moved to another scene (`goto`).
     SceneChanged {
         scene: String,
     },
+    /// The game was saved to `slot` (`save` or project `autosave`).
+    GameSaved {
+        slot: String,
+    },
+    /// The game was loaded from `slot` into `scene` (`load`).
+    GameLoaded {
+        slot: String,
+        scene: String,
+        skipped: u32,
+    },
+    /// A rule action could not run (the rule is named by its event or action).
     ActionFailed {
         rule: String,
         msg: String,
