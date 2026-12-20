@@ -50,6 +50,8 @@ class Config:
     sesiones_suscripcion_por_dia: int
     max_sin_promocionar: int
     repo: str
+    # Keep working until the current feature's issues are all merged (ignores tareas_por_dia).
+    hasta_funcionalidad: bool = False
 
 
 def _default_claude_role() -> RoleConfig:
@@ -218,6 +220,7 @@ def load_config(path: Path | None = None) -> Config:
         sesiones_suscripcion_por_dia=_read_int(data, "sesiones_suscripcion_por_dia", 4),
         max_sin_promocionar=_read_int(data, "max_sin_promocionar", 5),
         repo=_read_str(data, "repo", _DEFAULT_REPO),
+        hasta_funcionalidad=bool(data.get("hasta_funcionalidad", False)),
     )
     _require_claude(cfg.planificador, "planificador")
     _require_claude(cfg.revisor, "revisor")

@@ -2,10 +2,15 @@
 # Copia este archivo a ~/.config/orbit-auto/config.toml para personalizarlo.
 
 # Franja horaria (HH:MM-HH:MM) en la que se pueden lanzar sesiones nuevas.
+# Puede cruzar la medianoche, por ejemplo "19:00-07:00".
 horario = "02:00-07:00"
 
 # Número máximo de issues implementados por noche.
 tareas_por_dia = 3
+
+# true: el turno sigue hasta integrar todos los issues de la funcionalidad en curso
+# (ignora tareas_por_dia) y termina ahí. Para cuando lo que queda necesita tu ayuda.
+hasta_funcionalidad = false
 
 # Límite de turnos del trabajador en cada sesión (si el motor lo admite).
 turnos_por_tarea = 80

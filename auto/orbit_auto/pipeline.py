@@ -39,6 +39,7 @@ _NOTE_MAX = 500
 _DIFF_MAX = 60_000
 # A PR that touches the system's own rules is never merged unattended.
 _PROTECTED_PATHS = ("auto/", ".github/", "CLAUDE.md", "CONTRIBUTING.md")
+FEATURE_TASK_CAP = 20  # safety cap on issues per run in feature mode
 _BRANCH_ISSUE_RE = re.compile(r"^feature/auto-(\d+)-")
 
 Engine = Callable[..., SessionResult]
@@ -140,16 +141,29 @@ def _night_body(ctx: _Ctx, url: str) -> None:
     # Issues attempted today come from the saved state, so a second run the same day
     # does not get a fresh budget.
     tried = {s.issue for s in st.sesiones if s.papel == "trabajador" and s.issue}
-    while in_window(ctx.now(), cfg) and len(tried) < cfg.tareas_por_dia:
+    limit = FEATURE_TASK_CAP if cfg.hasta_funcionalidad else cfg.tareas_por_dia
+    while in_window(ctx.now(), cfg) and len(tried) < limit:
         busy = tried | _issues_with_open_pr(ctx)
         issues = [i for i in gh.list_auto_issues(ctx.runner, ctx.repo) if i.number not in busy]
         issue = gh.next_ready(issues, ctx.runner, ctx.repo)
         if issue is None:
-            if _plan(ctx):
+            if not cfg.hasta_funcionalidad and _plan(ctx):
                 continue
             break
         tried.add(issue.number)
         _process_issue(ctx, issue)
+    if cfg.hasta_funcionalidad:
+        _feature_note(ctx)
+
+
+def _feature_note(ctx: _Ctx) -> None:
+    left = gh.list_auto_issues(ctx.runner, ctx.repo)
+    stuck = [x["issue"] for x in ctx.st.necesita_humano]
+    name = ctx.st.funcionalidad or "la funcionalidad"
+    if not left and not stuck:
+        _note(ctx.st, f"✅ {name} completa: todos sus issues están integrados en develop.")
+    else:
+        _note(ctx.st, f"El turno paró con {len(left) + len(stuck)} issues de {name} sin terminar.")
 
 
 # --- budget and sessions -------------------------------------------------------
@@ -467,6 +481,10 @@ def _review_waiting_prs(ctx: _Ctx) -> None:
             if pending is not None:
                 _create_issues(ctx, pending)
                 _pending_path(ctx, int(pr["number"])).unlink(missing_ok=True)
+            elif branch.startswith("feature/auto-plan-"):
+                # Its issue list was lost: let the planner split the merged plan again today.
+                ctx.st.planificador_usado = 0
+                ctx.save()
             elif number:
                 _merged(ctx, int(pr["number"]), number, issue.title,
                         _pr_resumen(str(pr.get("body", ""))))
@@ -531,6 +549,7 @@ def _plan(ctx: _Ctx) -> bool:
 
 
 def _create_issues(ctx: _Ctx, plan: dict) -> bool:
+    ctx.st.funcionalidad = str(plan.get("funcionalidad", ""))
     numbers: list[int] = []
     for item in plan.get("issues", []):
         deps = [numbers[i] for i in item.get("depende_de", []) if 0 <= i < len(numbers)]

@@ -55,6 +55,7 @@ class DayState:
     notas: list[str] = field(default_factory=list)
     eventos: list[str] = field(default_factory=list)
     sesiones_suscripcion: int = 0
+    funcionalidad: str = ""  # feature whose issues were last created
 
 
 def _day_file(dir: Path, fecha: str) -> Path:
@@ -100,6 +101,7 @@ def load_day(dir: Path, fecha: str) -> DayState:
         trabajando_en=str(data.get("trabajando_en", "")),
         notas=list(data.get("notas", [])),
         eventos=list(data.get("eventos", [])),
+        funcionalidad=str(data.get("funcionalidad", "")),
         sesiones_suscripcion=int(data.get("sesiones_suscripcion", 0)),
     )
 
@@ -133,9 +135,12 @@ def save_day(dir: Path, st: DayState) -> None:
 
 
 def in_window(now: datetime, cfg: Config) -> bool:
-    """Return True when now falls within [cfg.horario_inicio, cfg.horario_fin)."""
+    """Return True when now falls within [cfg.horario_inicio, cfg.horario_fin), which may cross midnight."""
     current = now.time().replace(tzinfo=None)
-    return cfg.horario_inicio <= current < cfg.horario_fin
+    start, end = cfg.horario_inicio, cfg.horario_fin
+    if start <= end:
+        return start <= current < end
+    return current >= start or current < end  # the window crosses midnight
 
 
 class RunLock:
