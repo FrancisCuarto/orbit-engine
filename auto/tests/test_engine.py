@@ -87,8 +87,9 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(cmd[effort_idx + 1], "high")
         fmt_idx = cmd.index("--output-format")
         self.assertEqual(cmd[fmt_idx + 1], "json")
-        self.assertIn("--mode", cmd)
-        self.assertEqual(cmd[cmd.index("--mode") + 1], "accept-edits")
+        # Unattended sessions must be able to run cargo and git commit (accept-edits cannot).
+        self.assertIn("--dangerously-skip-permissions", cmd)
+        self.assertNotIn("--mode", cmd)
         self.assertEqual(cmd[cmd.index("--print-timeout") + 1], "30m")
         self.assertIn("--disable-slash-commands", cmd)
         self.assertNotIn("--json-schema", cmd)
@@ -251,6 +252,11 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(cmd[cmd.index("--output-format") + 1], "json")
         self.assertIn("--max-turns", cmd)
         self.assertEqual(cmd[cmd.index("--permission-mode") + 1], "acceptEdits")
+        allowed = cmd[cmd.index("--allowedTools") + 1]
+        for tool in ("Bash(cargo:*)", "Bash(git add:*)", "Bash(git commit:*)", "Read", "Edit", "Write"):
+            self.assertIn(tool, allowed)
+        self.assertNotIn("git push", allowed)
+        self.assertNotIn("Bash(gh", allowed)
         self.assertIn("--strict-mcp-config", cmd)
 
     def test_extracts_last_json_block_without_schema(self) -> None:

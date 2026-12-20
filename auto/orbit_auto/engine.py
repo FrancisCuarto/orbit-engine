@@ -145,8 +145,10 @@ def _build_agy_command(
         [
             "--output-format",
             "json",
-            "--mode",
-            "accept-edits",
+            # accept-edits cannot run shell commands, and the implementer must run cargo and
+            # git commit. Safety comes from the isolated worktree: the session has no gh and
+            # the orchestrator (not the AI) pushes, opens PRs and merges.
+            "--dangerously-skip-permissions",
             "--print-timeout",
             f"{timeout_min}m",
             "--disable-slash-commands",
@@ -155,6 +157,17 @@ def _build_agy_command(
     if schema_path is not None:
         cmd.extend(["--json-schema", str(schema_path)])
     return cmd
+
+
+_CLAUDE_ALLOWED_TOOLS = " ".join(
+    [
+        "Read", "Edit", "Write", "Glob", "Grep",
+        "Bash(cargo:*)",
+        "Bash(git add:*)", "Bash(git commit:*)", "Bash(git status:*)",
+        "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)",
+        "Bash(ls:*)", "Bash(cat:*)",
+    ]
+)
 
 
 def _build_claude_command(role: RoleConfig, prompt: str) -> list[str]:
@@ -170,6 +183,8 @@ def _build_claude_command(role: RoleConfig, prompt: str) -> list[str]:
         str(_DEFAULT_CLAUDE_MAX_TURNS),
         "--permission-mode",
         "acceptEdits",
+        "--allowedTools",
+        _CLAUDE_ALLOWED_TOOLS,
         "--strict-mcp-config",
     ]
 
