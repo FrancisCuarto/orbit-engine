@@ -128,6 +128,8 @@ class FakeGitHub:
             return ok(json.dumps([{"databaseId": 99}]))
         if sub == ["run", "view"]:
             return ok("error: test failed on windows\n")
+        if sub == ["run", "rerun"]:
+            return ok()
         raise AssertionError(f"FakeGitHub: unexpected {args!r}")
 
 
@@ -294,12 +296,40 @@ class PipelineTests(unittest.TestCase):
 
     def test_ci_failure_gets_log_and_correction(self) -> None:
         self.gh.add_issue("A")
-        self.gh.checks = [1, 0]
+        self.gh.checks = [1, 1, 0]  # fails, fails again after the rerun, then passes
         self.cfg = replace(self.cfg, tareas_por_dia=1)
         self.run_day()
         self.assertTrue(self.gh_calls("run", "view"))
         self.assertIn("correccion", [c[0] for c in self.engine.calls])
         self.assertEqual(len(self.gh.merged), 1)
+
+    def test_ci_flake_is_rerun_once_without_correction(self) -> None:
+        self.gh.add_issue("A")
+        self.gh.checks = [1, 0]  # a random crash on one runner, green on the rerun
+        self.cfg = replace(self.cfg, tareas_por_dia=1)
+        self.run_day()
+        self.assertTrue(self.gh_calls("run", "rerun"))
+        self.assertNotIn("correccion", [c[0] for c in self.engine.calls])
+        self.assertEqual(len(self.gh.merged), 1)
+
+    def test_no_new_plan_while_a_plan_pr_is_open(self) -> None:
+        self.gh.prs[50] = {"number": 50, "title": "docs: diseño y plan de F8", "body": "",
+                           "headRefName": "feature/auto-plan-2026-12-20", "state": "OPEN",
+                           "labels": [{"name": "auto"}, {"name": "necesita-humano"}]}
+        self.run_day()
+        self.assertNotIn("planificador", [c[0] for c in self.engine.calls])
+
+    def test_plan_branch_does_not_reuse_an_existing_name(self) -> None:
+        subprocess.run(["git", "push", "-q", self.url, "HEAD:refs/heads/feature/auto-plan-2026-12-21"],
+                       cwd=self.cfg.clon, check=True)
+        plan = {"funcionalidad": "F1", "diseno": "d", "plan": "p",
+                "issues": [{"titulo": "Uno", "cuerpo": "c", "depende_de": []}]}
+        self.engine.push("planificador", _ok(plan))
+        self.cfg = replace(self.cfg, tareas_por_dia=0)
+        self.run_day()
+        heads = [p["headRefName"] for p in self.gh.prs.values()]
+        self.assertEqual(len(heads), 1)
+        self.assertNotEqual(heads[0], "feature/auto-plan-2026-12-21")
 
     def test_limit_hit_stops_day(self) -> None:
         self.gh.add_issue("A")

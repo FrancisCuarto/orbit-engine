@@ -279,8 +279,12 @@ def _ci_and_review(
 
     Returns merged | waiting | human | owner.
     """
+    rerun = False
     while True:
         if not gh.wait_checks(ctx.runner, ctx.repo, pr):
+            if not rerun and _rerun_failed(ctx, branch):
+                rerun = True  # runners crash at random (GPU tests); give CI one more try
+                continue
             problem = "Fallaron las comprobaciones de GitHub (CI):\n" + _ci_log(ctx, branch)
         else:
             if _touches_protected(ctx, wt):
@@ -356,12 +360,27 @@ def _label_pr(ctx: _Ctx, pr: int, label: str) -> None:
                    timeout=120)
 
 
-def _ci_log(ctx: _Ctx, branch: str) -> str:
+def _last_run(ctx: _Ctx, branch: str) -> int | None:
     res = ctx.runner.run(["gh", "run", "list", "--branch", branch, "--limit", "1",
                           "--json", "databaseId", "--repo", ctx.repo], timeout=120)
     try:
-        run_id = json.loads(res.stdout)[0]["databaseId"]
+        return int(json.loads(res.stdout)[0]["databaseId"])
     except (ValueError, LookupError, TypeError):
+        return None
+
+
+def _rerun_failed(ctx: _Ctx, branch: str) -> bool:
+    run_id = _last_run(ctx, branch)
+    if run_id is None:
+        return False
+    res = ctx.runner.run(["gh", "run", "rerun", str(run_id), "--failed", "--repo", ctx.repo],
+                         timeout=120)
+    return res.code == 0
+
+
+def _ci_log(ctx: _Ctx, branch: str) -> str:
+    run_id = _last_run(ctx, branch)
+    if run_id is None:
         return "(no se pudo leer el registro de la CI)"
     log = ctx.runner.run(["gh", "run", "view", str(run_id), "--log-failed",
                           "--repo", ctx.repo], timeout=300)
@@ -466,6 +485,8 @@ def _plan(ctx: _Ctx) -> bool:
     st = ctx.st
     if st.planificador_usado >= ctx.cfg.planificador_por_dia:
         return False
+    if any(str(p.get("headRefName", "")).startswith("feature/auto-plan-") for p in _open_auto_prs(ctx)):
+        return False  # its issues come when that docs PR merges
     role, motivo = _pick(ctx, ctx.cfg.planificador)
     if role is None:
         _note(st, f"No se planificó: {motivo}")
@@ -474,7 +495,7 @@ def _plan(ctx: _Ctx) -> bool:
     st.planificador_usado += 1
     st.trabajando_en = "la planificación de la siguiente funcionalidad"
     ctx.save()
-    branch = f"feature/auto-plan-{st.fecha}"
+    branch = f"feature/auto-plan-{st.fecha}-{ctx.now():%H%M}"  # unique even if one is still open
     wt = git_ops.new_worktree(ctx.runner, ctx.cfg.clon, branch)
     try:
         prompt = render_prompt("planificador", roadmap=_read(wt / ROADMAP_PATH),
@@ -545,7 +566,7 @@ def _godot_review(ctx: _Ctx) -> None:
     st.godot_hecho = True
     st.trabajando_en = "la comparación de la hoja de ruta con Godot"
     ctx.save()
-    branch = f"feature/auto-godot-{st.fecha}"
+    branch = f"feature/auto-godot-{st.fecha}-{ctx.now():%H%M}"
     wt = git_ops.new_worktree(ctx.runner, ctx.cfg.clon, branch)
     try:
         prompt = render_prompt("godot", roadmap=_read(wt / ROADMAP_PATH))
