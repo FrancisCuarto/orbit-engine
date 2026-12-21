@@ -572,6 +572,7 @@ impl StudioState {
             return;
         };
         let dirty = self.session.is_dirty();
+        let has_file = self.scene_path.is_some();
         let world = self.session.world_mut();
         let wanted_goto = world.logic.goto.as_ref().map(|g| g.scene.clone());
         let events = after_tick(world, folder, self.saves.as_mut());
@@ -614,7 +615,12 @@ impl StudioState {
                     camera_changed = true;
                 }
                 SimEvent::ActionFailed { rule, msg } => {
-                    messages.push(format_play_failure(&rule, &msg, wanted_goto.as_deref()));
+                    messages.push(format_play_failure(
+                        &rule,
+                        &msg,
+                        wanted_goto.as_deref(),
+                        has_file,
+                    ));
                 }
                 _ => {}
             }
@@ -1654,9 +1660,12 @@ fn make_saves(folder: Option<&FolderView>) -> Box<dyn SaveStore> {
     Box::new(MemSaves::default())
 }
 
-fn format_play_failure(rule: &str, msg: &str, wanted_goto: Option<&str>) -> String {
+fn format_play_failure(rule: &str, msg: &str, wanted_goto: Option<&str>, has_file: bool) -> String {
     if rule == "save" || rule.starts_with("save(") {
-        if msg.contains("save the scene first") {
+        // A saved scene has no game scene name only when its file name is not a valid one.
+        if msg.contains("save the scene first") && has_file {
+            "Cambia el nombre del archivo de la escena (solo letras sin acentos, números, _ o -) para poder guardar la partida".to_string()
+        } else if msg.contains("save the scene first") {
             "Guarda la escena para poder guardar la partida".to_string()
         } else {
             format!("No se pudo guardar la partida: {msg}")
@@ -2127,6 +2136,20 @@ mod tests {
     }
 
     #[test]
+    fn play_with_bad_file_name_asks_to_rename() {
+        let dir = scene_dir("bad-name");
+        let a = dir.join("nivel 1.dsl");
+        std::fs::write(&a, "scene a mode=2d\non start -> save\n").unwrap();
+        let mut state = StudioApp::new(Some(a)).state;
+        state.step_once();
+        assert!(
+            state.scene_status.contains("Cambia el nombre del archivo"),
+            "{}",
+            state.scene_status
+        );
+    }
+
+    #[test]
     fn play_save_load_messages_dirty_autosave_and_clear() {
         let dir = scene_dir("save-msgs");
         let a = dir.join("a.dsl");
@@ -2244,6 +2267,7 @@ mod tests {
             "(con la escena guardada en disco: guarda para incluir tus últimos cambios)",
             "Guarda la escena para poder guardar la partida",
             "Guarda la escena para poder cargar la partida",
+            "Cambia el nombre del archivo de la escena (solo letras sin acentos, números, _ o -) para poder guardar la partida",
             "Guardar la partida al cambiar de escena",
             "Partidas guardadas: 1, auto",
             "Todavía no hay partidas guardadas",
