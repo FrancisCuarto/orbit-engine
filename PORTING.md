@@ -3,7 +3,8 @@
 Godot reference: `third_party/godot/` (4.8-stable). Rules: `CLAUDE.md` → "Porting from Godot".
 States: `[ ]` pending · `[x]` done · `[!]` blocked (with reason)
 Format: `- [ ] <id> — <Godot paths> — deps: <comma-separated ids or —> — <notes>`
-The agent takes the FIRST `[ ]` whose deps are all `[x]`.
+The agent takes the FIRST `[ ]` whose deps are all `[x]`. To reject a port, close its PR
+without merging (the task is then skipped) or mark it `[!]` with the reason.
 Each task lands as `crates/motor-core/src/algo/<id after the dot>.rs` + tests in
 `crates/motor-core/tests/algo_tests.rs`. "Feeds" names the roadmap feature
 (`docs/superpowers/specs/2026-12-18-godot-parity-roadmap.md`) that will wire it in.

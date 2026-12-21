@@ -124,6 +124,6 @@ really ran when you touch rendering.
   `// Adapted from Godot Engine (MIT): <original path>. See LICENSES/godot-LICENSE.txt`
   (plus the extra notice in `LICENSES/` when the task names one).
 - Nothing from `third_party/godot/thirdparty/` unless its licence notice is already in `LICENSES/`.
-- Automated port runs must not touch `CLAUDE.md`, `AGENTS.md`, `.claude/`, `.agents/`,
+- Automated port runs must not touch `CLAUDE.md`, `AGENTS.md`, `.gitmodules`, `.claude/`, `.agents/`,
   `scripts/`, `.github/`, `auto/`, `LICENSES/` or `third_party/`, nor delete or weaken tests.
   If one of those needs a change, say so in the PR.

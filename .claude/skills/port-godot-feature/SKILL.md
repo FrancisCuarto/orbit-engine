@@ -8,15 +8,19 @@ description: Ports the next pending task in PORTING.md from Godot (third_party/g
 ONE task per run. If a step can't be met, stop and report why.
 
 ## 0. Prepare
-- `git fetch origin`, then `git reset -q --hard && git clean -fdq` (this worktree belongs to the
-  automation; leftovers are from a crashed run; ignored files such as graphs stay).
+- `git fetch origin`, then `git rebase --abort; git merge --abort; git reset -q --hard && git clean -fdq`
+  (errors from the aborts are fine; this worktree belongs to the automation, leftovers are from a
+  crashed run; ignored files such as graphs stay).
+- An open PR labelled `godot-port` (and not `godot-port-blocked`) is left from a crashed run:
+  `gh pr checkout <n>`, follow `review-merge-pr` with it, and finish. No new task this run.
 - `bash scripts/godot-ref.sh` (no-op when the submodule and its graph exist).
 - No `graphify-out/graph.json` at the root? `graphify update .` (AST only).
 
 ## 1. Pick the task
 - Read `origin/develop:PORTING.md`. Take the first `- [ ]` whose deps are all `[x]`.
-  Skip a task whose `port/<id>` PR was closed without merging (`gh pr list --head port/<id>
-  --state closed`): a human rejected it. None left? Finish with no changes and say so.
+  Skip a task whose `port/<id>` PR was closed without merging (non-empty
+  `gh pr list --head port/<id> --state closed --json mergedAt --jq '.[]|select(.mergedAt==null)'`):
+  a human rejected it. None left? Finish with no changes and say so.
 - `git switch -C port/<id> origin/develop`.
 
 ## 2. Understand Godot
@@ -54,5 +58,5 @@ ONE task per run. If a step can't be met, stop and report why.
   merged or left for a human.
 
 ## Forbidden
-Touching `CLAUDE.md`, `AGENTS.md`, `.claude/`, `.agents/`, `scripts/`, `.github/`, `auto/`,
+Touching `CLAUDE.md`, `AGENTS.md`, `.gitmodules`, `.claude/`, `.agents/`, `scripts/`, `.github/`, `auto/`,
 `LICENSES/`, `third_party/`; deleting or weakening tests; merging any other way than `review-merge-pr`.

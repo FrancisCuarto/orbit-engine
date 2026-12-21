@@ -9,7 +9,7 @@ Input: PR number `<n>` (base must be `develop`). Never merge into `stage` or `ma
 
 ## 1. Hard gates (no AI)
 - `gh pr view <n> --json baseRefName --jq .baseRefName` must print `develop`.
-- Path gate: `git fetch -q origin && git diff --no-renames --name-only origin/develop...origin/$(gh pr view <n> --json headRefName --jq .headRefName) | grep -E '^(CLAUDE\.md|AGENTS\.md|\.claude/|\.agents/|scripts/|\.github/|auto/|LICENSES/|third_party/)'`
+- Path gate: `git fetch -q origin && git diff --no-renames --name-only origin/develop...origin/$(gh pr view <n> --json headRefName --jq .headRefName) | grep -E '^(CLAUDE\.md|AGENTS\.md|\.gitmodules|\.gitattributes|\.claude/|\.agents/|scripts/|\.github/|auto/|LICENSES/|third_party/)'`
   must print nothing. Otherwise stop: go to "Leave for a human".
 
 ## 2. Independent review
@@ -28,7 +28,8 @@ Spawn a subagent with the Agent tool (`subagent_type: agent-skills:code-reviewer
 - `APPROVE`: post the verdict as a PR comment (`gh pr comment <n> --body ...`).
 
 ## 3. CI
-- Wait until `gh pr checks <n>` lists checks (retry every 30 s, up to 5 min), then
+- Wait until `gh pr checks <n>` lists checks (retry every 30 s, up to 5 min; none by then →
+  "Leave for a human"), then
   `gh pr checks <n> --watch --fail-fast`. If it fails, read `gh run view <run-id> --log-failed`.
   Known Linux flake: a `motor-render` test process killed by a signal with no failed test.
   Then rerun once (`gh run rerun <run-id> --failed`) and watch again.
@@ -38,7 +39,8 @@ Spawn a subagent with the Agent tool (`subagent_type: agent-skills:code-reviewer
 - Run both hard gates (step 1) again on the final head, then `gh pr merge <n> --squash`
   (subject = PR title). Keep the branch on the remote.
 - Merge refused because develop moved: `git fetch origin && git rebase origin/develop`,
-  `git push --force-with-lease`, back to step 3. Once only.
+  `git push --force-with-lease`, back to step 3. Once only. If the rebase conflicts:
+  `git rebase --abort` and "Leave for a human".
 - Reply with the PR link and "merged".
 
 ## Leave for a human
