@@ -13,9 +13,10 @@ rejected=$(gh pr list --label godot-port --state closed --limit 500 --json headR
 # Same rule as the skill: some `[ ]` task whose deps are all `[x]`.
 awk -v rej=" $rejected " '
   /^- \[x\] /{done[$3]=1}
-  /^- \[ \] / && match($0, /deps: [^ ,]+(, [^ ,]+)*/){id[++n]=$4; deps[n]=substr($0, RSTART+6, RLENGTH-6)}
+  /^- \[ \] / && /deps: /{d=$0; sub(/.*deps: /, "", d); sub(/ — .*/, "", d); gsub(/ /, "", d)
+                       id[++n]=$4; deps[n]=d}
   END{for(i=1;i<=n;i++){if(index(rej, " " id[i] " ")) continue
-        k=split(deps[i],a,", "); ok=1
+        k=split(deps[i],a,","); ok=1
         for(j=1;j<=k;j++) if(a[j]!="—" && !(a[j] in done)) ok=0
         if(ok) exit 0}
       exit 1}' <<<"$(git show origin/develop:PORTING.md 2>/dev/null)" || { echo "No task ready"; exit 1; }
