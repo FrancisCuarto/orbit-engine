@@ -1,6 +1,6 @@
 ---
 name: port-godot-feature
-description: Ports the next pending task in PORTING.md from Godot (third_party/godot) into Orbit Engine, with its tests, and opens a PR into develop. Use when asked to port or implement something from Godot, or in the scheduled porting automation.
+description: Ports the next pending task in PORTING.md from Godot (third_party/godot) into Orbit Engine, with its tests, opens a PR into develop and merges it after an independent review and green CI. Use when asked to port or implement something from Godot, or in the scheduled porting automation.
 ---
 
 # Port one Godot task
@@ -39,15 +39,18 @@ ONE task per run. If a step can't be met, stop and report why.
   task). Test first, red then green.
 - Run `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
   `cargo test --workspace`. Up to 3 fix attempts.
-- Still failing: revert the code, mark the task `[!] … — blocked: <reason>`, and open the PR
-  with only that change and labels `godot-port` and `godot-port-blocked`.
+- Still failing: revert the code, mark the task `[!] … — blocked: <reason>`, and deliver
+  (step 6) only that change, titled `port(<id>): blocked — <reason>`, so the backlog moves on.
 
 ## 6. Deliver
 - Mark the task `[x]`; add new sub-tasks as `[ ]` if they came up (respect deps order).
 - Commit `port(<id>): <summary>`, `git push -u origin port/<id>`, then
   `gh pr create --base develop --label godot-port --title "port(<id>): <summary>" --body "<what was ported, what was left out and why, which tests were ported>"`.
-- Reply with the PR link.
+
+## 7. Review and merge
+- Follow the skill `review-merge-pr` with this PR. Reply with the PR link and whether it was
+  merged or left for a human.
 
 ## Forbidden
 Touching `CLAUDE.md`, `AGENTS.md`, `.claude/`, `.agents/`, `scripts/`, `.github/`, `auto/`,
-`LICENSES/`, `third_party/`; deleting or weakening tests; merging the PR.
+`LICENSES/`, `third_party/`; deleting or weakening tests; merging any other way than `review-merge-pr`.

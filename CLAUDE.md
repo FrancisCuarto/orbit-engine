@@ -86,7 +86,8 @@ really ran when you touch rendering.
 - `feature/*`, `fix/*` or `docs/*` branches from `develop`; PR into `develop`; then
   `develop` → `stage` → `main`. Never commit directly to `develop`, `stage` or `main`.
 - Merging and promotions need the repository owner's OK, except the automatic merges into
-  `develop` made by `auto/` (see `auto/README.md`); `stage` and `main` always need it.
+  `develop` made by `auto/` (see `auto/README.md`) and by the skill `review-merge-pr`
+  (Godot ports and the weekly audit); `stage` and `main` always need it.
 - Conventional commit subjects: `feat(studio): …`, `fix(core): …`, `docs: …`.
 - Designs and implementation plans go in `docs/superpowers/specs/` and `docs/superpowers/plans/`.
 
@@ -111,7 +112,8 @@ really ran when you touch rendering.
 
 - `third_party/godot/` is a read-only reference, pinned to a stable tag (submodule; set up
   with `bash scripts/godot-ref.sh`). The backlog is `PORTING.md`; skill `port-godot-feature`
-  ports one task per run, one PR (into `develop`) per task.
+  ports one task per run, one PR (into `develop`) per task, merged by `review-merge-pr` after
+  an independent subagent review and green CI. Label `godot-port-blocked` = needs a human.
 - Port small, self-contained algorithms, never subsystems. Adapt, don't translate: no
   Object/ClassDB, Variant, signals, Ref or bindings; plain Rust types and glam. Keep it
   deterministic (no HashMap iteration order, no clocks, seeded randomness only).
