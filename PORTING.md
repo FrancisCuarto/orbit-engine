@@ -20,7 +20,7 @@ servers (crates, F12/F2); Clipper-based polygon ops in `geometry_2d.cpp` (Boost 
 - [x] math.rng — core/math/random_pcg.h, core/math/random_pcg.cpp, thirdparty/misc/pcg.h — deps: — — seeded PCG32: randi, randf, randf_range, randi_range, randfn; extra notice: LICENSES/pcg-LICENSE.txt; tests: tests/core/math/test_random_number_generator.cpp; feeds roadmap 1.2 (seeded randomness)
 
 ## Geometry
-- [ ] geom.geometry2d — core/math/geometry_2d.h, core/math/geometry_2d.cpp — deps: math.funcs — segment intersection, closest points, point in polygon/triangle, polygon area/clockwise, segment–circle; no Clipper ops; tests: tests/core/math/test_geometry_2d.cpp
+- [x] geom.geometry2d — core/math/geometry_2d.h, core/math/geometry_2d.cpp — deps: math.funcs — segment intersection, closest points, point in polygon/triangle, polygon area/clockwise, segment–circle; no Clipper ops; tests: tests/core/math/test_geometry_2d.cpp
 - [ ] geom.triangulate — core/math/triangulate.h, core/math/triangulate.cpp — deps: geom.geometry2d — ear clipping for simple polygons; feeds F15/F16
 
 ## Navigation
