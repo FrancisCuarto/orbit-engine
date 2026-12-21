@@ -1,6 +1,6 @@
 ---
 name: review-merge-pr
-description: Has an independent subagent review an automated PR into develop and, if it approves and CI is green, squash-merges it. Use at the end of the port-godot-feature skill and of the weekly ponytail audit, never for PRs into stage or main.
+description: Has an independent subagent review an automated PR into develop and, if it approves and CI is green, squash-merges it. Use at the end of the port-godot-feature and develop-orbit-feature skills and of the weekly ponytail audit, never for PRs into stage or main.
 ---
 
 # Review and merge an automated PR
@@ -23,6 +23,13 @@ Spawn a subagent with the Agent tool (`subagent_type: agent-skills:code-reviewer
 > `PORTING.md`, check just that: no code left behind and a concrete reason. Only report real defects. First line of your reply:
 > `VERDICT: APPROVE` or `VERDICT: CHANGES`, then one line per defect (`file:line — problem`).
 
+For a PR labelled `auto` (skill `develop-orbit-feature`) use instead: check against `CLAUDE.md`,
+section 1 of `docs/superpowers/specs/2026-12-18-godot-parity-roadmap.md` and the issue the PR
+closes (`gh issue view <issue>`): its exact signatures and acceptance tests exist and pass, DSL
+parser/serializer/patch/docs changed together, determinism, no jargon in Studio's Spanish UI,
+nothing that needs the dev machine, minimal code, nothing outside the issue. A plan-only PR:
+design and plan are coherent with the roadmap and every issue it created is self-contained.
+
 - `CHANGES`: fix each defect, rerun fmt/clippy/tests, push, and review again with a NEW
   subagent. At most 2 fix rounds; still `CHANGES` → "Leave for a human".
 - `APPROVE`: post the verdict as a PR comment (`gh pr comment <n> --body ...`).
@@ -44,5 +51,5 @@ Spawn a subagent with the Agent tool (`subagent_type: agent-skills:code-reviewer
 - Reply with the PR link and "merged".
 
 ## Leave for a human
-`gh pr edit <n> --add-label godot-port-blocked`, comment why (gate, last verdict or CI error),
-don't merge. The open PR pauses the porting automation until a human acts.
+`gh pr edit <n> --add-label godot-port-blocked` (`necesita-humano` for a PR labelled `auto`), comment why (gate, last verdict or CI error),
+don't merge. The open PR pauses its automation until a human acts.

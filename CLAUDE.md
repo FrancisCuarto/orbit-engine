@@ -87,7 +87,9 @@ really ran when you touch rendering.
   `develop` → `stage` → `main`. Never commit directly to `develop`, `stage` or `main`.
 - Merging and promotions need the repository owner's OK, except the automatic merges into
   `develop` made by `auto/` (see `auto/README.md`) and by the skill `review-merge-pr`
-  (Godot ports and the weekly audit); `stage` and `main` always need it.
+  (Godot ports, the weekly audit and the hourly Orca automation "Desarrollo continuo de Orbit
+  Engine", skill `develop-orbit-feature`, which only runs while `scripts/orca-quota.sh` reports
+  more than 50% left and no `pausa` issue is open); `stage` and `main` always need it.
 - Conventional commit subjects: `feat(studio): …`, `fix(core): …`, `docs: …`.
 - Designs and implementation plans go in `docs/superpowers/specs/` and `docs/superpowers/plans/`.
 
