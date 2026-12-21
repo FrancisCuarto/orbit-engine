@@ -21,6 +21,10 @@ pub trait StudioTools {
     fn scenes(&self) -> Option<&dyn SceneSource> {
         None
     }
+    /// The open scene's file stem (without `.dsl`), so play-tests can `save` and `load`.
+    fn scene_name(&self) -> Option<String> {
+        None
+    }
 }
 
 /// Runs one of the assistant's tools. Scene changes go through the reply's undo group; tests
@@ -39,7 +43,9 @@ pub fn execute_tool(
                 .map_err(|e| format!("patch error: {e}"))
         }),
         "simulate" => {
-            motor_tools::simulate(session.world(), input, tools.scenes()).map(|report| report.text)
+            let scene = tools.scene_name();
+            motor_tools::simulate(session.world(), input, tools.scenes(), scene.as_deref())
+                .map(|report| report.text)
         }
         "get_entity" => motor_tools::get_entity(session.world(), input),
         "probe_spatial" => Ok(motor_tools::probe(session.world())),
@@ -107,7 +113,10 @@ mod tests {
     use motor_core::project::MemSource;
     use serde_json::json;
 
-    struct Folder(MemSource);
+    struct Folder {
+        src: MemSource,
+        scene: Option<String>,
+    }
 
     impl StudioTools for Folder {
         fn capture(&mut self, _world: &World) -> Result<Vec<u8>, String> {
@@ -120,18 +129,24 @@ mod tests {
             None
         }
         fn scenes(&self) -> Option<&dyn SceneSource> {
-            Some(&self.0)
+            Some(&self.src)
+        }
+        fn scene_name(&self) -> Option<String> {
+            self.scene.clone()
         }
     }
 
     #[test]
     fn assistant_play_tests_follow_goto() {
         let a = "scene a mode=2d\non start -> goto(b)";
-        let mut tools = Folder(MemSource {
-            scenes: vec![("a".into(), a.into()), ("b".into(), "scene b".into())],
-            keep: vec![],
-            autosave: false,
-        });
+        let mut tools = Folder {
+            src: MemSource {
+                scenes: vec![("a".into(), a.into()), ("b".into(), "scene b".into())],
+                keep: vec![],
+                autosave: false,
+            },
+            scene: Some("a".into()),
+        };
         let mut session = EditSession::new(parse_dsl(a).unwrap());
         let out = execute_tool("simulate", &json!({"ticks": 3}), &mut session, &mut tools);
         assert!(out.text.contains("scene(b)"), "{}", out.text);
@@ -140,5 +155,23 @@ mod tests {
             "a",
             "the scene itself never changes"
         );
+    }
+
+    #[test]
+    fn assistant_play_tests_save_and_load_in_memory() {
+        let a = "scene a mode=2d\non start -> save\non timer(0.1) -> load";
+        let mut tools = Folder {
+            src: MemSource {
+                scenes: vec![("a".into(), a.into())],
+                keep: vec![],
+                autosave: false,
+            },
+            scene: Some("a".into()),
+        };
+        let mut session = EditSession::new(parse_dsl(a).unwrap());
+        let out = execute_tool("simulate", &json!({"ticks": 10}), &mut session, &mut tools);
+        assert!(!out.is_error, "{}", out.text);
+        assert!(out.text.contains("saved(1)"), "{}", out.text);
+        assert!(out.text.contains("loaded(1 a)"), "{}", out.text);
     }
 }

@@ -353,14 +353,19 @@ and keys `left|right|fwd|back|jump|act` joined by `+` (`act` = interact, E in St
 0-500:right,60-70:jump
 ```
 
-Over MCP, `simulate` always plays a **copy** of the scene: the scene itself never changes, so
-testing again needs no reload. `tries: ["0-599:right", "0-599:right,10-14:jump"]` runs several
-scripts from the same start in one call and returns one line per try. Every result ends with
-where each `+ctrl_basic` entity stopped, e.g. `; end: player pos=(-3,0.5) grounded=true`.
+Over MCP and Studio's assistant, `simulate` always plays a **copy** of the scene: the scene
+itself never changes, so testing again needs no reload, and `save`/`load` use a fresh
+in-memory store per try (without a saved scene folder, pending requests report
+`save(...) not followed` / `load(...) not followed`). `tries: ["0-599:right", "0-599:right,10-14:jump"]`
+runs several scripts from the same start in one call and returns one line per try. Every result
+ends with where each `+ctrl_basic` entity stopped, e.g. `; end: player pos=(-3,0.5) grounded=true`.
+`motor-cli run` also uses in-memory saves by default; pass `--saves <dir>` to persist `.save`
+files across runs.
 
 Rule effects are listed compactly: `var(monedas=3)` (last value only), `destroyed(id)`,
 `spawned(id)`, `interact(a->b)`, `hurt(id 2/3)`, `dead(id)`, `failed(<event>: <reason>)`,
-`scene(<name>)` (moved to another scene).
+`scene(<name>)` (moved to another scene), `saved(<slot>)`, `loaded(<slot> <scene>)` (with
+`skipped=<n>` when entries were skipped).
 `inspect_world_summary` adds ` vars:monedas=2,tiempo=28` and `get_entity` adds ` hp=2/3`
 (and ` invuln` while invulnerable).
 

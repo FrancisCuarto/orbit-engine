@@ -3,7 +3,7 @@ use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
 
 use motor_core::feedback::{assets_dir, feedback_dir};
-use motor_core::project::{DirSource, SceneSource};
+use motor_core::project::{scene_name_for, DirSource, SceneSource};
 use motor_core::{inspect_world_summary, read_scene_file, write_scene_file, World};
 use motor_render::{Camera, MotorRenderer};
 use motor_tools::{base64_encode, require_str, tool_defs, ToolSet};
@@ -232,7 +232,8 @@ impl McpServer {
 
     fn tool_simulate(&mut self, args: &Value) -> Result<String, String> {
         let folder = self.folder.as_ref().map(|f| f as &dyn SceneSource);
-        motor_tools::simulate(&self.world, args, folder).map(|report| report.text)
+        let scene = self.scene_path.as_deref().and_then(scene_name_for);
+        motor_tools::simulate(&self.world, args, folder, scene.as_deref()).map(|report| report.text)
     }
 
     fn tool_get_entity(&self, args: &Value) -> Result<String, String> {
