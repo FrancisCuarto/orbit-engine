@@ -4,9 +4,12 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
-use motor_core::project::{simulate_game, DirSource, MemSource, SceneSource};
+use motor_core::project::{
+    scene_name_for, simulate_game_with_saves, DirSource, MemSource, SceneSource,
+};
 use motor_core::{
-    inspect_world_summary, probe_spatial, read_scene_file, InputScript, PROJECT_FILE,
+    inspect_world_summary, probe_spatial, read_scene_file, DirSaves, InputScript, MemSaves,
+    SaveStore, PROJECT_FILE,
 };
 
 const DEFAULT_DT: f32 = 1.0 / 60.0;
@@ -36,6 +39,9 @@ enum Commands {
         /// Scripted input, e.g. "0-90:right,40-42:right+jump" (keys: left|right|fwd|back|jump|act)
         #[arg(long)]
         inputs: Option<String>,
+        /// Folder for persistent .save files (in-memory by default)
+        #[arg(long)]
+        saves: Option<PathBuf>,
     },
 }
 
@@ -55,11 +61,12 @@ fn main() -> ExitCode {
             file,
             ticks,
             inputs,
-        } => run_scene(&file, ticks, inputs.as_deref()),
+            saves,
+        } => run_scene(&file, ticks, inputs.as_deref(), saves.as_deref()),
     }
 }
 
-fn run_scene(file: &Path, ticks: u32, inputs: Option<&str>) -> ExitCode {
+fn run_scene(file: &Path, ticks: u32, inputs: Option<&str>, saves_dir: Option<&Path>) -> ExitCode {
     let script = match inputs.map(InputScript::parse).transpose() {
         Ok(s) => s.unwrap_or_default(),
         Err(e) => {
@@ -104,13 +111,20 @@ fn run_scene(file: &Path, ticks: u32, inputs: Option<&str>) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    world.logic.scene = scene_name_for(file);
 
     let no_folder = MemSource::default();
     let src: &dyn SceneSource = match &folder {
         Some(f) => f,
         None => &no_folder,
     };
-    let events = simulate_game(&mut world, ticks, DEFAULT_DT, &script, src);
+    let mut mem_saves = MemSaves::default();
+    let mut dir_saves = saves_dir.map(|d| DirSaves::new(d.to_path_buf()));
+    let saves: &mut dyn SaveStore = match &mut dir_saves {
+        Some(ds) => ds,
+        None => &mut mem_saves,
+    };
+    let events = simulate_game_with_saves(&mut world, ticks, DEFAULT_DT, &script, src, saves);
     println!("{}", inspect_world_summary(&world));
     println!(
         "{}",

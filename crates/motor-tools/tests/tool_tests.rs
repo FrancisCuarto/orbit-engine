@@ -97,7 +97,7 @@ fn simulate_reports_the_final_status() {
          on goal -> win\n",
     )
     .unwrap();
-    let report = simulate(&world, &json!({"ticks": 300}), None).unwrap();
+    let report = simulate(&world, &json!({"ticks": 300}), None, None).unwrap();
     assert_eq!(report.status, GameStatus::Won);
     assert!(report.text.starts_with("sim: +"), "{}", report.text);
 }
@@ -117,6 +117,7 @@ fn simulate_leaves_the_scene_unchanged() {
         &world,
         &json!({"ticks": 300, "inputs": "0-299:right"}),
         None,
+        None,
     )
     .unwrap();
     assert_eq!(report.status, GameStatus::Won);
@@ -126,7 +127,7 @@ fn simulate_leaves_the_scene_unchanged() {
 #[test]
 fn simulate_says_where_the_player_ended() {
     let world = parse_dsl(RUNWAY).unwrap();
-    let report = simulate(&world, &json!({"ticks": 10}), None).unwrap();
+    let report = simulate(&world, &json!({"ticks": 10}), None, None).unwrap();
     assert!(
         report.text.contains("player pos=(-3,0.5"),
         "{}",
@@ -141,6 +142,7 @@ fn simulate_runs_several_tries_from_the_same_start() {
     let report = simulate(
         &world,
         &json!({"ticks": 600, "tries": ["0-599:right", "0-599:left", ""]}),
+        None,
         None,
     )
     .unwrap();
@@ -170,11 +172,17 @@ fn simulate_runs_several_tries_from_the_same_start() {
 fn simulate_rejects_bad_tries() {
     let world = parse_dsl(RUNWAY).unwrap();
     let many: Vec<String> = (0..21).map(|_| "0:right".to_string()).collect();
-    let err = simulate(&world, &json!({"ticks": 5, "tries": many}), None).unwrap_err();
+    let err = simulate(&world, &json!({"ticks": 5, "tries": many}), None, None).unwrap_err();
     assert!(err.contains("20"), "{err}");
-    let err = simulate(&world, &json!({"ticks": 5, "tries": ["0-x:right"]}), None).unwrap_err();
+    let err = simulate(
+        &world,
+        &json!({"ticks": 5, "tries": ["0-x:right"]}),
+        None,
+        None,
+    )
+    .unwrap_err();
     assert!(err.contains("try1"), "{err}");
-    let err = simulate(&world, &json!({"ticks": 5, "tries": [3]}), None).unwrap_err();
+    let err = simulate(&world, &json!({"ticks": 5, "tries": [3]}), None, None).unwrap_err();
     assert!(err.contains("tries"), "{err}");
 }
 
@@ -196,6 +204,7 @@ fn simulate_reports_logic_events_compactly() {
     let report = simulate(
         &world,
         &json!({"ticks": 400, "inputs": "2:act,10-399:right"}),
+        None,
         None,
     )
     .unwrap();
@@ -219,7 +228,7 @@ fn simulate_reports_logic_events_compactly() {
 #[test]
 fn simulate_shows_only_the_last_value_of_each_variable() {
     let world = parse_dsl("scene t mode=2d\nvar n=0\non every(0.1) -> add(n 1)\n").unwrap();
-    let report = simulate(&world, &json!({"ticks": 30}), None).unwrap();
+    let report = simulate(&world, &json!({"ticks": 30}), None, None).unwrap();
     assert!(report.text.contains("var(n=5)"), "{}", report.text);
     assert!(!report.text.contains("var(n=4)"), "{}", report.text);
 }
@@ -227,7 +236,7 @@ fn simulate_shows_only_the_last_value_of_each_variable() {
 #[test]
 fn simulate_accepts_the_act_key() {
     let world = parse_dsl(LOGIC).unwrap();
-    assert!(simulate(&world, &json!({"ticks": 5, "inputs": "1:act"}), None).is_ok());
+    assert!(simulate(&world, &json!({"ticks": 5, "inputs": "1:act"}), None, None).is_ok());
     let schema = tool_defs(ToolSet::Mcp)
         .iter()
         .find(|d| d.name == "simulate")
@@ -279,7 +288,7 @@ fn simulate_reports_save_and_load_events() {
     let src = two_scenes("on start -> save\non timer(0.1) -> load");
     let mut world = parse_dsl(&src.scenes[0].1).unwrap();
     world.logic.scene = Some("a".into());
-    let report = simulate(&world, &json!({"ticks": 10}), Some(&src)).unwrap();
+    let report = simulate(&world, &json!({"ticks": 10}), Some(&src), None).unwrap();
     assert!(report.text.contains("saved(1)"), "{}", report.text);
     assert!(report.text.contains("loaded(1 a)"), "{}", report.text);
 
@@ -304,12 +313,13 @@ fn simulate_reports_save_and_load_events() {
 fn simulate_reports_scene_change() {
     let src = two_scenes("on start -> goto(b)");
     let world = parse_dsl(&src.scenes[0].1).unwrap();
-    let report = simulate(&world, &json!({"ticks": 5}), Some(&src)).unwrap();
+    let report = simulate(&world, &json!({"ticks": 5}), Some(&src), None).unwrap();
     assert!(report.text.contains("scene(b)"), "{}", report.text);
     let report = simulate(
         &world,
         &json!({"ticks": 5, "tries": ["", "1:act"]}),
         Some(&src),
+        None,
     )
     .unwrap();
     assert_eq!(
@@ -319,7 +329,7 @@ fn simulate_reports_scene_change() {
         report.text
     );
     // Without the game's folder the change cannot happen, and the summary says why.
-    let report = simulate(&world, &json!({"ticks": 5}), None).unwrap();
+    let report = simulate(&world, &json!({"ticks": 5}), None, None).unwrap();
     assert!(!report.text.contains("scene(b)"), "{}", report.text);
     assert!(
         report.text.contains("goto(b) not followed"),
@@ -334,7 +344,7 @@ fn failed_goto_listed_once() {
         "e suelo @rect(20,1) at(0,0) +static +col\ne heroe @rect(1,1) at(0,1) +dyn +col +ctrl_basic\ne meta @rect(3,3) at(0,1) +goal\non goal -> goto(nada)",
     );
     let world = parse_dsl(&src.scenes[0].1).unwrap();
-    let report = simulate(&world, &json!({"ticks": 30}), Some(&src)).unwrap();
+    let report = simulate(&world, &json!({"ticks": 30}), Some(&src), None).unwrap();
     assert_eq!(
         report.text.matches("failed(goto(nada)").count(),
         1,
@@ -367,5 +377,97 @@ fn project_info_line() {
         "{line}"
     );
     assert!(line.contains("warn: a goto(c): no scene"), "{line}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn simulate_reports_unfollowed_save() {
+    let world = parse_dsl("scene a mode=2d\non start -> save\n").unwrap();
+    let report = simulate(&world, &json!({"ticks": 5}), None, None).unwrap();
+    assert!(
+        report
+            .text
+            .contains("save not followed: save the scene in the game's folder first"),
+        "{}",
+        report.text
+    );
+
+    let custom = parse_dsl("scene a mode=2d\non start -> save(2), load(auto)\n").unwrap();
+    let report = simulate(&custom, &json!({"ticks": 5}), None, None).unwrap();
+    assert!(
+        report
+            .text
+            .contains("save(2) not followed: save the scene in the game's folder first"),
+        "{}",
+        report.text
+    );
+    assert!(
+        report
+            .text
+            .contains("load(auto) not followed: save the scene in the game's folder first"),
+        "{}",
+        report.text
+    );
+
+    let report = simulate(&world, &json!({"ticks": 5, "tries": [""]}), None, None).unwrap();
+    assert!(
+        report
+            .text
+            .contains("save not followed: save the scene in the game's folder first"),
+        "{}",
+        report.text
+    );
+}
+
+#[test]
+fn simulate_uses_scene_name() {
+    let dir = std::env::temp_dir().join(format!("orbit_sim_scene_name_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let dsl = "scene a mode=2d\n\
+               e hero @rect(1,1) at(0,0) +ctrl_basic\n\
+               e altar @rect(1,1) at(0.5,0)\n\
+               on interact(hero altar) -> save\n\
+               on timer(0.1) -> load\n";
+    let simple = "scene a mode=2d\non start -> save\n";
+    std::fs::write(dir.join("a.dsl"), simple).unwrap();
+    let src = DirSource::open(&dir).unwrap();
+
+    let world = parse_dsl(simple).unwrap();
+    assert_eq!(world.logic.scene, None);
+    let report = simulate(&world, &json!({"ticks": 5}), Some(&src), Some("a")).unwrap();
+    assert!(report.text.contains("saved(1)"), "{}", report.text);
+
+    // Each try in `tries` gets a fresh in-memory save store.
+    std::fs::write(dir.join("a.dsl"), dsl).unwrap();
+    let world = parse_dsl(dsl).unwrap();
+    let report = simulate(
+        &world,
+        &json!({"ticks": 10, "tries": ["1:act", ""]}),
+        Some(&src),
+        Some("a"),
+    )
+    .unwrap();
+    let lines: Vec<&str> = report.text.lines().collect();
+    assert_eq!(lines.len(), 2, "{}", report.text);
+    assert!(lines[0].contains("saved(1)"), "{}", lines[0]);
+    assert!(lines[0].contains("loaded(1 a)"), "{}", lines[0]);
+    assert!(
+        lines[1].contains("failed(load: no saved game in slot 1)"),
+        "{}",
+        lines[1]
+    );
+
+    // SIMULATE_DESC mentions the fresh in-memory save store.
+    let desc = tool_defs(ToolSet::Mcp)
+        .iter()
+        .find(|d| d.name == "simulate")
+        .unwrap()
+        .description;
+    assert!(
+        desc.contains("save/load in the run use a fresh in-memory store"),
+        "{desc}"
+    );
+
     let _ = std::fs::remove_dir_all(&dir);
 }

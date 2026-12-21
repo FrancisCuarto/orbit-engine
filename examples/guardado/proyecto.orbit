@@ -1,0 +1,5 @@
+# Orbit Engine: a two-scene game with save/load at a campfire and autosave on scene change.
+# Run with:
+#   motor-cli run examples/guardado/proyecto.orbit --ticks 900 --inputs "$(cat examples/guardado/guion.txt)"
+game Hoguera start=nivel1 autosave
+keep monedas
