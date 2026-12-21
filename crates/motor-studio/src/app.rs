@@ -5,12 +5,12 @@ use std::time::{Duration, Instant, SystemTime};
 use egui::{Key, Modifiers, Sense, Vec2 as EguiVec2};
 use glam::{Vec2, Vec3};
 use motor_core::feedback::{assets_dir, feedback_dir, INTENT_IR_FILE, PIN_FEEDBACK_FILE};
-use motor_core::project::{change_scene, scene_name_for, DirSource, SceneSource};
+use motor_core::project::{after_tick, game_key, scene_name_for, DirSource, SceneSource};
 
 use crate::project_panel::{FolderView, ProjectAction};
 use motor_core::{
-    parse_dsl, read_scene_file, step, write_scene_file, GameStatus, InputState, SceneMode,
-    SimEvent, World, PROJECT_FILE,
+    parse_dsl, read_scene_file, saves_dir_in, step, write_scene_file, DirSaves, GameStatus,
+    InputState, MemSaves, SaveStore, SceneMode, SimEvent, World, PROJECT_FILE,
 };
 use motor_render::{pick_entity, Camera, MotorRenderer};
 use winit::application::ApplicationHandler;
@@ -90,6 +90,10 @@ pub struct StudioState {
     scene_path: Option<PathBuf>,
     /// The scene's folder: the other scenes of the game and its `proyecto.orbit`.
     folder: Option<FolderView>,
+    /// Where Play saves and loads games (memory in tests, user data folder otherwise).
+    saves: Box<dyn SaveStore>,
+    /// Cached list of saved slot names, refreshed when saves or the folder change.
+    saved_slots: Vec<String>,
     /// A scene picked in "Escenas del juego" while there were unsaved edits.
     pending_open: Option<PathBuf>,
     last_mtime: Option<SystemTime>,
@@ -228,6 +232,8 @@ impl StudioApp {
                 accumulator: 0.0,
                 last_frame_time: Instant::now(),
                 folder: None,
+                saves: Box::new(MemSaves::default()),
+                saved_slots: Vec::new(),
                 pending_open: None,
                 scene_path: resolved_path,
                 last_mtime,
@@ -500,6 +506,15 @@ impl StudioState {
         }
     }
 
+    fn begin_play_session(&mut self) {
+        let fresh = !self.session.is_play_session();
+        self.session.start_play();
+        if fresh {
+            self.session.world_mut().logic.scene =
+                self.scene_path.as_deref().and_then(scene_name_for);
+        }
+    }
+
     fn play_pause(&mut self) {
         if self.blocked_by_assistant() {
             return;
@@ -507,7 +522,7 @@ impl StudioState {
         if self.playing {
             self.playing = false;
         } else {
-            self.session.start_play();
+            self.begin_play_session();
             self.playing = true;
         }
     }
@@ -516,15 +531,16 @@ impl StudioState {
         if self.blocked_by_assistant() {
             return;
         }
-        self.session.start_play();
+        self.begin_play_session();
         self.playing = false;
         let world = self.session.world_mut();
         world.input = self.input;
         step(world, FIXED_DT);
-        self.follow_goto();
+        self.after_play_tick();
     }
 
-    /// Runs the fixed-step simulation for `dt` seconds of Play, following scene changes.
+    /// Runs the fixed-step simulation for `dt` seconds of Play, handling save, load and scene
+    /// changes.
     fn advance_play(&mut self, dt: f32) {
         self.accumulator += dt;
         while self.accumulator >= FIXED_DT {
@@ -532,14 +548,22 @@ impl StudioState {
             world.input = self.input;
             step(world, FIXED_DT);
             self.accumulator -= FIXED_DT;
-            self.follow_goto();
+            self.after_play_tick();
         }
     }
 
-    /// Moves the game to the scene a `goto` asked for this tick, if any.
-    fn follow_goto(&mut self) {
+    /// Handles save, load, scene changes and autosave after a Play tick.
+    fn after_play_tick(&mut self) {
         let Some(folder) = self.folder.as_ref().map(|f| &f.source) else {
-            if let Some(g) = self.session.world_mut().logic.goto.take() {
+            let logic = &mut self.session.world_mut().logic;
+            let save = logic.save.take();
+            let load = logic.load.take();
+            let goto = logic.goto.take();
+            if save.is_some() {
+                self.scene_status = "Guarda la escena para poder guardar la partida".to_string();
+            } else if load.is_some() {
+                self.scene_status = "Guarda la escena para poder cargar la partida".to_string();
+            } else if let Some(g) = goto {
                 self.scene_status = format!(
                     "Guarda la escena para poder ir a la escena {} (las escenas de un juego van en la misma carpeta)",
                     g.scene
@@ -547,20 +571,69 @@ impl StudioState {
             }
             return;
         };
+        let dirty = self.session.is_dirty();
         let world = self.session.world_mut();
-        let wanted = world.logic.goto.as_ref().map(|g| g.scene.clone());
-        match change_scene(world, folder) {
-            Some(SimEvent::SceneChanged { scene }) => {
-                self.scene_status = format!("Ahora en la escena {scene}");
-                self.match_camera_to_scene();
+        let wanted_goto = world.logic.goto.as_ref().map(|g| g.scene.clone());
+        let events = after_tick(world, folder, self.saves.as_mut());
+        if events.is_empty() {
+            return;
+        }
+
+        let mut messages = Vec::new();
+        let mut camera_changed = false;
+        let mut saves_changed = false;
+        let mut used_disk_scene = false;
+
+        for ev in events {
+            match ev {
+                SimEvent::GameSaved { slot } => {
+                    messages.push(format!("Partida guardada (ranura {slot})"));
+                    saves_changed = true;
+                    used_disk_scene = true;
+                }
+                SimEvent::GameLoaded {
+                    slot,
+                    scene,
+                    skipped,
+                } => {
+                    let msg = match skipped {
+                        0 => format!("Partida cargada (ranura {slot}, escena {scene})"),
+                        1 => format!(
+                            "Partida cargada (ranura {slot}, escena {scene}; se omitió 1 dato que ya no está en la escena)"
+                        ),
+                        n => format!(
+                            "Partida cargada (ranura {slot}, escena {scene}; se omitieron {n} datos que ya no están en la escena)"
+                        ),
+                    };
+                    messages.push(msg);
+                    camera_changed = true;
+                    used_disk_scene = true;
+                }
+                SimEvent::SceneChanged { scene } => {
+                    messages.push(format!("Ahora en la escena {scene}"));
+                    camera_changed = true;
+                }
+                SimEvent::ActionFailed { rule, msg } => {
+                    messages.push(format_play_failure(&rule, &msg, wanted_goto.as_deref()));
+                }
+                _ => {}
             }
-            Some(SimEvent::ActionFailed { msg, .. }) => {
-                self.scene_status = format!(
-                    "No se pudo ir a la escena {}: {msg}",
-                    wanted.unwrap_or_default()
+        }
+
+        if camera_changed {
+            self.match_camera_to_scene();
+        }
+        if saves_changed {
+            self.saved_slots = self.saves.slots();
+        }
+        if !messages.is_empty() {
+            let mut text = messages.join(" · ");
+            if dirty && used_disk_scene {
+                text.push_str(
+                    " (con la escena guardada en disco: guarda para incluir tus últimos cambios)",
                 );
             }
-            _ => {}
+            self.scene_status = text;
         }
     }
 
@@ -584,7 +657,8 @@ impl StudioState {
             return;
         };
         match folder.load(&start) {
-            Ok(world) => {
+            Ok(mut world) => {
+                world.logic.scene = Some(start.clone());
                 self.session.start_play();
                 *self.session.world_mut() = world;
                 self.accumulator = 0.0;
@@ -647,7 +721,7 @@ impl StudioState {
         }
     }
 
-    /// Re-reads the scene's folder (its scenes and `proyecto.orbit`).
+    /// Re-reads the scene's folder (its scenes and `proyecto.orbit`) and its save store.
     fn refresh_folder(&mut self) {
         self.folder = match self.scene_path.as_deref().map(DirSource::for_scene) {
             Some(Ok(folder)) => Some(FolderView::read(folder)),
@@ -657,6 +731,23 @@ impl StudioState {
             }
             None => None,
         };
+        self.saves = make_saves(self.folder.as_ref());
+        self.saved_slots = self.saves.slots();
+    }
+
+    fn clear_saves(&mut self) {
+        if self.blocked_by_assistant() {
+            return;
+        }
+        match self.saves.clear() {
+            Ok(0) => self.scene_status = "No había partidas guardadas".to_string(),
+            Ok(1) => self.scene_status = "Se borró 1 partida guardada".to_string(),
+            Ok(n) => self.scene_status = format!("Se borraron {n} partidas guardadas"),
+            Err(e) => {
+                self.scene_status = format!("No se pudieron borrar las partidas guardadas: {e}");
+            }
+        }
+        self.saved_slots = self.saves.slots();
     }
 
     fn reset(&mut self) {
@@ -846,6 +937,7 @@ impl StudioState {
                             files: self.assets.files(),
                             folder: self.folder.as_ref(),
                             current: current.as_deref(),
+                            saved: &self.saved_slots,
                         };
                         let mut project_action = None;
                         if let Some(element) = crate::scene_panel::ui(
@@ -862,6 +954,7 @@ impl StudioState {
                         match project_action {
                             Some(ProjectAction::Open(path)) => self.open_from_project(path),
                             Some(ProjectAction::Changed) => self.refresh_folder(),
+                            Some(ProjectAction::ClearSaves) => self.clear_saves(),
                             None => {}
                         }
                     });
@@ -1548,6 +1641,42 @@ fn scene_assets_dir(scene_path: Option<&Path>) -> Option<PathBuf> {
     scene_path.map(|p| assets_dir(Some(p)))
 }
 
+fn make_saves(folder: Option<&FolderView>) -> Box<dyn SaveStore> {
+    if cfg!(test) {
+        return Box::new(MemSaves::default());
+    }
+    if let (Some(folder), Some(data)) = (folder, dirs::data_dir()) {
+        return Box::new(DirSaves::new(saves_dir_in(
+            &data,
+            &game_key(&folder.source),
+        )));
+    }
+    Box::new(MemSaves::default())
+}
+
+fn format_play_failure(rule: &str, msg: &str, wanted_goto: Option<&str>) -> String {
+    if rule == "save" || rule.starts_with("save(") {
+        if msg.contains("save the scene first") {
+            "Guarda la escena para poder guardar la partida".to_string()
+        } else {
+            format!("No se pudo guardar la partida: {msg}")
+        }
+    } else if rule == "load" || rule.starts_with("load(") {
+        if let Some(slot) = msg.strip_prefix("no saved game in slot ") {
+            format!("No hay ninguna partida guardada en la ranura {slot}")
+        } else {
+            format!("No se pudo cargar la partida: {msg}")
+        }
+    } else if rule.starts_with("goto(") {
+        format!(
+            "No se pudo ir a la escena {}: {msg}",
+            wanted_goto.unwrap_or_default()
+        )
+    } else {
+        format!("No se pudo ejecutar {rule}: {msg}")
+    }
+}
+
 /// Status-bar warning for sprite files that could not be drawn.
 fn missing_assets_label(missing: &[String]) -> Option<String> {
     match missing {
@@ -1920,5 +2049,240 @@ mod tests {
         assert!(text.contains("«llave»"), "{text}");
         assert!(text.contains("compártelo"), "{text}");
         assert!(save_error_text(path, "disk full").contains("disk full"));
+    }
+
+    #[test]
+    fn play_saves_and_loads() {
+        let dir = scene_dir("save-load");
+        let a = dir.join("a.dsl");
+        std::fs::write(
+            &a,
+            "scene a mode=2d\non timer(0.1) -> save\non timer(0.5) -> load\n",
+        )
+        .unwrap();
+        let mut state = StudioApp::new(Some(a.clone())).state;
+        state.play_pause();
+        for _ in 0..40 {
+            state.advance_play(FIXED_DT);
+        }
+        assert!(
+            state.scene_status.starts_with("Partida cargada"),
+            "{}",
+            state.scene_status
+        );
+        assert_eq!(state.saves.slots(), ["1"]);
+
+        // Reset restores the pre-Play scene and keeps saved games intact.
+        state.reset();
+        assert_eq!(state.session.world().config.name, "a");
+        assert_eq!(state.session.world().tick, 0);
+        assert_eq!(state.saves.slots(), ["1"]);
+    }
+
+    #[test]
+    fn play_keeps_scene_after_pause_and_step() {
+        let dir = scene_dir("pause-step");
+        let a = dir.join("a.dsl");
+        std::fs::write(&a, "scene a mode=2d\non start -> goto(b)\n").unwrap();
+        std::fs::write(dir.join("b.dsl"), "scene b mode=2d\non start -> save\n").unwrap();
+
+        let mut state = StudioApp::new(Some(a)).state;
+        state.play_pause();
+        state.advance_play(FIXED_DT * 1.5);
+        assert_eq!(state.session.world().config.name, "b");
+        assert_eq!(state.session.world().logic.scene.as_deref(), Some("b"));
+
+        // Pause and resume must not overwrite logic.scene with the open scene.
+        state.play_pause();
+        assert!(!state.playing);
+        state.play_pause();
+        assert!(state.playing);
+        assert_eq!(state.session.world().logic.scene.as_deref(), Some("b"));
+
+        // Stepping once runs b's `on start -> save` while keeping logic.scene == Some("b").
+        state.step_once();
+        assert_eq!(state.session.world().logic.scene.as_deref(), Some("b"));
+        let saved = state
+            .saves
+            .read("1")
+            .unwrap()
+            .expect("slot 1 should be saved");
+        assert_eq!(motor_core::save_scene_of(&saved), Ok("b".to_string()));
+    }
+
+    #[test]
+    fn play_without_file_cannot_save() {
+        let mut state = StudioApp::new(None).state;
+        state.scene_path = None;
+        state.refresh_folder();
+        state.session.apply("on start -> save").unwrap();
+        state.step_once();
+        assert!(
+            state
+                .scene_status
+                .contains("Guarda la escena para poder guardar la partida"),
+            "{}",
+            state.scene_status
+        );
+    }
+
+    #[test]
+    fn play_save_load_messages_dirty_autosave_and_clear() {
+        let dir = scene_dir("save-msgs");
+        let a = dir.join("a.dsl");
+        std::fs::write(
+            &a,
+            "scene a mode=2d\non start -> load\non timer(0.1) -> save\non timer(0.2) -> goto(b)\n",
+        )
+        .unwrap();
+        std::fs::write(dir.join("b.dsl"), "scene b mode=3d\n").unwrap();
+        std::fs::write(dir.join(PROJECT_FILE), "game J start=a autosave\n").unwrap();
+
+        let mut state = StudioApp::new(Some(a)).state;
+        // Missing save on load reports clearly.
+        state.step_once();
+        assert_eq!(
+            state.scene_status,
+            "No hay ninguna partida guardada en la ranura 1"
+        );
+
+        // Unsaved edits warn on save.
+        state.reset();
+        state.session.apply("e extra @rect(1,1) at(2,0)").unwrap();
+        state.play_pause();
+        for _ in 0..6 {
+            state.advance_play(FIXED_DT);
+        }
+        assert!(
+            state
+                .scene_status
+                .starts_with("Partida guardada (ranura 1)"),
+            "{}",
+            state.scene_status
+        );
+        assert!(
+            state.scene_status.contains(
+                "(con la escena guardada en disco: guarda para incluir tus últimos cambios)"
+            ),
+            "{}",
+            state.scene_status
+        );
+
+        // Entering b triggers autosave ("auto") and matches 3D camera.
+        for _ in 0..6 {
+            state.advance_play(FIXED_DT);
+        }
+        assert_eq!(state.session.world().config.name, "b");
+        assert_eq!(state.camera.mode, SceneMode::D3);
+        assert_eq!(state.saves.slots(), ["1", "auto"]);
+        assert_eq!(state.saved_slots, ["1", "auto"]);
+
+        // Clearing saves removes both and reports the count.
+        state.clear_saves();
+        assert_eq!(state.scene_status, "Se borraron 2 partidas guardadas");
+        assert!(state.saves.slots().is_empty());
+        assert!(state.saved_slots.is_empty());
+
+        // Broken save file reports load error cleanly.
+        state.reset();
+        state.saves.write("1", "basura").unwrap();
+        state.step_once();
+        assert!(
+            state
+                .scene_status
+                .starts_with("No se pudo cargar la partida:"),
+            "{}",
+            state.scene_status
+        );
+    }
+
+    #[test]
+    fn play_game_sets_start_scene_and_matches_camera_on_load() {
+        let dir = scene_dir("probar-save");
+        let a = dir.join("a.dsl");
+        std::fs::write(&a, "scene a mode=2d\n").unwrap();
+        std::fs::write(dir.join("b.dsl"), "scene b mode=3d\non start -> save\n").unwrap();
+        std::fs::write(dir.join("c.dsl"), "scene c mode=2d\non start -> load\n").unwrap();
+        std::fs::write(dir.join(PROJECT_FILE), "game J start=b\n").unwrap();
+
+        let mut state = StudioApp::new(Some(a)).state;
+        state.play_game();
+        assert_eq!(state.session.world().logic.scene.as_deref(), Some("b"));
+        state.advance_play(FIXED_DT * 1.5);
+        let saved = state.saves.read("1").unwrap().unwrap();
+        assert_eq!(motor_core::save_scene_of(&saved), Ok("b".to_string()));
+
+        // Loading a 3D save from a 2D scene switches the camera to 3D.
+        state.reset();
+        assert!(state.open_scene(dir.join("c.dsl")));
+        state.saves.write("1", &saved).unwrap();
+        assert_eq!(state.camera.mode, SceneMode::D2);
+        state.step_once();
+        assert_eq!(state.session.world().config.name, "b");
+        assert_eq!(state.camera.mode, SceneMode::D3);
+        assert_eq!(state.scene_status, "Partida cargada (ranura 1, escena b)");
+    }
+
+    #[test]
+    fn save_load_ui_texts_render_with_egui_font() {
+        let dir = scene_dir("ui-glyphs");
+        let a = dir.join("a.dsl");
+        std::fs::write(&a, "scene a mode=2d\n").unwrap();
+        std::fs::write(dir.join(PROJECT_FILE), "game J start=a autosave\n").unwrap();
+        let folder = FolderView::read(DirSource::open(&dir).unwrap());
+        let world = parse_dsl("scene a mode=2d\n").unwrap();
+        let saved = vec!["1".to_string(), "auto".to_string()];
+
+        let texts = [
+            "Partida guardada (ranura 1)",
+            "Partida cargada (ranura 1, escena nivel2)",
+            "Partida cargada (ranura 1, escena nivel2; se omitió 1 dato que ya no está en la escena)",
+            "Partida cargada (ranura 1, escena nivel2; se omitieron 2 datos que ya no están en la escena)",
+            "No hay ninguna partida guardada en la ranura 1",
+            "No se pudo guardar la partida: fallo",
+            "No se pudo cargar la partida: fallo",
+            "(con la escena guardada en disco: guarda para incluir tus últimos cambios)",
+            "Guarda la escena para poder guardar la partida",
+            "Guarda la escena para poder cargar la partida",
+            "Guardar la partida al cambiar de escena",
+            "Partidas guardadas: 1, auto",
+            "Todavía no hay partidas guardadas",
+            "Borrar partidas guardadas",
+            "No había partidas guardadas",
+            "Se borró 1 partida guardada",
+            "Se borraron 2 partidas guardadas",
+            "Ahora en la escena nivel2 · Partida guardada (ranura auto)",
+            "▶ Play y ▶ Probar juego · ⟲ Reset · «Escenas del juego»",
+        ];
+
+        for with_theme in [false, true] {
+            let ctx = egui::Context::default();
+            if with_theme {
+                theme::apply(&ctx);
+            }
+            let mut status = String::new();
+            let _ = ctx.run(Default::default(), |ctx| {
+                let font = egui::FontId::proportional(14.0);
+                ctx.fonts(|f| {
+                    for text in texts {
+                        assert!(
+                            f.has_glyphs(&font, text),
+                            "missing glyph in {text:?} (with_theme={with_theme})"
+                        );
+                    }
+                });
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    crate::project_panel::ui(
+                        ui,
+                        &world,
+                        Some(&folder),
+                        Some("a"),
+                        &saved,
+                        &mut status,
+                    );
+                    crate::help_tab::ui(ui);
+                });
+            });
+        }
     }
 }
