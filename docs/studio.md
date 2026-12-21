@@ -70,7 +70,7 @@ recuerda hasta 100 pasos.
 - **⏸ Pausa** lo detiene sin perder dónde estaba.
 - **⏭ Paso** avanza un solo instante. Sirve para mirar un choque en detalle.
 - **⟲ Reset** devuelve la escena **exactamente a como estaba antes de Play**, con tus
-  ediciones incluidas, aunque no las hayas guardado.
+  ediciones incluidas, aunque no las hayas guardado. No borra las partidas guardadas.
 
 Mientras juegas no se puede editar: el inspector se ve gris y dice "Pulsa ⟲ Reset para
 editar". Si ganas o pierdes según las reglas, la barra superior lo muestra y el juego se
@@ -102,8 +102,9 @@ borrarla. Todo se puede deshacer con **Ctrl+Z**.
 3. Elige **qué hacer**. Puedes poner varias acciones con **Añadir acción**:
    ganar, perder, volver al inicio, sumar a una variable o ponerla en un valor, borrar algo,
    crear una copia de un elemento, quitar o dar vida, cambiar algo (por ejemplo `-col`
-   para que una puerta deje de ser sólida) o **ir a otra escena** (mira
-   [Varias escenas](#varias-escenas)).
+   para que una puerta deje de ser sólida), **ir a otra escena** (mira
+   [Varias escenas](#varias-escenas)), o **guardar la partida** y **cargar la partida** (mira
+   [Guardar y cargar partida](#guardar-y-cargar-partida)).
 4. Pulsa **Guardar regla**.
 
 En las acciones, **eso** es quien provocó la regla (el que toca, el que interactúa, el que se
@@ -168,6 +169,36 @@ El jugador aparece ahí, y si se cae vuelve ahí.
 
 Hay un ejemplo de tres escenas en `examples/proyecto/`: un nivel 2D, un nivel 3D visto desde
 arriba al que entras por una puerta, y una pantalla final.
+
+## Guardar y cargar partida
+
+Puedes guardar el avance del jugador (en qué escena está, dónde está cada cosa, cuántas
+monedas tiene, cuánta vida le queda y qué ya recogió) para continuar después, por ejemplo
+al tocar una hoguera o al caerse.
+
+- **Acciones en las reglas:** en el editor de reglas elige **guardar la partida** o
+  **cargar la partida**. El campo **ranura** es opcional: si lo dejas vacío usa la ranura
+  `1`; puedes poner otro nombre (como `2` o `auto`) para tener varios guardados.
+- **Guardado automático:** en **Escenas del juego**, marca **Guardar la partida al cambiar
+  de escena** para guardar automáticamente en la ranura `auto` cada vez que el juego entre
+  en otra escena. El ajuste se guarda al instante en `proyecto.orbit` y se puede recuperar
+  con una regla que haga **cargar la partida** de la ranura `auto`.
+- **Probar en Studio:** **▶ Play** y **▶ Probar juego** guardan y cargan partidas de verdad,
+  y la barra de estado te avisa de lo que pasa ("Partida guardada (ranura 1)", "Partida
+  cargada (ranura 1, escena nivel2)"). Guarda la escena antes de poder guardar partidas; si
+  tienes cambios sin guardar, las partidas usan la versión guardada en disco y Studio te
+  avisa. **⟲ Reset** vuelve a la escena que estabas editando y **no** borra tus partidas.
+- **Borrar partidas:** al final de **Escenas del juego** ves qué ranuras hay guardadas
+  ("Partidas guardadas: 1, auto") y el botón **Borrar partidas guardadas** para limpiarlas
+  y probar tu juego desde cero.
+- **Dónde quedan las partidas:** se guardan fuera de la carpeta del juego, en tu carpeta de
+  datos de usuario, así no se mezclan con tus escenas:
+  - **Linux:** `~/.local/share/OrbitEngine/games/<tu_juego>/saves/`
+  - **macOS:** `~/Library/Application Support/OrbitEngine/games/<tu_juego>/saves/`
+  - **Windows:** `%APPDATA%\OrbitEngine\games\<tu_juego>\saves\`
+
+Hay un ejemplo en `examples/guardado/`: una hoguera que guarda al tocarla, un hueco que
+carga el último guardado si te caes, y una segunda escena con guardado automático.
 
 ## Elementos compartidos
 
