@@ -497,7 +497,7 @@ pub(crate) fn apply_remove_component(e: &mut Entity, comp: &str) -> Result<(), S
     Ok(())
 }
 
-/// Parses the inside of `img(<file> [frames=N] [fps=F])`.
+/// Parses the inside of `img(<file> [frames=N] [fps=F] [tile[=W]] [parallax=F])`.
 pub(crate) fn parse_sprite(inner: &str) -> Result<Sprite, String> {
     let mut parts = inner.split_whitespace();
     let file = parts.next().unwrap_or("");
@@ -516,9 +516,21 @@ pub(crate) fn parse_sprite(inner: &str) -> Result<Sprite, String> {
                 return Err(format!("fps must be > 0, got '{v}'"));
             }
             sprite.fps = fps;
+        } else if part == "tile" {
+            sprite.tile = 1.0;
+        } else if let Some(v) = part.strip_prefix("tile=") {
+            sprite.tile = parse_f32(v)
+                .ok()
+                .filter(|w| *w > 0.0)
+                .ok_or_else(|| format!("tile must be a size > 0, got '{v}'"))?;
+        } else if let Some(v) = part.strip_prefix("parallax=") {
+            sprite.parallax = parse_f32(v)
+                .ok()
+                .filter(|p| (0.0..=2.0).contains(p))
+                .ok_or_else(|| format!("parallax must be a number from 0 to 2, got '{v}'"))?;
         } else {
             return Err(format!(
-                "unknown img option '{part}', expected frames=<n> or fps=<n>"
+                "unknown img option '{part}', expected frames=<n>, fps=<n>, tile, tile=<n> or parallax=<n>"
             ));
         }
     }
@@ -555,16 +567,26 @@ pub fn format_model(m: &ModelRef) -> String {
     }
 }
 
-/// Formats a sprite as its DSL token: `img(a.png)`, `img(a.png frames=4)` or
-/// `img(a.png frames=2 fps=12)` (defaults omitted).
+/// Formats a sprite as its DSL token, e.g. `img(a.png)`, `img(a.png frames=2 fps=12)` or
+/// `img(sky.png tile parallax=0.2)` (defaults omitted; `fps` only with several frames).
 pub fn format_sprite(s: &Sprite) -> String {
-    if s.frames <= 1 {
-        format!("img({})", s.file)
-    } else if (s.fps - Sprite::DEFAULT_FPS).abs() < 1e-6 {
-        format!("img({} frames={})", s.file, s.frames)
-    } else {
-        format!("img({} frames={} fps={})", s.file, s.frames, fmt_f32(s.fps))
+    let mut out = format!("img({}", s.file);
+    if s.frames > 1 {
+        out.push_str(&format!(" frames={}", s.frames));
+        if (s.fps - Sprite::DEFAULT_FPS).abs() >= 1e-6 {
+            out.push_str(&format!(" fps={}", fmt_f32(s.fps)));
+        }
     }
+    if (s.tile - 1.0).abs() < 1e-6 {
+        out.push_str(" tile");
+    } else if s.tile > 0.0 {
+        out.push_str(&format!(" tile={}", fmt_f32(s.tile)));
+    }
+    if (s.parallax - 1.0).abs() >= 1e-6 {
+        out.push_str(&format!(" parallax={}", fmt_f32(s.parallax)));
+    }
+    out.push(')');
+    out
 }
 
 pub(crate) fn apply_add_component(comp: &str, e: &mut Entity) -> Result<(), String> {

@@ -12,7 +12,9 @@ use motor_core::{
     parse_dsl, read_scene_file, step, write_scene_file, GameStatus, InputState, SceneMode,
     SimEvent, World, PROJECT_FILE,
 };
-use motor_render::{pick_entity, Camera, MotorRenderer};
+use motor_render::{
+    follow_height, level_bounds, pick_entity, player_position, Camera, MotorRenderer,
+};
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
 use winit::event::WindowEvent;
@@ -84,6 +86,12 @@ pub struct StudioState {
     selected: Option<String>,
     tab: Tab,
     camera: Camera,
+    /// The editing camera, kept while Play follows the player; Reset brings it back.
+    edit_camera: Option<Camera>,
+    /// The follow camera jumps to the player on the next frame (new scene) instead of gliding.
+    camera_snap: bool,
+    /// The height the follow camera aims at (see `follow_height`).
+    follow_y: f32,
     playing: bool,
     accumulator: f32,
     last_frame_time: Instant,
@@ -219,6 +227,9 @@ impl StudioApp {
                 selected: None,
                 tab: Tab::Escena,
                 camera,
+                edit_camera: None,
+                camera_snap: false,
+                follow_y: 0.0,
                 playing: false,
                 accumulator: 0.0,
                 last_frame_time: Instant::now(),
@@ -528,6 +539,35 @@ impl StudioState {
             self.accumulator -= FIXED_DT;
             self.follow_goto();
         }
+        self.follow_player(dt);
+    }
+
+    /// In a 2D game the camera follows the player smoothly, inside the level. The first
+    /// frame of Play (and of each new scene) jumps straight to the player.
+    fn follow_player(&mut self, dt: f32) {
+        let world = self.session.world();
+        if world.config.mode != SceneMode::D2 {
+            return;
+        }
+        let Some((player, grounded)) = player_position(world) else {
+            return;
+        };
+        let first = self.edit_camera.is_none();
+        if first {
+            self.edit_camera = Some(self.camera);
+        }
+        let snap = first || std::mem::take(&mut self.camera_snap);
+        self.follow_y = if snap {
+            player.y
+        } else {
+            follow_height(self.follow_y, player.y, grounded)
+        };
+        let blend = if snap { 1.0 } else { 1.0 - (-6.0 * dt).exp() };
+        let player = Vec2::new(player.x, self.follow_y);
+        let [w, h] = self.desired_viewport_px;
+        let aspect = w as f32 / h.max(1) as f32;
+        self.camera
+            .follow_2d(player, level_bounds(world), aspect, blend);
     }
 
     /// Moves the game to the scene a `goto` asked for this tick, if any.
@@ -547,6 +587,7 @@ impl StudioState {
             Some(SimEvent::SceneChanged { scene }) => {
                 self.scene_status = format!("Ahora en la escena {scene}");
                 self.match_camera_to_scene();
+                self.camera_snap = true;
             }
             Some(SimEvent::ActionFailed { msg, .. }) => {
                 self.scene_status = format!(
@@ -660,6 +701,9 @@ impl StudioState {
         self.playing = false;
         self.accumulator = 0.0;
         self.session.reset_play();
+        if let Some(cam) = self.edit_camera.take() {
+            self.camera = cam;
+        }
         self.match_camera_to_scene();
         self.scene_status = "Escena restaurada a como estaba antes de Play".to_string();
     }
@@ -1171,6 +1215,13 @@ impl StudioState {
             let response = ui.add(
                 egui::Image::new((viewport_tex_id, image_size)).sense(Sense::click_and_drag()),
             );
+            if self.session.is_play_session() {
+                crate::hud::draw(
+                    ui.painter(),
+                    response.rect,
+                    &crate::hud::hud(self.session.world()),
+                );
+            }
 
             // Camera orbit / pan on drag
             if response.dragged() {
@@ -1743,6 +1794,29 @@ mod tests {
         assert_eq!(state.session.world().config.name, "a");
         assert_eq!(state.camera.mode, SceneMode::D2);
         assert_eq!(state.scene_path.as_deref(), Some(a.as_path()));
+    }
+
+    #[test]
+    fn play_camera_follows_the_player_and_reset_restores_it() {
+        let dir = scene_dir("follow");
+        let a = dir.join("a.dsl");
+        std::fs::write(
+            &a,
+            "scene a mode=2d\ne suelo @rect(200,1) at(100,-0.5) +static +col\n\
+             e h @rect(1,1) at(50,0.5) +dyn +col +ctrl_basic\n",
+        )
+        .unwrap();
+        let mut state = StudioApp::new(Some(a)).state;
+        let before = state.camera;
+        state.play_pause();
+        state.advance_play(FIXED_DT * 1.5);
+        assert!(
+            (state.camera.pan.x - 50.0).abs() < 0.01,
+            "{:?}",
+            state.camera.pan
+        );
+        state.reset();
+        assert_eq!(state.camera, before);
     }
 
     #[test]

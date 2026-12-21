@@ -73,8 +73,17 @@ recuerda hasta 100 pasos.
   ediciones incluidas, aunque no las hayas guardado.
 
 Mientras juegas no se puede editar: el inspector se ve gris y dice "Pulsa ⟲ Reset para
-editar". Si ganas o pierdes según las reglas, la barra superior lo muestra y el juego se
-detiene hasta que hagas Reset.
+editar". Si ganas o pierdes según las reglas, la vista muestra un cartel grande y el juego
+se detiene hasta que hagas Reset.
+
+En un juego **2D**, la cámara **sigue al jugador** mientras juegas: se mueve suave, no
+salta con cada salto y no muestra lo que hay fuera del nivel (a los lados ni debajo del
+suelo más bajo). Reset devuelve la cámara a donde la tenías para editar.
+
+Arriba a la izquierda de la vista aparece el **marcador** del juego: los corazones del
+jugador (si tiene vida) y cada variable con su valor, por ejemplo **Núcleos 1/3** (el `/3`
+sale del máximo de la variable). Los nombres se escriben como en la escena, con mayúscula y
+con espacios en lugar de `_`.
 
 ## Reglas del juego
 
@@ -168,6 +177,11 @@ El jugador aparece ahí, y si se cae vuelve ahí.
 
 Hay un ejemplo de tres escenas en `examples/proyecto/`: un nivel 2D, un nivel 3D visto desde
 arriba al que entras por una puerta, y una pantalla final.
+
+**Nova** (`examples/nova/`) es el juego de demostración completo: un plataformas 2D con
+pixel art, pantalla de título, un nivel largo y un final. Ábrelo con
+`cargo run -p motor-studio -- examples/nova/inicio.dsl` y pulsa **Probar juego**. Ver
+`examples/nova/LEEME.md`.
 
 ## Elementos compartidos
 
@@ -300,6 +314,23 @@ recibe todo lo nuevo pero conserva sus diferencias.
 
 **🗑 Borrar elemento** (en la pestaña Elementos) pregunta antes. Las copias no desaparecen:
 quedan en la escena como entidades sueltas, con el mismo aspecto. Se puede deshacer.
+
+### Fondos, mosaicos y profundidad
+
+Tres opciones de imagen sirven para que un juego 2D se vea profesional. Se escriben en la
+escena (o se las pides al asistente), por ejemplo `img(pasto.png tile=2)`:
+
+- **`tile`**: la imagen se **repite** en vez de estirarse. Con `tile=2` cada copia mide 2
+  de ancho; así un suelo largo es una sola entidad.
+- **`parallax`**: capas de fondo que se mueven **más lento** que el nivel al avanzar
+  (montañas a `0.15`, bosque a `0.6`). Con `0` la imagen queda quieta en la pantalla, como
+  un cielo.
+- **Profundidad**: la tercera coordenada de `at(x,y,z)` decide qué se dibuja delante. Los
+  fondos van con `z` negativa (`-8`), la decoración un poco detrás (`-1`) y lo que quieras
+  delante del jugador con `z` positiva.
+
+El héroe anima solo mientras camina: el primer cuadro es quieto, el último en el aire y los
+del medio el paso. Al recibir daño parpadea mientras es invulnerable.
 
 ### 5. Si falta una imagen
 

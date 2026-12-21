@@ -344,6 +344,7 @@ mod tests {
             file: "bat.png".into(),
             frames: 2,
             fps: 8.0,
+            ..Sprite::still("bat.png")
         };
         assert_eq!(
             instance_patch("b1", "bat", Vec3::new(1.0, 2.0, 0.0)),

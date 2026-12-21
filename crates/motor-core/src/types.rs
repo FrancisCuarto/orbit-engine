@@ -146,6 +146,18 @@ pub struct Sprite {
     pub frames: u32,
     /// Animation speed in frames per second (> 0).
     pub fps: f32,
+    /// Repeat the image (one frame) instead of stretching it: each copy is this many world
+    /// units wide, keeping the frame's proportions (`tile` = 1, `tile=4`). 0 = not tiled.
+    #[serde(default)]
+    pub tile: f32,
+    /// 2D scroll factor in `0..=2` (`parallax=F`): 1 moves with the world, 0 stays with the
+    /// camera, in between is a far background, above 1 a near foreground. Only the look.
+    #[serde(default = "default_parallax")]
+    pub parallax: f32,
+}
+
+fn default_parallax() -> f32 {
+    1.0
 }
 
 impl Sprite {
@@ -157,6 +169,8 @@ impl Sprite {
             file: file.into(),
             frames: 1,
             fps: Self::DEFAULT_FPS,
+            tile: 0.0,
+            parallax: 1.0,
         }
     }
 }
