@@ -5,7 +5,7 @@ use std::time::{Duration, Instant, SystemTime};
 use egui::{Key, Modifiers, Sense, Vec2 as EguiVec2};
 use glam::{Vec2, Vec3};
 use motor_core::feedback::{assets_dir, feedback_dir, INTENT_IR_FILE, PIN_FEEDBACK_FILE};
-use motor_core::project::{change_scene, DirSource, SceneSource};
+use motor_core::project::{change_scene, scene_name_for, DirSource, SceneSource};
 
 use crate::project_panel::{FolderView, ProjectAction};
 use motor_core::{
@@ -143,6 +143,7 @@ struct GpuTools<'a> {
     renderer: &'a mut MotorRenderer,
     camera: &'a Camera,
     folder: Option<&'a DirSource>,
+    scene_path: Option<&'a Path>,
     assets_dir: Option<PathBuf>,
     feedback_dir: Option<PathBuf>,
 }
@@ -166,6 +167,10 @@ impl StudioTools for GpuTools<'_> {
 
     fn scenes(&self) -> Option<&dyn SceneSource> {
         self.folder.map(|f| f as &dyn SceneSource)
+    }
+
+    fn scene_name(&self) -> Option<String> {
+        self.scene_path.and_then(scene_name_for)
     }
 }
 
@@ -289,6 +294,7 @@ impl StudioApp {
             renderer: &mut gpu.motor_renderer,
             camera: &self.state.camera,
             folder: self.state.folder.as_ref().map(|f| &f.source),
+            scene_path: self.state.scene_path.as_deref(),
             assets_dir: self.state.assets.dir().map(Path::to_path_buf),
             feedback_dir: self
                 .state
