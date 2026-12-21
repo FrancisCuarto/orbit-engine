@@ -145,3 +145,81 @@ mod funcs {
         check!(wrapf(160.0, -20.0, 160.0), -20.0);
     }
 }
+
+// Ported from tests/core/math/test_math_funcs.cpp.
+mod interp {
+    use super::*;
+    use motor_core::algo::interp::*;
+    use std::f32::consts::PI;
+
+    #[test]
+    fn cubic_interpolate_through_points() {
+        let c = |w| cubic_interpolate(0.2, 0.8, 0.0, 1.0, w);
+        check!(c(0.0), 0.2);
+        check!(c(0.25), 0.33125);
+        check!(c(0.5), 0.5);
+        check!(c(0.75), 0.66875);
+        check!(c(1.0), 0.8);
+        let c = |w| cubic_interpolate(20.2, 30.1, -100.0, 32.0, w);
+        check!(c(-50.0), -6_662_732.3);
+        check!(c(-5.0), -9356.3);
+        check!(c(0.0), 20.2);
+        check!(c(1.0), 30.1);
+        check!(c(4.0), 1853.2);
+    }
+
+    #[test]
+    fn cubic_interpolate_angle_through_points() {
+        let c = |w| cubic_interpolate_angle(PI / 6.0, PI * 5.0 / 6.0, 0.0, PI, w);
+        check!(c(0.0), PI / 6.0);
+        check!(c(0.25), 0.973566);
+        check!(c(0.5), PI / 2.0);
+        check!(c(0.75), 2.16803);
+        check!(c(1.0), PI * 5.0 / 6.0);
+    }
+
+    #[test]
+    fn cubic_interpolate_in_time_through_points() {
+        let c = |w| cubic_interpolate_in_time(0.2, 0.8, 0.0, 1.0, w, 0.5, 0.0, 1.0);
+        check!(c(0.0), 0.0);
+        check!(c(0.25), 0.1625);
+        check!(c(0.5), 0.4);
+        check!(c(0.75), 0.6375);
+        check!(c(1.0), 0.8);
+    }
+
+    #[test]
+    fn cubic_interpolate_angle_in_time_through_points() {
+        let c = |w| {
+            cubic_interpolate_angle_in_time(PI / 6.0, PI * 5.0 / 6.0, 0.0, PI, w, 0.5, 0.0, 1.0)
+        };
+        check!(c(0.0), 0.0);
+        check!(c(0.25), 0.494964);
+        check!(c(0.5), 1.27627);
+        check!(c(0.75), 2.07394);
+        check!(c(1.0), PI * 5.0 / 6.0);
+    }
+
+    #[test]
+    fn bezier_interpolate_through_points() {
+        let b = |t| bezier_interpolate(0.0, 0.2, 0.8, 1.0, t);
+        check!(b(0.0), 0.0);
+        check!(b(0.25), 0.2125);
+        check!(b(0.5), 0.5);
+        check!(b(0.75), 0.7875);
+        check!(b(1.0), 1.0);
+    }
+
+    // Godot has no test for it: check the end tangents and a finite difference.
+    #[test]
+    fn bezier_derivative_matches_slope() {
+        let d = |t| bezier_derivative(0.0, 0.2, 0.8, 1.0, t);
+        check!(d(0.0), 0.6);
+        check!(d(1.0), 0.6);
+        let h = 1e-3;
+        let slope = (bezier_interpolate(0.0, 0.2, 0.8, 1.0, 0.3 + h)
+            - bezier_interpolate(0.0, 0.2, 0.8, 1.0, 0.3 - h))
+            / (2.0 * h);
+        assert!((d(0.3) - slope).abs() < 1e-3, "{} vs {slope}", d(0.3));
+    }
+}
