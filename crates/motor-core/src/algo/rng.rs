@@ -5,8 +5,8 @@
 
 /// Godot's default stream (`PCG_DEFAULT_INC_64`).
 const DEFAULT_INC: u64 = 1442695040888963407;
-/// Godot's `CMP_EPSILON`.
-const CMP_EPSILON: f32 = 0.00001;
+/// Godot's `CMP_EPSILON`, a double even in float code.
+const CMP_EPSILON: f64 = 0.00001;
 
 /// A PCG32 generator. Same seed, same sequence, on every run.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -105,8 +105,8 @@ impl Rng {
     /// Normally distributed (Box-Muller); Godot's defaults are `mean = 0`, `deviation = 1`.
     pub fn randfn(&mut self, mean: f32, deviation: f32) -> f32 {
         let mut temp = self.randf();
-        if temp < CMP_EPSILON {
-            temp += CMP_EPSILON; // keeps ln() finite
+        if (temp as f64) < CMP_EPSILON {
+            temp = (temp as f64 + CMP_EPSILON) as f32; // keeps ln() finite
         }
         let angle = std::f32::consts::TAU * self.randf();
         // Godot widens to f64 at `-2.0 * log`; doing the same keeps results bit-identical.
