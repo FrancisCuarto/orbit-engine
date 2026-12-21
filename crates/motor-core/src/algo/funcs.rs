@@ -10,7 +10,7 @@ fn is_equal_approx(a: f32, b: f32) -> bool {
     a == b || (a - b).abs() < (CMP_EPSILON * a.abs()).max(CMP_EPSILON)
 }
 
-/// Shortest signed angle (radians) from `from` to `to`, in `[-PI, PI)`.
+/// Shortest signed angle (radians) from `from` to `to`, in `[-PI, PI]`.
 pub fn angle_difference(from: f32, to: f32) -> f32 {
     let difference = (to - from) % TAU;
     (2.0 * difference) % TAU - difference

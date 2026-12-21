@@ -20,13 +20,29 @@ mod funcs {
     use std::f32::consts::{PI, TAU};
 
     #[test]
-    fn glam_already_covers_inverse_lerp_and_remap() {
-        check!(f32::inverse_lerp(2.0, 5.0, 1.7), -0.1);
-        check!(f32::inverse_lerp(2.0, 5.0, 8.0), 2.0);
-        check!(f32::inverse_lerp(-2.0, -5.0, -2.3), 0.1);
-        check!(50.0f32.remap(100.0, 200.0, 0.0, 1000.0), -500.0);
-        check!(250.0f32.remap(100.0, 200.0, 0.0, 1000.0), 1500.0);
-        check!((-250.0f32).remap(-100.0, -200.0, 0.0, -1000.0), -1500.0);
+    fn glam_already_covers_lerp_inverse_lerp_and_remap() {
+        for (w, a, b) in [
+            (-0.1, 1.7, -1.7),
+            (0.0, 2.0, -2.0),
+            (0.1, 2.3, -2.3),
+            (1.0, 5.0, -5.0),
+            (2.0, 8.0, -8.0),
+        ] {
+            check!(2.0f32.lerp(5.0, w), a);
+            check!((-2.0f32).lerp(-5.0, w), b);
+            check!(f32::inverse_lerp(2.0, 5.0, a), w);
+            check!(f32::inverse_lerp(-2.0, -5.0, b), w);
+        }
+        for (v, out) in [
+            (50.0, -500.0),
+            (100.0, 0.0),
+            (200.0, 1000.0),
+            (250.0, 1500.0),
+        ] {
+            check!(f32::remap(v, 100.0, 200.0, 0.0, 1000.0), out);
+            check!(f32::remap(-v, -100.0, -200.0, 0.0, 1000.0), out);
+            check!(f32::remap(-v, -100.0, -200.0, 0.0, -1000.0), -out);
+        }
     }
 
     #[test]
@@ -107,12 +123,15 @@ mod funcs {
         check!(snapped(128_000.025_f64 as f32, 0.04), 128_000.04);
         check!(snapped(0.5, 400.0), 0.0);
         check!(snapped(-0.5, 400.0), 0.0);
+        check!(snapped(0.0, 400.0), 0.0);
         check!(snapped(128_000.025_f64 as f32, 400.0), 128_000.0);
         check!(snapped(0.5, 0.0), 0.5);
         check!(snapped(-0.5, 0.0), -0.5);
+        check!(snapped(0.0, 0.0), 0.0);
         check!(snapped(128_000.025_f64 as f32, 0.0), 128_000.0);
         check!(snapped(0.5, -1.0), 0.0);
         check!(snapped(-0.5, -1.0), -1.0);
+        check!(snapped(0.0, -1.0), 0.0);
         check!(snapped(128_000.025_f64 as f32, -1.0), 128_000.0);
     }
 
