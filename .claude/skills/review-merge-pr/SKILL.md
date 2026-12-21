@@ -27,8 +27,9 @@ Spawn a subagent with the Agent tool (`subagent_type: agent-skills:code-reviewer
 - `APPROVE`: post the verdict as a PR comment (`gh pr comment <n> --body ...`).
 
 ## 3. CI
-- `gh pr checks <n> --watch --fail-fast`. If it fails, check whether it's the known flaky
-  `model_render_tests` crash: rerun once (`gh run rerun <run-id> --failed`) and watch again.
+- `gh pr checks <n> --watch --fail-fast`. If it fails, read `gh run view <run-id> --log-failed`.
+  Known Linux flake: a `motor-render` test process killed by a signal with no failed test.
+  Then rerun once (`gh run rerun <run-id> --failed`) and watch again.
   A real failure: fix, push, back to step 2 (counts as a fix round).
 
 ## 4. Merge
