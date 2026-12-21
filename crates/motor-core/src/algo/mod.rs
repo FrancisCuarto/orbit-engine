@@ -3,3 +3,4 @@
 pub mod easing;
 pub mod funcs;
 pub mod interp;
+pub mod rng;
