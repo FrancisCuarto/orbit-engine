@@ -572,8 +572,13 @@ impl StudioState {
             return;
         };
         let dirty = self.session.is_dirty();
+        let name = self.scene_path.as_deref().and_then(scene_name_for);
         let has_file = self.scene_path.is_some();
         let world = self.session.world_mut();
+        // No scene yet means Play never left the open scene, which may have been saved during Play.
+        if world.logic.scene.is_none() {
+            world.logic.scene = name;
+        }
         let wanted_goto = world.logic.goto.as_ref().map(|g| g.scene.clone());
         let events = after_tick(world, folder, self.saves.as_mut());
         if events.is_empty() {
@@ -2144,6 +2149,23 @@ mod tests {
         state.step_once();
         assert!(
             state.scene_status.contains("Cambia el nombre del archivo"),
+            "{}",
+            state.scene_status
+        );
+    }
+
+    #[test]
+    fn saving_the_scene_during_play_lets_the_game_save() {
+        let dir = scene_dir("save-during-play");
+        let mut state = StudioApp::new(None).state;
+        state.session.apply("on timer(0.05) -> save").unwrap();
+        state.step_once();
+        state.save_to(dir.join("escena.dsl"));
+        for _ in 0..5 {
+            state.step_once();
+        }
+        assert_eq!(
+            state.scene_status, "Partida guardada (ranura 1)",
             "{}",
             state.scene_status
         );
