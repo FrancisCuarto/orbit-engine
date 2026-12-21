@@ -223,3 +223,79 @@ mod interp {
         assert!((d(0.3) - slope).abs() < 1e-3, "{} vs {slope}", d(0.3));
     }
 }
+
+// Godot has no tests for scene/animation/easing_equations.h: these follow the equations' behaviour.
+mod easing {
+    use super::*;
+    use motor_core::algo::easing::{ease, Ease, Transition, Transition::*};
+    use std::f32::consts::PI;
+
+    const ALL: [Transition; 12] = [
+        Linear, Sine, Quint, Quart, Quad, Expo, Elastic, Cubic, Circ, Bounce, Back, Spring,
+    ];
+    const EASES: [Ease; 4] = [Ease::In, Ease::Out, Ease::InOut, Ease::OutIn];
+
+    fn near(a: f32, b: f32) -> bool {
+        (a - b).abs() < 1e-5
+    }
+
+    #[test]
+    fn starts_at_zero_and_ends_at_one() {
+        for trans in ALL {
+            for e in EASES {
+                let (start, end) = (ease(trans, e, 0.0), ease(trans, e, 1.0));
+                assert!(near(start, 0.0), "{trans:?} {e:?} at 0 = {start}");
+                // Godot's Expo `in` stops 0.001 short of the end; Tween snaps to the final value.
+                let want = match (trans, e) {
+                    (Expo, Ease::In) => 0.999,
+                    (Expo, Ease::OutIn) => 0.9995,
+                    _ => 1.0,
+                };
+                assert!(near(end, want), "{trans:?} {e:?} at 1 = {end}");
+            }
+        }
+    }
+
+    #[test]
+    fn halves_meet_in_the_middle() {
+        for trans in ALL {
+            for e in [Ease::InOut, Ease::OutIn] {
+                let want = if (trans, e) == (Expo, Ease::InOut) {
+                    0.50025
+                } else {
+                    0.5
+                };
+                let got = ease(trans, e, 0.5);
+                assert!(near(got, want), "{trans:?} {e:?} at 0.5 = {got}");
+            }
+        }
+    }
+
+    #[test]
+    fn in_mirrors_out() {
+        for trans in [Sine, Quint, Quart, Quad, Cubic, Circ, Back, Bounce, Spring] {
+            for t in [0.1, 0.3, 0.5, 0.7, 0.9] {
+                let (i, o) = (ease(trans, Ease::In, t), ease(trans, Ease::Out, 1.0 - t));
+                assert!(near(i, 1.0 - o), "{trans:?} in({t}) = {i}, out = {o}");
+            }
+        }
+    }
+
+    #[test]
+    fn known_values() {
+        for e in EASES {
+            check!(ease(Linear, e, 0.3), 0.3);
+        }
+        check!(ease(Quad, Ease::In, 0.5), 0.25);
+        check!(ease(Cubic, Ease::Out, 0.5), 0.875);
+        check!(ease(Quad, Ease::OutIn, 0.25), 0.375);
+        check!(
+            ease(Sine, Ease::InOut, 0.25),
+            (1.0 - (PI / 4.0).cos()) / 2.0
+        );
+        check!(ease(Bounce, Ease::Out, 0.5), 0.765625);
+        // Back dips below 0 and Elastic overshoots 1.
+        check!(ease(Back, Ease::In, 0.5), 0.25 * (2.70158 * 0.5 - 1.70158));
+        check!(ease(Elastic, Ease::Out, 0.1), 1.25);
+    }
+}
