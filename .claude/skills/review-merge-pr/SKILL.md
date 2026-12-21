@@ -9,7 +9,7 @@ Input: PR number `<n>` (base must be `develop`). Never merge into `stage` or `ma
 
 ## 1. Hard gates (no AI)
 - `gh pr view <n> --json baseRefName --jq .baseRefName` must print `develop`.
-- `gh pr diff <n> --name-only | grep -E '^(CLAUDE\.md|AGENTS\.md|\.claude/|\.agents/|scripts/|\.github/|auto/|LICENSES/|third_party/)'`
+- Path gate: `git fetch -q origin && git diff --no-renames --name-only origin/develop...origin/$(gh pr view <n> --json headRefName --jq .headRefName) | grep -E '^(CLAUDE\.md|AGENTS\.md|\.claude/|\.agents/|scripts/|\.github/|auto/|LICENSES/|third_party/)'`
   must print nothing. Otherwise stop: go to "Leave for a human".
 
 ## 2. Independent review
@@ -19,7 +19,8 @@ Spawn a subagent with the Agent tool (`subagent_type: agent-skills:code-reviewer
 > reading code. Check against `CLAUDE.md` ("Porting from Godot") and the task in `PORTING.md`:
 > correct behaviour vs the Godot source in `third_party/godot/`, Godot tests ported and not
 > weakened, attribution header, determinism, no Godot-isms (Object/Variant/signals), minimal
-> code (ponytail), nothing outside the task. Only report real defects. First line of your reply:
+> code (ponytail), nothing outside the task. If the PR only marks a task `[!]` in
+> `PORTING.md`, check just that: no code left behind and a concrete reason. Only report real defects. First line of your reply:
 > `VERDICT: APPROVE` or `VERDICT: CHANGES`, then one line per defect (`file:line — problem`).
 
 - `CHANGES`: fix each defect, rerun fmt/clippy/tests, push, and review again with a NEW
@@ -27,13 +28,15 @@ Spawn a subagent with the Agent tool (`subagent_type: agent-skills:code-reviewer
 - `APPROVE`: post the verdict as a PR comment (`gh pr comment <n> --body ...`).
 
 ## 3. CI
-- `gh pr checks <n> --watch --fail-fast`. If it fails, read `gh run view <run-id> --log-failed`.
+- Wait until `gh pr checks <n>` lists checks (retry every 30 s, up to 5 min), then
+  `gh pr checks <n> --watch --fail-fast`. If it fails, read `gh run view <run-id> --log-failed`.
   Known Linux flake: a `motor-render` test process killed by a signal with no failed test.
   Then rerun once (`gh run rerun <run-id> --failed`) and watch again.
   A real failure: fix, push, back to step 2 (counts as a fix round).
 
 ## 4. Merge
-- `gh pr merge <n> --squash` (subject = PR title). Keep the branch on the remote.
+- Run both hard gates (step 1) again on the final head, then `gh pr merge <n> --squash`
+  (subject = PR title). Keep the branch on the remote.
 - Merge refused because develop moved: `git fetch origin && git rebase origin/develop`,
   `git push --force-with-lease`, back to step 3. Once only.
 - Reply with the PR link and "merged".

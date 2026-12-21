@@ -8,13 +8,15 @@ description: Ports the next pending task in PORTING.md from Godot (third_party/g
 ONE task per run. If a step can't be met, stop and report why.
 
 ## 0. Prepare
-- `git fetch origin`; the working tree must be clean (`git status --short` empty), or stop.
+- `git fetch origin`, then `git reset -q --hard && git clean -fdq` (this worktree belongs to the
+  automation; leftovers are from a crashed run; ignored files such as graphs stay).
 - `bash scripts/godot-ref.sh` (no-op when the submodule and its graph exist).
 - No `graphify-out/graph.json` at the root? `graphify update .` (AST only).
 
 ## 1. Pick the task
 - Read `origin/develop:PORTING.md`. Take the first `- [ ]` whose deps are all `[x]`.
-  None? Finish with no changes and say so.
+  Skip a task whose `port/<id>` PR was closed without merging (`gh pr list --head port/<id>
+  --state closed`): a human rejected it. None left? Finish with no changes and say so.
 - `git switch -C port/<id> origin/develop`.
 
 ## 2. Understand Godot
@@ -44,7 +46,7 @@ ONE task per run. If a step can't be met, stop and report why.
 
 ## 6. Deliver
 - Mark the task `[x]`; add new sub-tasks as `[ ]` if they came up (respect deps order).
-- Commit `port(<id>): <summary>`, `git push -u origin port/<id>`, then
+- Commit `port(<id>): <summary>`, `git push --force-with-lease -u origin port/<id>` (a leftover branch from a crashed run may exist), then
   `gh pr create --base develop --label godot-port --title "port(<id>): <summary>" --body "<what was ported, what was left out and why, which tests were ported>"`.
 
 ## 7. Review and merge
