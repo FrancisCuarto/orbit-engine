@@ -299,3 +299,163 @@ mod easing {
         check!(ease(Elastic, Ease::Out, 0.1), 1.25);
     }
 }
+
+// Ported from tests/core/math/test_random_number_generator.cpp. `randomize()` uses the clock,
+// so those cases use fixed seeds; golden values come from the reference PCG32 C code.
+mod rng {
+    use motor_core::algo::rng::Rng;
+
+    #[test]
+    fn matches_reference_pcg32() {
+        let mut rng = Rng::new(0);
+        assert_eq!(rng.state(), 10116158231463745938);
+        let n: Vec<u32> = (0..3).map(|_| rng.randi()).collect();
+        assert_eq!(n, [881477183, 1327520283, 692503688]);
+
+        rng.set_seed(0);
+        let f: Vec<f32> = (0..3).map(|_| rng.randf()).collect();
+        assert_eq!(f, [0.20227185, 0.1253594, 0.35858086]);
+
+        rng.set_seed(0);
+        let r: Vec<i32> = (0..5).map(|_| rng.randi_range(-25, 25)).collect();
+        assert_eq!(r, [-8, -1, 10, 14, -1]);
+    }
+
+    #[test]
+    fn float() {
+        let mut rng = Rng::new(0);
+        for _ in 0..1000 {
+            let n = rng.randf();
+            assert!((0.0..=1.0).contains(&n));
+        }
+    }
+
+    #[test]
+    fn integer_range_via_modulo() {
+        let mut rng = Rng::new(0);
+        for _ in 0..1000 {
+            assert!(rng.randi() % 100 < 100);
+        }
+    }
+
+    #[test]
+    fn integer_32_bit() {
+        let mut rng = Rng::new(0);
+        assert!((0..1000).any(|_| rng.randi() > 0x0fff_ffff));
+    }
+
+    #[test]
+    fn float_and_integer_range() {
+        let mut rng = Rng::new(0);
+        let initial_state = rng.state();
+        let initial_seed = rng.seed();
+        for _ in 0..1000 {
+            assert!((-100.0..=100.0).contains(&rng.randf_range(-100.0, 100.0)));
+        }
+        rng.set_seed(12345);
+        for _ in 0..1000 {
+            assert!((-75.0..=75.0).contains(&rng.randf_range(-75.0, 75.0)));
+        }
+        rng.set_state(initial_state);
+        for _ in 0..1000 {
+            assert!((-50..=50).contains(&rng.randi_range(-50, 50)));
+        }
+        rng.set_seed(initial_seed);
+        for _ in 0..1000 {
+            assert!((-25..=25).contains(&rng.randi_range(-25, 25)));
+        }
+        rng.randf();
+        rng.randf();
+        for _ in 0..1000 {
+            assert!((-10.0..=10.0).contains(&rng.randf_range(-10.0, 10.0)));
+        }
+        rng.randi();
+        rng.randi();
+        for _ in 0..1000 {
+            assert!((-5.0..=5.0).contains(&rng.randf_range(-5.0, 5.0)));
+        }
+    }
+
+    #[test]
+    fn integer_range_edges() {
+        let mut rng = Rng::new(7);
+        assert_eq!(rng.randi_range(3, 3), 3);
+        for _ in 0..1000 {
+            assert!((-4..=9).contains(&rng.randi_range(9, -4)));
+        }
+        // The full i32 span can't add 1 to its width: every u32 is a valid offset.
+        let _ = rng.randi_range(i32::MIN, i32::MAX);
+    }
+
+    #[test]
+    fn normal_distribution() {
+        let mut rng = Rng::new(1);
+        for _ in 0..100 {
+            assert!((-5.0..=5.0).contains(&rng.randfn(0.0, 1.0)));
+        }
+        rng.randf();
+        rng.randi();
+        for _ in 0..100 {
+            assert!((-5.0..=5.0).contains(&rng.randfn(0.0, 1.0)));
+        }
+        for _ in 0..100 {
+            assert!((-45.0..=55.0).contains(&rng.randfn(5.0, 10.0)));
+        }
+        rng.set_seed(98765);
+        for _ in 0..100 {
+            assert!((-12.0..=18.0).contains(&rng.randfn(3.0, 3.0)));
+        }
+    }
+
+    #[test]
+    fn zero_for_first_number_immediately_after_seeding() {
+        let mut rng = Rng::new(0);
+        assert_ne!(rng.randi(), 0);
+        rng.set_seed(1);
+        assert_ne!(rng.randi(), 0);
+    }
+
+    #[test]
+    fn restore_state() {
+        let mut rng = Rng::new(424242);
+        let last_seed = rng.seed();
+        rng.randi();
+        rng.randi();
+        assert_eq!(
+            rng.seed(),
+            last_seed,
+            "the seed stays after generating numbers"
+        );
+        let saved = rng.state();
+        let before = (rng.randf(), rng.randf());
+        rng.set_state(saved);
+        assert_eq!((rng.randf(), rng.randf()), before);
+    }
+
+    #[test]
+    fn restore_from_seed() {
+        let mut rng = Rng::new(0);
+        let before = (rng.randi(), rng.randi());
+        rng.set_seed(9000);
+        let other = (rng.randi(), rng.randi());
+        rng.set_seed(0);
+        assert_eq!((rng.randi(), rng.randi()), before);
+        assert_ne!(other, before);
+    }
+
+    #[test]
+    fn randi_range_bias_check() {
+        let mut rng = Rng::new(2024);
+        let ones = (0..10000).filter(|_| rng.randi_range(0, 1) == 1).count();
+        let zeros = 10000 - ones;
+        assert!((zeros as f64 / ones as f64 - 1.0).abs() < 0.1);
+
+        let mut vals = [0u32; 10];
+        for _ in 0..1_000_000 {
+            vals[rng.randi_range(0, 9) as usize] += 1;
+        }
+        for v in vals {
+            assert!((v as f64 / 1_000_000.0 - 0.1).abs() < 0.01);
+        }
+    }
+}
