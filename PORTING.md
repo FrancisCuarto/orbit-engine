@@ -14,7 +14,7 @@ Node/SceneTree/Object/Variant/signals (the scene is the DSL `World`); physics an
 servers (crates, F12/F2); Clipper-based polygon ops in `geometry_2d.cpp` (Boost licence).
 
 ## Math
-- [ ] math.funcs — core/math/math_funcs.h — deps: — — ease, smoothstep, move_toward, lerp_angle, angle_difference, inverse_lerp, remap, wrapf, snapped (only what glam lacks); tests: tests/core/math/test_math_funcs.cpp; also creates `algo/mod.rs` and `pub mod algo;`
+- [x] math.funcs — core/math/math_funcs.h — deps: — — ease, smoothstep, move_toward, lerp_angle, angle_difference, inverse_lerp, remap, wrapf, snapped (only what glam lacks); tests: tests/core/math/test_math_funcs.cpp; also creates `algo/mod.rs` and `pub mod algo;`
 - [ ] math.interp — core/math/math_funcs.h — deps: math.funcs — cubic_interpolate(_in_time), cubic_interpolate_angle, bezier_interpolate, bezier_derivative; tests: test_math_funcs.cpp
 - [ ] math.easing — scene/animation/easing_equations.h — deps: — — Tween transition × ease types as one `ease(trans, ease, t)`; extra notice: LICENSES/penner-easing-LICENSE.txt; feeds F10
 - [ ] math.rng — core/math/random_pcg.h, core/math/random_pcg.cpp, thirdparty/misc/pcg.h — deps: — — seeded PCG32: randi, randf, randf_range, randi_range, randfn; extra notice: LICENSES/pcg-LICENSE.txt; tests: tests/core/math/test_random_number_generator.cpp; feeds roadmap 1.2 (seeded randomness)

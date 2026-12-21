@@ -1,5 +1,6 @@
 //! Core ECS, DSL v0.1 parser/serializer, atomic patch engine, deterministic physics, and symbolic probes.
 
+pub mod algo;
 pub mod assets;
 pub mod dsl;
 pub mod element;
