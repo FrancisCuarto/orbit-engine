@@ -2,6 +2,7 @@ use std::path::Path;
 
 use egui::{Color32, Pos2, Rect, Sense, Stroke, Vec2};
 
+use crate::i18n::{t, tf};
 use crate::theme;
 
 /// Category of an intent card on the planning board.
@@ -17,9 +18,9 @@ impl CardKind {
 
     pub fn label(self) -> &'static str {
         match self {
-            CardKind::Entidad => "Entidad",
-            CardKind::Regla => "Regla",
-            CardKind::Estética => "Estética",
+            CardKind::Entidad => t("Entity", "Entidad"),
+            CardKind::Regla => t("Rule", "Regla"),
+            CardKind::Estética => t("Style", "Estética"),
         }
     }
 
@@ -78,14 +79,22 @@ impl IntentBoard {
                 IntentCard {
                     id: "c1".to_string(),
                     title: "Player".to_string(),
-                    description: "Salta y se mueve en plataformas".to_string(),
+                    description: t(
+                        "Jumps and moves across platforms",
+                        "Salta y se mueve en plataformas",
+                    )
+                    .to_string(),
                     kind: CardKind::Entidad,
                     pos: [24.0, 30.0],
                 },
                 IntentCard {
                     id: "c2".to_string(),
-                    title: "Meta".to_string(),
-                    description: "Alcanzar objetivo sin caer".to_string(),
+                    title: t("Goal", "Meta").to_string(),
+                    description: t(
+                        "Reach the goal without falling",
+                        "Alcanzar objetivo sin caer",
+                    )
+                    .to_string(),
                     kind: CardKind::Regla,
                     pos: [240.0, 120.0],
                 },
@@ -198,7 +207,7 @@ impl IntentBoard {
 
     /// Renders the interactive Intent Board inside the given `egui::Ui`.
     pub fn ui(&mut self, ui: &mut egui::Ui, export_path: &Path) {
-        ui.heading("Tablero de Intención");
+        ui.heading(t("Idea board", "Tablero de Intención"));
         ui.separator();
 
         // Card creation bar
@@ -214,7 +223,7 @@ impl IntentBoard {
 
             ui.add(
                 egui::TextEdit::singleline(&mut self.new_title)
-                    .hint_text("Título...")
+                    .hint_text(t("Title...", "Título..."))
                     .desired_width(120.0),
             );
         });
@@ -222,10 +231,10 @@ impl IntentBoard {
         ui.horizontal(|ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut self.new_description)
-                    .hint_text("Descripción breve...")
+                    .hint_text(t("Short description...", "Descripción breve..."))
                     .desired_width(150.0),
             );
-            if ui.button("+ Tarjeta").clicked() {
+            if ui.button(t("+ Card", "+ Tarjeta")).clicked() {
                 let title = if self.new_title.trim().is_empty() {
                     format!("{} {}", self.new_kind.label(), self.next_id)
                 } else {
@@ -241,17 +250,24 @@ impl IntentBoard {
         });
 
         ui.horizontal(|ui| {
-            if ui.button("Exportar Intención (IR)").clicked() {
+            if ui
+                .button(t("Export ideas (IR)", "Exportar Intención (IR)"))
+                .clicked()
+            {
                 match self.export_ir_to_file(export_path) {
                     Ok(()) => {
-                        self.last_status = Some(format!("Exportado a {}", export_path.display()));
+                        self.last_status = Some(tf!(
+                            "Exported to {}",
+                            "Exportado a {}",
+                            export_path.display()
+                        ));
                     }
                     Err(err) => {
                         self.last_status = Some(format!("Error: {err}"));
                     }
                 }
             }
-            if ui.button("Centrar").clicked() {
+            if ui.button(t("Center", "Centrar")).clicked() {
                 self.pan = [0.0, 0.0];
                 self.zoom = 1.0;
             }
@@ -261,9 +277,12 @@ impl IntentBoard {
             ui.horizontal(|ui| {
                 ui.colored_label(
                     theme::BRAND,
-                    format!("Conectando desde {src} — clic en destino"),
+                    tf!(
+                        "Connecting from {src} — click the target",
+                        "Conectando desde {src} — clic en destino"
+                    ),
                 );
-                if ui.small_button("Cancelar").clicked() {
+                if ui.small_button(t("Cancel", "Cancelar")).clicked() {
                     self.linking_from = None;
                 }
             });

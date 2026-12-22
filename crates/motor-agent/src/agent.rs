@@ -15,9 +15,9 @@ use crate::{
 /// Most tools one reply may use before it stops for the person to check.
 pub const MAX_TOOL_CALLS: usize = 40;
 /// Answer to the calls past [`MAX_TOOL_CALLS`].
-pub const STEP_LIMIT_TEXT: &str = "Paré: demasiados pasos seguidos";
+pub const STEP_LIMIT_TEXT: &str = "Stopped: too many steps in a row";
 /// Answer to the calls left when the person presses Detener.
-pub const CANCELLED_TEXT: &str = "cancelado por la persona";
+pub const CANCELLED_TEXT: &str = "cancelled by the person";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProviderKind {

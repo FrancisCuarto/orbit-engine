@@ -2,9 +2,20 @@
 
 use motor_core::{apply_patch, World};
 
-const PLAYING_MSG: &str = "detén el juego (Reset) para editar";
-const GROUP_MSG: &str = "espera a que el asistente termine";
-const NO_GROUP_MSG: &str = "no hay un cambio del asistente en curso";
+use crate::i18n::Tr;
+
+const PLAYING_MSG: Tr = Tr(
+    "stop the game (Reset) to edit",
+    "detén el juego (Reset) para editar",
+);
+const GROUP_MSG: Tr = Tr(
+    "wait for the assistant to finish",
+    "espera a que el asistente termine",
+);
+const NO_GROUP_MSG: Tr = Tr(
+    "no assistant change is in progress",
+    "no hay un cambio del asistente en curso",
+);
 
 /// Marks the undo steps made by one assistant reply.
 pub type StepTag = u64;
@@ -64,10 +75,10 @@ impl EditSession {
     /// Applies `patch` as one undoable step (after committing any pending preview).
     pub fn apply(&mut self, patch: &str) -> Result<String, String> {
         if self.is_grouping() {
-            return Err(GROUP_MSG.to_string());
+            return Err(GROUP_MSG.get().to_string());
         }
         if !self.can_edit() {
-            return Err(PLAYING_MSG.to_string());
+            return Err(PLAYING_MSG.get().to_string());
         }
         self.commit_preview();
         let before = self.world.clone();
@@ -83,10 +94,10 @@ impl EditSession {
     /// swallow that copy's difference).
     pub fn preview(&mut self, patch: &str) -> Result<String, String> {
         if self.is_grouping() {
-            return Err(GROUP_MSG.to_string());
+            return Err(GROUP_MSG.get().to_string());
         }
         if !self.can_edit() {
-            return Err(PLAYING_MSG.to_string());
+            return Err(PLAYING_MSG.get().to_string());
         }
         let mut next = self
             .preview_base
@@ -155,10 +166,10 @@ impl EditSession {
     /// Applies an assistant patch inside the open group (atomic, like [`EditSession::apply`]).
     pub fn group_apply(&mut self, patch: &str) -> Result<String, String> {
         if self.group.is_none() {
-            return Err(NO_GROUP_MSG.to_string());
+            return Err(NO_GROUP_MSG.get().to_string());
         }
         if !self.can_edit() {
-            return Err(PLAYING_MSG.to_string());
+            return Err(PLAYING_MSG.get().to_string());
         }
         apply_patch(&mut self.world, patch).map_err(|e| e.to_string())
     }

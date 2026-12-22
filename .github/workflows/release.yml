@@ -79,7 +79,7 @@ jobs:
           if ($studio.HasExited) { throw "Studio closed with code $($studio.ExitCode)" }
           Stop-Process $studio
           $docs = [Environment]::GetFolderPath("MyDocuments")
-          if (-not (Test-Path "$docs\Orbit Engine\Ejemplos\nova\inicio.dsl")) { throw "examples not copied" }
+          if (-not (Test-Path "$docs\Orbit Engine\Examples\nova\inicio.dsl")) { throw "examples not copied" }
           Start-Sleep 2
           Start-Process "$dir\uninstall.exe" /S -Wait
           Start-Sleep 8
@@ -108,7 +108,7 @@ jobs:
           sleep 25
           screencapture -x studio-macos.png || true
           kill $studio # fails if Studio is not running any more
-          test -f "$HOME/Documents/Orbit Engine/Ejemplos/nova/inicio.dsl"
+          test -f "$HOME/Documents/Orbit Engine/Examples/nova/inicio.dsl"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

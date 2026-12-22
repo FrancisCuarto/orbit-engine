@@ -270,7 +270,7 @@ fn images_follow_tool_messages_as_a_user_message() {
             json!({"role": "tool", "tool_call_id": "call_3",
                 "content": "Error: patch error: unknown entity"}),
             json!({"role": "user", "content": [
-                {"type": "text", "text": "Captura de la vista pedida con capture_frame."},
+                {"type": "text", "text": "Capture of the view requested with capture_frame."},
                 {"type": "image_url", "image_url": {"url": "data:image/png;base64,AQID"}},
             ]}),
         ]

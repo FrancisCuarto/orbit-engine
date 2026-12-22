@@ -15,6 +15,7 @@ install -Dm644 "$here/../assets/orbit-engine-256.png" "$root/usr/share/icons/hic
 mkdir -p "$root/usr/share/doc/orbit-engine"
 cat "$files/NOTICE.txt" "$files/LICENSE.txt" "$files/THIRD-PARTY-LICENSES.txt" >"$root/usr/share/doc/orbit-engine/copyright"
 install -Dm644 "$files/Guia.md" "$root/usr/share/doc/orbit-engine/Guia.md"
+install -Dm644 "$files/Guide.md" "$root/usr/share/doc/orbit-engine/Guide.md"
 mkdir -p "$root/usr/share/orbit-engine"
 cp -r "$files/examples" "$root/usr/share/orbit-engine/examples"
 chmod -R u=rwX,go=rX "$root"

@@ -3,6 +3,8 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::i18n::t;
+
 const FOLDER: &str = "Orbit Engine";
 
 /// `Documents/Orbit Engine`, created if missing.
@@ -16,17 +18,26 @@ pub fn work_dir() -> Option<PathBuf> {
     Some(dir)
 }
 
-/// Copies the examples that came with the installer to `Documents/Orbit Engine/Ejemplos`, where
-/// they can be edited. Examples already there are the person's: they are never overwritten.
+/// Copies the examples that came with the installer to `Documents/Orbit Engine/Examples`
+/// (`Ejemplos` in Spanish), where they can be edited. Examples already there are the person's: they are never overwritten.
 pub fn install_examples() {
     let Some(from) = std::env::current_exe().ok().and_then(|e| bundled(&e)) else {
         return;
     };
     if let Some(dir) = work_dir() {
-        if let Err(err) = copy_missing(&from, &dir.join("Ejemplos")) {
+        if let Err(err) = copy_missing(&from, &examples_dir(&dir)) {
             eprintln!("could not copy the examples: {err}");
         }
     }
+}
+
+/// Whichever examples folder is already there, so changing the language does not add another.
+fn examples_dir(dir: &Path) -> PathBuf {
+    ["Examples", "Ejemplos"]
+        .iter()
+        .map(|name| dir.join(name))
+        .find(|p| p.is_dir())
+        .unwrap_or_else(|| dir.join(t("Examples", "Ejemplos")))
 }
 
 /// The examples folder of an installed Studio (Windows, macOS bundle, Linux), if any.
@@ -77,6 +88,12 @@ mod tests {
 
         let found = bundled(&root.join("usr/bin/motor-studio")).unwrap();
         assert_eq!(bundled(&root.join("motor-studio")), None);
+
+        // The first folder follows the language; later the one already there is kept.
+        let docs = root.join("empty");
+        assert_eq!(examples_dir(&docs), docs.join("Ejemplos"));
+        std::fs::create_dir_all(docs.join("Examples")).unwrap();
+        assert_eq!(examples_dir(&docs), docs.join("Examples"));
 
         let mine = root.join("docs/Ejemplos");
         std::fs::create_dir_all(mine.join("nova")).unwrap();

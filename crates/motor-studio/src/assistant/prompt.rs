@@ -1,5 +1,7 @@
 //! What the AI is told about Orbit Engine, the person and the rules.
 
+use crate::i18n::t;
+
 /// Added before the person's message when the scene changed since the AI last saw it.
 pub const SCENE_CHANGED_NOTE: &str = "[Orbit Engine note: the scene changed since your last reply \
 (the person edited it or undid changes). Read it again with get_dsl_slice before changing it.]";
@@ -22,12 +24,12 @@ list_assets before using img(...) or mdl(...). In 3D scenes, when the game needs
 (a house, a tree, a boat) and no model fits, make one with make_model and show it with \
 mdl(...); keep a simple shape as its body. get_feedback reads the person's notes and ideas.
 - You can only touch the open game. You cannot open or save files: saving is always the \
-person's job (Guardar).
+person's job ({save}).
 - Everything you change in one reply is one undo step; the person can undo it with \
-\"Deshacer estos cambios\".
+\"{undo}\".
 
 How to talk:
-- Answer in the person's language (they usually write in Spanish).
+- Answer in the language the person writes in.
 - Use simple words and short replies. Say what you changed and what to try next. Do not \
 show DSL code unless they ask for it.
 - If something is unclear, make a sensible choice, do it, and say what you chose.
@@ -36,7 +38,11 @@ Orbit Engine scene language (DSL) reference:
 
 ";
 
-/// The full system prompt: rules, then the DSL reference compiled in from `docs/dsl-spec.md`.
+/// The full system prompt: rules (with the buttons named as the person sees them),
+/// then the DSL reference compiled in from `docs/dsl-spec.md`.
 pub fn system_prompt() -> String {
-    format!("{RULES}{DSL_SPEC}")
+    let rules = RULES
+        .replace("{save}", t("Save", "Guardar"))
+        .replace("{undo}", t("Undo these changes", "Deshacer estos cambios"));
+    format!("{rules}{DSL_SPEC}")
 }

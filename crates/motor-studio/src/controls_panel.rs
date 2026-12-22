@@ -8,6 +8,7 @@ use motor_core::{effective_bindings, is_builtin_action, RuleEvent, World};
 
 use crate::controls::{action_label, key_label, Pressed};
 use crate::edit::EditSession;
+use crate::i18n::{t, tf};
 use crate::patches::set_input;
 
 /// Waiting for a key for `action`. `held` are the keys that were already down, which only
@@ -66,13 +67,29 @@ fn remove_key_patch(world: &World, action: &str, key: &str) -> String {
 /// Why `name` cannot be a new action, in Spanish, or `None` if it can.
 fn new_action_error(name: &str, world: &World) -> Option<String> {
     if name.is_empty() {
-        return Some("Escribe un nombre para la acción".to_string());
+        return Some(
+            t(
+                "Type a name for the action",
+                "Escribe un nombre para la acción",
+            )
+            .to_string(),
+        );
     }
     if validate_var_name(name).is_err() {
-        return Some("Usa letras, números y _, sin empezar por un número".to_string());
+        return Some(
+            t(
+                "Use letters, numbers and _, not starting with a number",
+                "Usa letras, números y _, sin empezar por un número",
+            )
+            .to_string(),
+        );
     }
     if effective_bindings(world).iter().any(|(a, _)| a == name) {
-        return Some(format!("Ya existe la acción '{}'", action_label(name)));
+        return Some(tf!(
+            "The action '{}' already exists",
+            "Ya existe la acción '{}'",
+            action_label(name)
+        ));
     }
     None
 }
@@ -91,8 +108,14 @@ pub fn ui(ui: &mut egui::Ui, session: &mut EditSession, status: &mut String, pre
     let mut new_name: String = ui.data(|d| d.get_temp(name_id)).unwrap_or_default();
     let mut patch: Option<String> = None;
 
-    ui.label(RichText::new("Controles").strong());
-    ui.label(RichText::new("Las teclas, el ratón y el mando de cada acción del jugador.").weak());
+    ui.label(RichText::new(t("Controls", "Controles")).strong());
+    ui.label(
+        RichText::new(t(
+            "The keys, mouse and gamepad buttons for each player action.",
+            "Las teclas, el ratón y el mando de cada acción del jugador.",
+        ))
+        .weak(),
+    );
     ui.add_enabled_ui(session.can_edit(), |ui| {
         let world = session.world();
         let mut rows = effective_bindings(world);
@@ -111,18 +134,18 @@ pub fn ui(ui: &mut egui::Ui, session: &mut EditSession, status: &mut String, pre
                         key_label(key)
                     };
                     let button = ui.small_button(text);
-                    if keys.len() > 1 && button.on_hover_text("Quitar esta tecla").clicked() {
+                    if keys.len() > 1 && button.on_hover_text(t("Remove this key", "Quitar esta tecla")).clicked() {
                         patch = Some(remove_key_patch(world, action, key));
                     }
                 }
                 let waiting = capture.as_ref().is_some_and(|c| c.action == *action);
                 if waiting {
-                    if ui.small_button("Cancelar").clicked() {
+                    if ui.small_button(t("Cancel", "Cancelar")).clicked() {
                         capture = None;
                     }
                 } else if ui
                     .small_button("＋")
-                    .on_hover_text("Añadir una tecla o un botón")
+                    .on_hover_text(t("Add a key or a button", "Añadir una tecla o un botón"))
                     .clicked()
                 {
                     capture = Some(Capture::new(action, pressed));
@@ -131,21 +154,21 @@ pub fn ui(ui: &mut egui::Ui, session: &mut EditSession, status: &mut String, pre
                 if is_builtin_action(action) {
                     if changed
                         && ui
-                            .small_button("Restablecer")
-                            .on_hover_text("Volver a las teclas de siempre")
+                            .small_button(t("Restore", "Restablecer"))
+                            .on_hover_text(t("Go back to the default keys", "Volver a las teclas de siempre"))
                             .clicked()
                     {
                         patch = Some(set_input(action, &[]));
                     }
                 } else if changed
                     && ui
-                        .small_button("Borrar")
-                        .on_hover_text("Borrar esta acción")
+                        .small_button(t("Delete", "Borrar"))
+                        .on_hover_text(t("Delete this action", "Borrar esta acción"))
                         .clicked()
                 {
                     if used_by_rule(world, action) {
-                        *status = format!(
-                            "La acción '{action}' la usa una regla: borra o cambia esa regla primero."
+                        *status = tf!(
+                            "A rule uses the action '{action}': delete or change that rule first.", "La acción '{action}' la usa una regla: borra o cambia esa regla primero."
                         );
                     } else {
                         patch = Some(set_input(action, &[]));
@@ -155,7 +178,7 @@ pub fn ui(ui: &mut egui::Ui, session: &mut EditSession, status: &mut String, pre
             if capture.as_ref().is_some_and(|c| c.action == *action) {
                 ui.label(
                     RichText::new(
-                        "Pulsa una tecla o un botón del mando, o haz clic sobre la escena…",
+                        t("Press a key or a gamepad button, or click on the scene…", "Pulsa una tecla o un botón del mando, o haz clic sobre la escena…"),
                     )
                     .italics(),
                 );
@@ -165,10 +188,10 @@ pub fn ui(ui: &mut egui::Ui, session: &mut EditSession, status: &mut String, pre
         ui.horizontal(|ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut new_name)
-                    .hint_text("nueva acción, p. ej. correr")
+                    .hint_text(t("new action, e.g. run", "nueva acción, p. ej. correr"))
                     .desired_width(150.0),
             );
-            if ui.button("Añadir acción").clicked() {
+            if ui.button(t("Add action", "Añadir acción")).clicked() {
                 match new_action_error(new_name.trim(), world) {
                     Some(err) => *status = err,
                     None => {

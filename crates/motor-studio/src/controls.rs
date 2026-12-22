@@ -7,6 +7,8 @@ use egui::{Key, PointerButton};
 use gilrs::{Axis, Button, Gilrs};
 use motor_core::{InputState, KEY_NAMES, STICK_DEADZONE};
 
+use crate::i18n::{t, tf};
+
 /// Physical keys and buttons down this frame, by their DSL names (`Space`, `MouseLeft`, `PadA`).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Pressed(pub BTreeSet<&'static str>);
@@ -126,17 +128,17 @@ impl Gamepads {
     }
 }
 
-/// How an action reads in Studio: built-ins in Spanish, the scene's own as written.
+/// How an action reads in Studio: built-ins in words, the scene's own as written.
 pub fn action_label(action: &str) -> String {
     match action {
-        "left" => "izquierda",
-        "right" => "derecha",
-        "fwd" => "adelante",
-        "back" => "atrás",
-        "jump" => "saltar",
-        "attack" => "atacar",
-        "interact" => "interactuar",
-        "pause" => "pausa",
+        "left" => t("left", "izquierda"),
+        "right" => t("right", "derecha"),
+        "fwd" => t("forward", "adelante"),
+        "back" => t("back", "atrás"),
+        "jump" => t("jump", "saltar"),
+        "attack" => t("attack", "atacar"),
+        "interact" => t("interact", "interactuar"),
+        "pause" => t("pause", "pausa"),
         other => other,
     }
     .to_string()
@@ -145,38 +147,38 @@ pub fn action_label(action: &str) -> String {
 /// How a key reads in Studio: "Espacio", "Clic izquierdo", "Mando A", "Palanca ←".
 pub fn key_label(key: &str) -> String {
     let fixed = match key {
-        "Space" => "Espacio",
-        "Enter" => "Intro",
+        "Space" => t("Space", "Espacio"),
+        "Enter" => t("Enter", "Intro"),
         "Escape" => "Esc",
         "Tab" => "Tab",
-        "Backspace" => "Borrar",
-        "Shift" => "Mayús",
+        "Backspace" => t("Backspace", "Borrar"),
+        "Shift" => t("Shift", "Mayús"),
         "Ctrl" => "Ctrl",
         "Alt" => "Alt",
         "Up" => "↑",
         "Down" => "↓",
         "Left" => "←",
         "Right" => "→",
-        "MouseLeft" => "Clic izquierdo",
-        "MouseRight" => "Clic derecho",
-        "MouseMiddle" => "Clic central",
-        "PadStart" => "Mando Start",
-        "PadSelect" => "Mando Select",
-        "PadUp" => "Mando ↑",
-        "PadDown" => "Mando ↓",
-        "PadLeft" => "Mando ←",
-        "PadRight" => "Mando →",
-        "StickUp" => "Palanca ↑",
-        "StickDown" => "Palanca ↓",
-        "StickLeft" => "Palanca ←",
-        "StickRight" => "Palanca →",
+        "MouseLeft" => t("Left click", "Clic izquierdo"),
+        "MouseRight" => t("Right click", "Clic derecho"),
+        "MouseMiddle" => t("Middle click", "Clic central"),
+        "PadStart" => t("Gamepad Start", "Mando Start"),
+        "PadSelect" => t("Gamepad Select", "Mando Select"),
+        "PadUp" => t("Gamepad ↑", "Mando ↑"),
+        "PadDown" => t("Gamepad ↓", "Mando ↓"),
+        "PadLeft" => t("Gamepad ←", "Mando ←"),
+        "PadRight" => t("Gamepad →", "Mando →"),
+        "StickUp" => t("Stick ↑", "Palanca ↑"),
+        "StickDown" => t("Stick ↓", "Palanca ↓"),
+        "StickLeft" => t("Stick ←", "Palanca ←"),
+        "StickRight" => t("Stick →", "Palanca →"),
         _ => "",
     };
     if !fixed.is_empty() {
         return fixed.to_string();
     }
     match key.strip_prefix("Pad") {
-        Some(button) => format!("Mando {button}"),
+        Some(button) => tf!("Gamepad {button}", "Mando {button}"),
         None => key.to_string(),
     }
 }

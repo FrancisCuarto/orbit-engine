@@ -1904,7 +1904,7 @@ dependencies = [
 
 [[package]]
 name = "motor-agent"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "motor-agent",
  "motor-core",
@@ -1917,7 +1917,7 @@ dependencies = [
 
 [[package]]
 name = "motor-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "clap",
  "glam",
@@ -1932,7 +1932,7 @@ dependencies = [
 
 [[package]]
 name = "motor-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "glam",
  "serde",
@@ -1942,7 +1942,7 @@ dependencies = [
 
 [[package]]
 name = "motor-render"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bytemuck",
  "glam",
@@ -1956,7 +1956,7 @@ dependencies = [
 
 [[package]]
 name = "motor-studio"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "dirs",
  "egui",
@@ -1974,6 +1974,7 @@ dependencies = [
  "rfd",
  "serde",
  "serde_json",
+ "sys-locale",
  "thiserror 2.0.21",
  "wgpu",
  "winit",
@@ -1982,7 +1983,7 @@ dependencies = [
 
 [[package]]
 name = "motor-tools"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "motor-core",
  "serde_json",
@@ -3367,6 +3368,15 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "sys-locale"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8eab9a99a024a169fe8a903cf9d4a3b3601109bcc13bd9e3c6fff259138626c4"
+dependencies = [
+ "libc",
 ]
 
 [[package]]
