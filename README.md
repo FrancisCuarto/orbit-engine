@@ -49,7 +49,7 @@
 | **Ubuntu / Debian** | [OrbitEngine-Linux.deb](https://github.com/FrancisCuarto/orbit-engine/releases/latest/download/OrbitEngine-Linux.deb) | `sudo apt install ./OrbitEngine-Linux.deb` |
 
 Each installer includes Orbit Engine Studio, the `motor-cli` tool for AI agents and the example
-games, which Studio copies to `Documents/Orbit Engine/Ejemplos` the first time it opens. Every
+games, which Studio copies to `Documents/Orbit Engine/Examples` the first time it opens. Every
 version, with checksums, is in [Releases](https://github.com/FrancisCuarto/orbit-engine/releases/latest). The programs are not code-signed yet, so Windows
 and macOS ask for confirmation the first time.
 
@@ -61,7 +61,7 @@ and macOS ask for confirmation the first time.
 | :--- | :--- |
 | Verbose JSON/YAML/`.tscn` scenes rewritten in full on every edit | **Ultra-compact DSL v0.1** edited via single-line **atomic patches** (`apply_patch`) |
 | Agents rely on expensive screenshots (`~1,200+` tokens) to verify geometry | **Symbolic spatial probes** (`probe_spatial`) & scripted headless `simulate` runs (`~34–110` tokens) |
-| Heavy editor UIs designed around manual scripting and deep inspector trees | **Orbit Engine Studio** — Spanish-first visual workflow (*Escena, Elementos, Ideas, Agentes, Ayuda*) with full `Ctrl+Z` undo |
+| Heavy editor UIs designed around manual scripting and deep inspector trees | **Orbit Engine Studio** — Visual workflow for non-programmers (*Scene, Elements, Ideas, Agents, Help*), in English and Spanish, with full `Ctrl+Z` undo |
 | Electron / WebView wrappers with high memory overhead | **Pure Rust** (`wgpu 24` + `winit 0.30` + `egui 0.31`) targeting Vulkan (Linux), DX12/Vulkan (Windows) and Metal (macOS) |
 
 ---
@@ -196,17 +196,17 @@ A test without its variables returns early and says so.
 
 ## Orbit Engine Studio
 
-**Orbit Engine Studio** is a zero-WebView native editor designed for non-programmers (UI in Spanish):
+**Orbit Engine Studio** is a zero-WebView native editor designed for non-programmers (UI in English and Spanish; it follows your system and you can switch it in the top bar):
 
-- **Escena** — Live 2D/3D viewport, entity list, inspector (transform, color, physics, patrol, tags), game rules written as sentences (touch, interact with E, timers, variables, health, go to another scene, save/load), scene variables, **Controles** (keys, mouse and gamepad buttons of each input action, plus your own actions for rules), the **scenes of the game** (levels, what carries over, autosave, **Probar juego** from the start scene), **Play / Pause / Step / Reset**, and viewport **Pin notes** (`pin_feedback.json`).
-- **Elementos** — Define reusable game elements once with PNG sprites and horizontal sprite-sheet animations (`assets/`), preview animations live, and place linked copies that preserve per-instance overrides. Elements can be **shared by every scene of a game** (`use elementos.dsl`).
+- **Scene** — Live 2D/3D viewport, entity list, inspector (transform, color, physics, patrol, tags), game rules written as sentences (touch, interact with E, timers, variables, health, go to another scene, save/load), scene variables, **Controls** (keys, mouse and gamepad buttons of each input action, plus your own actions for rules), the **scenes of the game** (levels, what carries over, autosave, **Play game** from the start scene), **Play / Pause / Step / Reset**, and viewport **Pin notes** (`pin_feedback.json`).
+- **Elements** — Define reusable game elements once with PNG sprites and horizontal sprite-sheet animations (`assets/`), preview animations live, and place linked copies that preserve per-instance overrides. Elements can be **shared by every scene of a game** (`use elementos.dsl`).
 - **Ideas** — Interactive pan/zoom **Intent Board** to organize entities, rules, and aesthetics as connected cards and export compact `intent.ir.txt` files for AI agents.
-- **Asistente** — A side panel where you ask an AI for changes. It uses the person's own account (Claude, ChatGPT, Gemini, OpenRouter or any OpenAI-compatible service) or a local model (Ollama, LM Studio). It can only touch the open game, and each reply is one undo step.
-- **Agentes** — Add, test and remove AI connections. Keys are kept in the system keychain, never in project or settings files.
-- **Ayuda** — Built-in quick guide and keyboard shortcuts (`Ctrl+Z` / `Ctrl+Shift+Z`, `Ctrl+S`, `WASD` + `Space`).
+- **Assistant** — A side panel where you ask an AI for changes. It uses the person's own account (Claude, ChatGPT, Gemini, OpenRouter or any OpenAI-compatible service) or a local model (Ollama, LM Studio). It can only touch the open game, and each reply is one undo step.
+- **Agents** — Add, test and remove AI connections. Keys are kept in the system keychain, never in project or settings files.
+- **Help** — Built-in quick guide and keyboard shortcuts (`Ctrl+Z` / `Ctrl+Shift+Z`, `Ctrl+S`, `WASD` + `Space`).
 - **Live Hot-Reload** — External edits to `.dsl` files or `assets/*.png` images (e.g., by an AI agent via MCP) automatically refresh in the viewport.
 
-> Read the complete user guide in Spanish: **[`docs/studio.md`](docs/studio.md)**.
+> Read the complete user guide: **[English](docs/studio.en.md)** · **[Español](docs/studio.md)**.
 
 ---
 
@@ -222,7 +222,7 @@ portal. It shows shared elements, tiled images (`img(grass.png tile=2)`), parall
 walk/jump animations, checkpoints, health and rules across three scenes.
 
 ```bash
-cargo run -p motor-studio -- examples/nova/inicio.dsl   # then "Probar juego"
+cargo run -p motor-studio -- examples/nova/inicio.dsl   # then "Play game"
 ```
 
 ---
@@ -231,7 +231,7 @@ cargo run -p motor-studio -- examples/nova/inicio.dsl   # then "Probar juego"
 
 Scenes can show `.glb` (binary glTF 2.0) models: `e casa @box(2.2,1.5,1.2) at(0,0.75,0) mdl(casa.glb)`.
 The model is only the look; the shape stays the physical body. Put your own models in the
-scene's `assets/` folder (Studio's **Importar…** button or drag and drop), or let the AI make
+scene's `assets/` folder (Studio's **Import…** button or drag and drop), or let the AI make
 them with `make_model`.
 
 `make_model` runs [Sculta](https://github.com/wrong-nebula/sculta), a small native 3D modeler,
@@ -242,7 +242,7 @@ as a separate process. Orbit Engine finds it in this order:
 3. `sculta` on the `PATH`.
 
 Without Sculta, everything else works: the AI is told to build objects from shapes or to ask
-for a `.glb`, and Studio's Agentes tab says so. Sculta is GPL-3.0, so Orbit Engine never links
+for a `.glb`, and Studio's Agents tab says so. Sculta is GPL-3.0, so Orbit Engine never links
 it, only runs it; shipping its binary inside an installer means shipping its license and
 source too.
 
@@ -299,7 +299,7 @@ Or add it to your project's `.mcp.json`:
 ## Documentation
 
 - **[Notes for AI Agents (`CLAUDE.md`)](CLAUDE.md)** — Architectural invariants, code style, and test rules
-- **[Studio User Guide (`docs/studio.md`)](docs/studio.md)** — Complete walkthrough of Orbit Engine Studio (Spanish)
+- **[Studio User Guide (`docs/studio.en.md`)](docs/studio.en.md)** — Complete walkthrough of Orbit Engine Studio ([en español](docs/studio.md))
 - **[DSL v0.1 Specification (`docs/dsl-spec.md`)](docs/dsl-spec.md)** — Official scene language & atomic patch grammar
 - **[Token Benchmark (`docs/token-benchmark.md`)](docs/token-benchmark.md)** — Measured payload & token ratios vs. JSON
 - **[Contributing & Branch Workflow (`CONTRIBUTING.md`)](CONTRIBUTING.md)** — `feature/*` → `develop` → `stage` → `main`

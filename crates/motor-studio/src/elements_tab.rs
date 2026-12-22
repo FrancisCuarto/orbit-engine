@@ -13,6 +13,7 @@ use crate::asset_library::{
     open_in_file_manager, AssetLibrary, FilePicker,
 };
 use crate::edit::EditSession;
+use crate::i18n::{t, tf};
 use crate::patches::{
     adopt_library, def_patch, delete_element_patch, instance_patch, new_element_name_error,
     share_element,
@@ -58,8 +59,11 @@ pub fn import_into_library(
     status: &mut String,
 ) -> bool {
     let Some(dir) = library.dir().map(|d| d.to_path_buf()) else {
-        *status = "Guarda la escena primero: su carpeta tendrá las imágenes y modelos (assets/)"
-            .to_string();
+        *status = t(
+            "Save the scene first: its folder will hold the images and models (assets/)",
+            "Guarda la escena primero: su carpeta tendrá las imágenes y modelos (assets/)",
+        )
+        .to_string();
         return false;
     };
     let mut imported = Vec::new();
@@ -72,10 +76,11 @@ pub fn import_into_library(
     }
     library.rescan();
     *status = match (imported.is_empty(), errors.is_empty()) {
-        (true, true) => "No se importó nada".to_string(),
-        (false, true) => format!("Importado: {}", imported.join(", ")),
+        (true, true) => t("Nothing was imported", "No se importó nada").to_string(),
+        (false, true) => tf!("Imported: {}", "Importado: {}", imported.join(", ")),
         (true, false) => errors.join(" · "),
-        (false, false) => format!(
+        (false, false) => tf!(
+            "Imported: {} · {}",
             "Importado: {} · {}",
             imported.join(", "),
             errors.join(" · ")
@@ -143,24 +148,27 @@ impl ElementsTab {
         status: &mut String,
         folder: Option<&FolderView>,
     ) {
-        ui.label(RichText::new("Elementos").strong());
+        ui.label(RichText::new(t("Elements", "Elementos")).strong());
         let shared = folder.map_or(&[][..], |f| f.shared.as_slice());
         if session.world().library.is_none() && !shared.is_empty() {
-            let label = format!(
+            let label = tf!(
+                "Use the game's shared elements ({})",
                 "Usar los elementos compartidos del juego ({})",
                 shared.len()
             );
             let button = ui
                 .add_enabled(session.can_edit(), egui::Button::new(label))
                 .on_hover_text(
-                    "Trae a esta escena los elementos que comparten las escenas del juego. \
-                     Si aquí hay uno con el mismo nombre, toma la forma del compartido.",
+                    t("Brings the elements shared by the game's scenes into this one. If there is one with the same name here, it takes the shared version.", "Trae a esta escena los elementos que comparten las escenas del juego. Si aquí hay uno con el mismo nombre, toma la forma del compartido."),
                 );
             if button.clicked() {
                 match session.apply(&adopt_library(shared)) {
                     Ok(_) => {
-                        *status =
-                            "Esta escena ya usa los elementos compartidos del juego".to_string()
+                        *status = t(
+                            "This scene now uses the game's shared elements",
+                            "Esta escena ya usa los elementos compartidos del juego",
+                        )
+                        .to_string()
                     }
                     Err(err) => *status = err,
                 }
@@ -177,7 +185,10 @@ impl ElementsTab {
             .max_height(220.0)
             .show(ui, |ui| {
                 if rows.is_empty() {
-                    ui.weak("Todavía no hay elementos. Crea uno o usa una imagen de abajo.");
+                    ui.weak(t(
+                        "No elements yet. Create one or use an image from below.",
+                        "Todavía no hay elementos. Crea uno o usa una imagen de abajo.",
+                    ));
                 }
                 for (def, uses) in &rows {
                     ui.horizontal(|ui| {
@@ -188,7 +199,7 @@ impl ElementsTab {
                         }
                         ui.weak(format!("×{uses}"));
                         if def.shared {
-                            ui.weak("· compartido");
+                            ui.weak(t("· shared", "· compartido"));
                         }
                     });
                 }
@@ -198,11 +209,11 @@ impl ElementsTab {
             ui.horizontal(|ui| {
                 let resp = ui.add(
                     egui::TextEdit::singleline(&mut self.new_name)
-                        .hint_text("nombre…")
+                        .hint_text(t("name…", "nombre…"))
                         .desired_width(150.0),
                 );
                 let submit = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                if ui.button("+ Nuevo").clicked() || submit {
+                if ui.button(t("+ New", "+ Nuevo")).clicked() || submit {
                     let name = self.new_name.trim().to_string();
                     if let Some(err) = new_element_name_error(&name, session.world()) {
                         *status = err;
@@ -212,7 +223,7 @@ impl ElementsTab {
                         def.has_collider = true;
                         match session.apply(&def_patch(&def)) {
                             Ok(_) => {
-                                *status = format!("Creado: {name}");
+                                *status = tf!("Created: {name}", "Creado: {name}");
                                 self.selected = Some(name);
                                 self.new_name.clear();
                             }
@@ -232,9 +243,12 @@ impl ElementsTab {
         status: &mut String,
     ) -> Option<ElementsAction> {
         let mut action = None;
-        ui.label(RichText::new("Archivos (assets/)").strong());
+        ui.label(RichText::new(t("Files (assets/)", "Archivos (assets/)")).strong());
         if library.dir().is_none() {
-            ui.weak("Guarda la escena para tener una carpeta assets/ junto a ella.");
+            ui.weak(t(
+                "Save the scene to have an assets/ folder next to it.",
+                "Guarda la escena para tener una carpeta assets/ junto a ella.",
+            ));
         }
         let files = library.files().to_vec();
         egui::ScrollArea::vertical()
@@ -243,8 +257,7 @@ impl ElementsTab {
             .show(ui, |ui| {
                 if library.dir().is_some() && files.is_empty() {
                     ui.weak(
-                        "Sin archivos todavía: usa Importar… o copia imágenes PNG o modelos \
-                         .glb en la carpeta.",
+                        t("No files yet: use Import… or copy PNG images or .glb models into the folder.", "Sin archivos todavía: usa Importar… o copia imágenes PNG o modelos .glb en la carpeta."),
                     );
                 }
                 for f in &files {
@@ -263,49 +276,49 @@ impl ElementsTab {
                         ui.label(&f.file);
                         if let Some(info) = &f.model {
                             let [x, y, z] = info.size.map(|v| (v * 100.0).round() / 100.0);
-                            ui.weak(format!("modelo 3D {x}×{y}×{z}"));
+                            ui.weak(tf!("3D model {x}×{y}×{z}", "modelo 3D {x}×{y}×{z}"));
                             let create = ui
                                 .add_enabled(
                                     session.can_edit(),
-                                    egui::Button::new("Crear elemento"),
+                                    egui::Button::new(t("Create element", "Crear elemento")),
                                 )
-                                .on_hover_text("Nuevo elemento que usa este modelo 3D");
+                                .on_hover_text(t("New element that uses this 3D model", "Nuevo elemento que usa este modelo 3D"));
                             if create.clicked() {
                                 let world = session.world();
                                 let name = element_name_for_file(&f.file, world);
                                 let def = element_for_model(f, name.clone(), world.config.mode);
                                 match session.apply(&def_patch(&def)) {
                                     Ok(_) => {
-                                        *status = format!("Creado: {name}");
+                                        *status = tf!("Created: {name}", "Creado: {name}");
                                         self.selected = Some(name);
                                     }
                                     Err(err) => *status = err,
                                 }
                             }
                         } else if f.kind == motor_core::assets::AssetKind::Model {
-                            ui.colored_label(theme::WARNING, "⚠ no es un modelo 3D válido");
+                            ui.colored_label(theme::WARNING, t("⚠ not a valid 3D model", "⚠ no es un modelo 3D válido"));
                         } else if f.is_valid() {
                             ui.weak(format!("{}×{}", f.width, f.height));
                             let create = ui
                                 .add_enabled(
                                     session.can_edit(),
-                                    egui::Button::new("Crear elemento"),
+                                    egui::Button::new(t("Create element", "Crear elemento")),
                                 )
-                                .on_hover_text("Nuevo elemento que usa esta imagen");
+                                .on_hover_text(t("New element that uses this image", "Nuevo elemento que usa esta imagen"));
                             if create.clicked() {
                                 let world = session.world();
                                 let name = element_name_for_file(&f.file, world);
                                 let def = element_for_asset(f, name.clone(), world.config.mode);
                                 match session.apply(&def_patch(&def)) {
                                     Ok(_) => {
-                                        *status = format!("Creado: {name}");
+                                        *status = tf!("Created: {name}", "Creado: {name}");
                                         self.selected = Some(name);
                                     }
                                     Err(err) => *status = err,
                                 }
                             }
                         } else {
-                            ui.colored_label(theme::WARNING, "⚠ no es un PNG válido");
+                            ui.colored_label(theme::WARNING, t("⚠ not a valid PNG", "⚠ no es un PNG válido"));
                         }
                     });
                 }
@@ -313,44 +326,47 @@ impl ElementsTab {
 
         ui.horizontal(|ui| {
             let label = if self.picker.is_open() {
-                "Eligiendo…"
+                t("Choosing…", "Eligiendo…")
             } else {
-                "Importar…"
+                t("Import…", "Importar…")
             };
             let import = ui
                 .add_enabled(!self.picker.is_open(), egui::Button::new(label))
                 .on_hover_text(
-                    "Copia imágenes PNG o modelos 3D (.glb) a la carpeta assets/ de la escena",
+                    t("Copies PNG images or 3D models (.glb) to the scene's assets/ folder", "Copia imágenes PNG o modelos 3D (.glb) a la carpeta assets/ de la escena"),
                 );
             if import.clicked() {
                 if library.dir().is_some() {
                     self.picker.open();
                 } else {
                     *status =
-                        "Guarda la escena primero: su carpeta tendrá las imágenes y modelos (assets/)"
+                        t("Save the scene first: its folder will hold the images and models (assets/)", "Guarda la escena primero: su carpeta tendrá las imágenes y modelos (assets/)")
                             .to_string();
                     action = Some(ElementsAction::AskSaveFirst);
                 }
             }
             if ui
-                .button("📂 Carpeta")
-                .on_hover_text("Abrir assets/ en el explorador de archivos")
+                .button(t("📂 Folder", "📂 Carpeta"))
+                .on_hover_text(t("Open assets/ in the file manager", "Abrir assets/ en el explorador de archivos"))
                 .clicked()
             {
                 match library.dir() {
                     Some(dir) => {
                         if let Err(err) = open_in_file_manager(dir) {
-                            *status = format!("No se pudo abrir {}: {err}", dir.display());
+                            *status = tf!("Could not open {}: {err}", "No se pudo abrir {}: {err}", dir.display());
                         }
                     }
                     None => {
-                        *status = "Guarda la escena primero".to_string();
+                        *status = t("Save the scene first", "Guarda la escena primero").to_string();
                         action = Some(ElementsAction::AskSaveFirst);
                     }
                 }
             }
         });
-        ui.small("También puedes soltar archivos PNG o .glb sobre la ventana.");
+        ui.small(t(
+            "You can also drop PNG or .glb files on the window.",
+            "También puedes soltar archivos PNG o .glb sobre la ventana.",
+        ));
         action
     }
 
@@ -364,7 +380,10 @@ impl ElementsTab {
         (folder, current): GameFolder,
     ) -> Option<ElementsAction> {
         let Some(name) = self.selected.clone() else {
-            ui.weak("Elige un elemento de la lista o crea uno nuevo.");
+            ui.weak(t(
+                "Choose an element from the list or create a new one.",
+                "Elige un elemento de la lista o crea uno nuevo.",
+            ));
             return None;
         };
         let world = session.world();
@@ -374,36 +393,38 @@ impl ElementsTab {
         ui.horizontal(|ui| {
             ui.heading(&name);
             ui.weak(match uses {
-                1 => "Usado 1 vez".to_string(),
-                n => format!("Usado {n} veces"),
+                1 => t("Used once", "Usado 1 vez").to_string(),
+                n => tf!("Used {n} times", "Usado {n} veces"),
             });
         });
         if def.shared {
             ui.label(
-                RichText::new("Compartido con todas las escenas del juego").color(theme::SUCCESS),
+                RichText::new(t("Shared with all the game's scenes", "Compartido con todas las escenas del juego")).color(theme::SUCCESS),
             );
         } else if ui
             .add_enabled(
                 session.can_edit(),
-                egui::Button::new("Compartir con todas las escenas"),
+                egui::Button::new(t("Share with all scenes", "Compartir con todas las escenas")),
             )
             .on_hover_text(
-                "Lo guarda en elementos.dsl, junto a la escena: las escenas del juego que usan \
-                 los elementos compartidos lo tendrán, y un cambio aquí se ve en todas.",
+                t("Saves it in elementos.dsl, next to the scene: the scenes that use the shared elements will have it, and a change here shows up in all of them.", "Lo guarda en elementos.dsl, junto a la escena: las escenas del juego que usan los elementos compartidos lo tendrán, y un cambio aquí se ve en todas."),
             )
             .clicked()
         {
             match session.apply(&share_element(&name)) {
                 Ok(_) => {
-                    *status = format!(
-                        "«{name}» ahora es compartido. Guarda para que lo vean las otras escenas."
+                    *status = tf!(
+                        "“{name}” is now shared. Save so the other scenes can see it.", "«{name}» ahora es compartido. Guarda para que lo vean las otras escenas."
                     )
                 }
                 Err(err) => *status = err,
             }
         }
         if !session.can_edit() {
-            ui.colored_label(theme::WARNING, "Pulsa ⟲ Reset para editar.");
+            ui.colored_label(
+                theme::WARNING,
+                t("Press ⟲ Reset to edit.", "Pulsa ⟲ Reset para editar."),
+            );
         }
 
         let mut edits: Vec<(Change, ElementDef)> = Vec::new();
@@ -415,7 +436,7 @@ impl ElementsTab {
                 .num_columns(2)
                 .spacing([8.0, 6.0])
                 .show(ui, |ui| {
-                    ui.label("Imagen");
+                    ui.label(t("Image", "Imagen"));
                     ui.vertical(|ui| {
                         let (c, sprite) =
                             sprite_editor(ui, "element", def.sprite.as_ref(), library.files());
@@ -431,7 +452,7 @@ impl ElementsTab {
                     });
                     ui.end_row();
 
-                    ui.label("Modelo 3D");
+                    ui.label(t("3D model", "Modelo 3D"));
                     ui.vertical(|ui| {
                         let (c, model) =
                             model_editor(ui, "element", def.model.as_ref(), library.files());
@@ -447,7 +468,7 @@ impl ElementsTab {
                     });
                     ui.end_row();
 
-                    ui.label("Tamaño");
+                    ui.label(t("Size", "Tamaño"));
                     let mut shape = def.shape;
                     let c = shape_editor(ui, &mut shape);
                     if c != Change::None {
@@ -461,7 +482,10 @@ impl ElementsTab {
                     }
                     ui.end_row();
 
-                    ui.label("Color (si no hay imagen)");
+                    ui.label(t(
+                        "Color (when there is no image)",
+                        "Color (si no hay imagen)",
+                    ));
                     let mut rgb = [def.color[0], def.color[1], def.color[2]];
                     if ui.color_edit_button_rgb(&mut rgb).changed() {
                         let color = [rgb[0], rgb[1], rgb[2], 1.0];
@@ -477,7 +501,7 @@ impl ElementsTab {
                 });
 
             ui.add_space(4.0);
-            ui.label(RichText::new("Comportamiento").strong());
+            ui.label(RichText::new(t("Behavior", "Comportamiento")).strong());
             if let Some((comp, on)) = behavior_editor(
                 ui,
                 [
@@ -512,21 +536,27 @@ impl ElementsTab {
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 if ui
-                    .button("Colocar en la escena")
-                    .on_hover_text("Agrega una copia donde mira la cámara")
+                    .button(t("Place in the scene", "Colocar en la escena"))
+                    .on_hover_text(t(
+                        "Adds a copy where the camera is looking",
+                        "Agrega una copia donde mira la cámara",
+                    ))
                     .clicked()
                 {
                     let id = next_free_id(session.world(), &name);
                     match session.apply(&instance_patch(&id, &name, spawn_at)) {
                         Ok(_) => {
-                            *status = format!("Añadido: {id}");
+                            *status = tf!("Added: {id}", "Añadido: {id}");
                             action = Some(ElementsAction::GoToScene { select: id });
                         }
                         Err(err) => *status = err,
                     }
                 }
                 if ui
-                    .button(RichText::new("🗑 Borrar elemento").color(theme::DANGER))
+                    .button(
+                        RichText::new(t("🗑 Delete element", "🗑 Borrar elemento"))
+                            .color(theme::DANGER),
+                    )
                     .clicked()
                 {
                     self.delete_users = match (def.shared, folder) {
@@ -562,40 +592,58 @@ impl ElementsTab {
             return;
         };
         let uses = session.world().element_use_count(&name);
-        egui::Window::new("Borrar elemento")
+        egui::Window::new(t("Delete element", "Borrar elemento"))
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
                 if !self.delete_users.is_empty() {
-                    ui.label(format!(
+                    ui.label(tf!(
+                        "“{name}” is shared and these scenes also use it: {}.",
                         "«{name}» es compartido y lo usan también: {}.",
                         self.delete_users.join(", ")
                     ));
-                    ui.label("Borra allí sus copias primero.");
-                    if ui.button("Cerrar").clicked() {
+                    ui.label(t(
+                        "Delete its copies there first.",
+                        "Borra allí sus copias primero.",
+                    ));
+                    if ui.button(t("Close", "Cerrar")).clicked() {
                         self.confirm_delete = None;
                     }
                     return;
                 }
-                ui.label(format!("¿Borrar «{name}»?"));
+                ui.label(tf!("Delete “{name}”?", "¿Borrar «{name}»?"));
                 ui.label(match uses {
-                    0 => "No tiene copias en la escena.".to_string(),
-                    1 => "La copia queda en la escena como entidad suelta.".to_string(),
-                    n => format!("Las {n} copias quedan en la escena como entidades sueltas."),
+                    0 => t(
+                        "It has no copies in the scene.",
+                        "No tiene copias en la escena.",
+                    )
+                    .to_string(),
+                    1 => t(
+                        "Its copy stays in the scene as a separate entity.",
+                        "La copia queda en la escena como entidad suelta.",
+                    )
+                    .to_string(),
+                    n => tf!(
+                        "Its {n} copies stay in the scene as separate entities.",
+                        "Las {n} copias quedan en la escena como entidades sueltas."
+                    ),
                 });
                 ui.horizontal(|ui| {
-                    if ui.button("Borrar").clicked() {
+                    if ui.button(t("Delete", "Borrar")).clicked() {
                         match session.apply(&delete_element_patch(&name)) {
                             Ok(_) => {
-                                *status = format!("Borrado: {name} (Ctrl+Z para deshacer)");
+                                *status = tf!(
+                                    "Deleted: {name} (Ctrl+Z to undo)",
+                                    "Borrado: {name} (Ctrl+Z para deshacer)"
+                                );
                                 self.selected = None;
                             }
                             Err(err) => *status = err,
                         }
                         self.confirm_delete = None;
                     }
-                    if ui.button("Cancelar").clicked() {
+                    if ui.button(t("Cancel", "Cancelar")).clicked() {
                         self.confirm_delete = None;
                     }
                 });
@@ -660,7 +708,10 @@ fn preview(ui: &mut egui::Ui, library: &mut AssetLibrary, def: &ElementDef) {
             }
         }
         None => {
-            ui.colored_label(theme::WARNING, format!("⚠ Falta assets/{}", sprite.file));
+            ui.colored_label(
+                theme::WARNING,
+                tf!("⚠ Missing assets/{}", "⚠ Falta assets/{}", sprite.file),
+            );
         }
     }
 }

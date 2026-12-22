@@ -806,3 +806,281 @@ mod geometry2d {
         }
     }
 }
+
+// Godot has no tests for triangulate.cpp: the expected triangles are the output of its own code.
+mod triangulate {
+    use super::approx;
+    use glam::{vec2, Vec2};
+    use motor_core::algo::geometry2d::polygon_signed_area;
+    use motor_core::algo::triangulate::triangulate;
+
+    fn poly(points: &[(f32, f32)]) -> Vec<Vec2> {
+        points.iter().map(|&(x, y)| vec2(x, y)).collect()
+    }
+
+    /// `n - 2` counter-clockwise triangles that add up to the polygon's area.
+    fn check_covers(polygon: &[Vec2], triangles: &[[usize; 3]]) {
+        assert_eq!(triangles.len(), polygon.len() - 2);
+        let areas = triangles
+            .iter()
+            .map(|t| polygon_signed_area(&t.map(|i| polygon[i])));
+        assert!(areas.clone().all(|a| a > 0.0));
+        check!(areas.sum(), polygon_signed_area(polygon).abs());
+    }
+
+    #[test]
+    fn convex_either_winding() {
+        let mut square = poly(&[(0., 0.), (4., 0.), (4., 4.), (0., 4.)]);
+        let triangles = triangulate(&square).unwrap();
+        assert_eq!(triangles, [[3, 0, 1], [1, 2, 3]]);
+        check_covers(&square, &triangles);
+
+        square.reverse();
+        let triangles = triangulate(&square).unwrap();
+        assert_eq!(triangles, [[0, 3, 2], [2, 1, 0]]);
+        check_covers(&square, &triangles);
+    }
+
+    #[test]
+    fn concave() {
+        let l = poly(&[(0., 0.), (4., 0.), (4., 1.), (1., 1.), (1., 4.), (0., 4.)]);
+        let triangles = triangulate(&l).unwrap();
+        assert_eq!(triangles, [[0, 1, 2], [3, 4, 5], [0, 2, 3], [3, 5, 0]]);
+        check_covers(&l, &triangles);
+
+        let arrow = poly(&[(0., 0.), (4., 2.), (0., 4.), (1., 2.)]);
+        let triangles = triangulate(&arrow).unwrap();
+        assert_eq!(triangles, [[3, 0, 1], [1, 2, 3]]);
+        check_covers(&arrow, &triangles);
+    }
+
+    #[test]
+    fn aligned_vertices_avoid_flat_triangles_when_possible() {
+        let p = poly(&[(0., 0.), (2., 0.), (4., 0.), (4., 4.), (0., 4.)]);
+        let triangles = triangulate(&p).unwrap();
+        assert_eq!(triangles, [[4, 0, 1], [1, 2, 3], [3, 4, 1]]);
+        check_covers(&p, &triangles);
+
+        // All aligned: only the relaxed round can finish, with flat triangles.
+        let flat = poly(&[(0., 0.), (1., 0.), (2., 0.), (3., 0.)]);
+        assert_eq!(triangulate(&flat).unwrap(), [[0, 3, 2], [2, 1, 0]]);
+    }
+
+    #[test]
+    fn rejects_bad_polygons() {
+        assert_eq!(triangulate(&[]), None);
+        assert_eq!(triangulate(&poly(&[(0., 0.), (1., 0.)])), None);
+        let bowtie = poly(&[(0., 0.), (4., 4.), (4., 0.), (0., 4.)]);
+        assert_eq!(triangulate(&bowtie), None);
+    }
+}
+
+// Godot has no tests for AStarGrid2D: these follow its class docs and source.
+mod astar_grid {
+    use glam::{ivec2, IVec2};
+    use motor_core::algo::{
+        astar_grid::{AStarGrid, DiagonalMode, Heuristic},
+        rng::Rng,
+    };
+
+    const MODES: [DiagonalMode; 4] = [
+        DiagonalMode::Always,
+        DiagonalMode::Never,
+        DiagonalMode::AtLeastOneWalkable,
+        DiagonalMode::OnlyIfNoObstacles,
+    ];
+
+    /// `#` is solid; the first character is cell (0, 0).
+    fn grid(rows: &[&str]) -> AStarGrid {
+        let size = ivec2(rows[0].len() as i32, rows.len() as i32);
+        let mut grid = AStarGrid::new(IVec2::ZERO, size);
+        for (y, row) in rows.iter().enumerate() {
+            for (x, c) in row.chars().enumerate() {
+                grid.set_solid(ivec2(x as i32, y as i32), c == '#');
+            }
+        }
+        grid
+    }
+
+    fn cells(path: &[(i32, i32)]) -> Option<Vec<IVec2>> {
+        Some(path.iter().map(|&(x, y)| ivec2(x, y)).collect())
+    }
+
+    #[test]
+    fn godot_docs_example() {
+        let grid = AStarGrid::new(IVec2::ZERO, ivec2(32, 32));
+        assert_eq!(
+            grid.find_path(ivec2(0, 0), ivec2(3, 4), false),
+            cells(&[(0, 0), (1, 1), (2, 2), (3, 3), (3, 4)])
+        );
+    }
+
+    #[test]
+    fn heuristics() {
+        let cost = |h: Heuristic| h.cost(ivec2(1, 5), ivec2(4, 1));
+        assert_eq!(cost(Heuristic::Euclidean), 5.0);
+        assert_eq!(cost(Heuristic::Manhattan), 7.0);
+        assert!((cost(Heuristic::Octile) - 5.242_640_5).abs() < 1e-5);
+        assert_eq!(cost(Heuristic::Chebyshev), 4.0);
+    }
+
+    #[test]
+    fn diagonal_modes() {
+        let straight = cells(&[(0, 0), (1, 1)]);
+        let around = cells(&[(0, 0), (0, 1), (1, 1)]);
+        // Expected paths in the order of `MODES`.
+        let cases = [
+            // Never: both ways cost the same, the lower row wins.
+            (
+                ["..", ".."],
+                [
+                    straight.clone(),
+                    cells(&[(0, 0), (1, 0), (1, 1)]),
+                    straight.clone(),
+                    straight.clone(),
+                ],
+            ),
+            (
+                [".#", ".."],
+                [straight.clone(), around.clone(), straight.clone(), around],
+            ),
+            ([".#", "#."], [straight, None, None, None]),
+        ];
+        for (rows, expected) in cases {
+            let mut grid = grid(&rows);
+            for (mode, path) in MODES.into_iter().zip(expected) {
+                grid.diagonal_mode = mode;
+                let found = grid.find_path(ivec2(0, 0), ivec2(1, 1), false);
+                assert_eq!(found, path, "{rows:?} {mode:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn goes_around_walls() {
+        let mut grid = grid(&["...", ".#.", ".#."]);
+        grid.diagonal_mode = DiagonalMode::Never;
+        assert_eq!(
+            grid.find_path(ivec2(0, 2), ivec2(2, 2), false),
+            cells(&[(0, 2), (0, 1), (0, 0), (1, 0), (2, 0), (2, 1), (2, 2)])
+        );
+        // Opening the wall again takes effect without rebuilding the grid.
+        grid.set_solid(ivec2(1, 2), false);
+        assert_eq!(
+            grid.find_path(ivec2(0, 2), ivec2(2, 2), false),
+            cells(&[(0, 2), (1, 2), (2, 2)])
+        );
+    }
+
+    #[test]
+    fn compute_heuristic_sets_the_step_cost() {
+        // The zigzag is the shortest way, but not when a diagonal costs 2.
+        let mut grid = grid(&["#.#.#.#", ".#.#.#.", ".#####.", "......."]);
+        let detours = |g: &AStarGrid| {
+            let path = g.find_path(ivec2(0, 1), ivec2(6, 1), false).unwrap();
+            path.contains(&ivec2(3, 3))
+        };
+        assert!(!detours(&grid));
+        grid.compute_heuristic = Heuristic::Manhattan;
+        assert!(detours(&grid));
+    }
+
+    #[test]
+    fn partial_path_ends_at_the_closest_cell() {
+        let grid = grid(&["..#.", "..#.", "..#."]);
+        let (from, to) = (ivec2(0, 0), ivec2(3, 1));
+        assert_eq!(grid.find_path(from, to, false), None);
+        assert_eq!(grid.find_path(from, to, true), cells(&[(0, 0), (1, 1)]));
+        // A solid target works too.
+        let wall = ivec2(2, 1);
+        assert_eq!(grid.find_path(from, wall, false), None);
+        assert_eq!(grid.find_path(from, wall, true), cells(&[(0, 0), (1, 1)]));
+    }
+
+    #[test]
+    fn solid_start_same_cell_and_bounds() {
+        let grid = grid(&[".#"]);
+        let (free, wall, outside) = (ivec2(0, 0), ivec2(1, 0), ivec2(0, 1));
+        assert_eq!(grid.find_path(free, free, false), cells(&[(0, 0)]));
+        assert_eq!(grid.find_path(wall, wall, true), None);
+        assert_eq!(grid.find_path(free, outside, true), None);
+        assert_eq!(grid.find_path(outside, free, true), None);
+        assert!(grid.is_solid(wall) && grid.is_solid(outside) && !grid.is_solid(free));
+
+        let empty = AStarGrid::new(IVec2::ZERO, ivec2(-1, 3));
+        assert!(empty.is_solid(IVec2::ZERO));
+    }
+
+    #[test]
+    fn negative_origin() {
+        let mut grid = AStarGrid::new(ivec2(-2, -1), ivec2(3, 2));
+        grid.set_solid(ivec2(-1, -1), true);
+        grid.set_solid(ivec2(5, 5), true); // outside: ignored
+        grid.diagonal_mode = DiagonalMode::Never;
+        assert_eq!(
+            grid.find_path(ivec2(-2, -1), ivec2(0, -1), false),
+            cells(&[(-2, -1), (-2, 0), (-1, 0), (0, 0), (0, -1)])
+        );
+    }
+
+    /// Random maps against a brute-force shortest distance.
+    #[test]
+    fn paths_are_legal_and_shortest() {
+        const N: i32 = 8;
+        let mut rng = Rng::new(7);
+        for round in 0..200 {
+            let mut grid = AStarGrid::new(IVec2::ZERO, IVec2::splat(N));
+            grid.diagonal_mode = MODES[round % 4];
+            let all = || (0..N * N).map(|i| ivec2(i % N, i / N));
+            for cell in all() {
+                grid.set_solid(cell, rng.randf() < 0.3);
+            }
+            let (from, to) = (IVec2::ZERO, IVec2::splat(N - 1));
+            grid.set_solid(from, false);
+            grid.set_solid(to, false);
+
+            let legal = |a: IVec2, b: IVec2| {
+                let d = (b - a).abs();
+                if d.max_element() != 1 || grid.is_solid(a) || grid.is_solid(b) {
+                    return false;
+                }
+                let walls =
+                    grid.is_solid(ivec2(a.x, b.y)) as u8 + grid.is_solid(ivec2(b.x, a.y)) as u8;
+                d.min_element() == 0
+                    || match grid.diagonal_mode {
+                        DiagonalMode::Always => true,
+                        DiagonalMode::Never => false,
+                        DiagonalMode::AtLeastOneWalkable => walls < 2,
+                        DiagonalMode::OnlyIfNoObstacles => walls == 0,
+                    }
+            };
+            let length = |a: IVec2, b: IVec2| (b - a).as_vec2().length();
+
+            let mut dist = vec![f32::INFINITY; (N * N) as usize];
+            dist[0] = 0.0;
+            let mut changed = true;
+            while changed {
+                changed = false;
+                for (i, a) in all().enumerate() {
+                    for (j, b) in all().enumerate() {
+                        if legal(a, b) && dist[i] + length(a, b) < dist[j] - 1e-4 {
+                            dist[j] = dist[i] + length(a, b);
+                            changed = true;
+                        }
+                    }
+                }
+            }
+
+            let shortest = dist[dist.len() - 1];
+            let path = grid.find_path(from, to, false);
+            assert_eq!(path.is_some(), shortest.is_finite(), "round {round}");
+            assert_eq!(path, grid.find_path(from, to, false));
+            if let Some(path) = path {
+                assert_eq!((path[0], path[path.len() - 1]), (from, to));
+                assert!(path.windows(2).all(|w| legal(w[0], w[1])), "round {round}");
+                let total: f32 = path.windows(2).map(|w| length(w[0], w[1])).sum();
+                assert!((total - shortest).abs() < 1e-2, "round {round}");
+            }
+        }
+    }
+}

@@ -1,5 +1,7 @@
 # Guía de Orbit Engine Studio
 
+*[In English](studio.en.md)*
+
 Orbit Engine Studio es la aplicación de escritorio para crear y probar juegos con Orbit Engine.
 Puedes armar una escena con el ratón, probarla al instante y pedirle cambios a una
 IA para que los haga por ti. No hace falta saber programar.
@@ -25,6 +27,11 @@ tus juegos y ahí tienes los **Ejemplos**, que puedes cambiar sin miedo. Para ju
 Si compilas el código, abre Studio con `cargo run -p motor-studio -- examples/minigame.dsl`. Si no
 indicas un archivo, Studio abre `scene.dsl` de la carpeta actual o, si no existe, una escena de
 demostración.
+
+### Idioma
+
+Studio está en español e inglés. La primera vez usa el idioma de tu computadora; cámbialo cuando
+quieras con el menú de la barra de arriba.
 
 ## Las pestañas
 

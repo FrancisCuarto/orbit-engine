@@ -10,6 +10,7 @@ use motor_core::{has_overrides, Entity, Patrol, Shape};
 use crate::asset_library::AssetInfo;
 use crate::controls::Pressed;
 use crate::edit::EditSession;
+use crate::i18n::{t, tf};
 use crate::patches::{
     color_patch, component_patch, delete_patch, fit_body_patch, hp_patch, instance_patch,
     link_patch, model_patch, patrol_patch, pos_patch, rot_patch, shape_patch, sprite_patch,
@@ -91,9 +92,9 @@ fn entity_list(
     spawn_at: Vec3,
 ) {
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Entidades").strong());
+        ui.label(RichText::new(t("Entities", "Entidades")).strong());
         ui.add_enabled_ui(session.can_edit(), |ui| {
-            ui.menu_button("➕ Añadir", |ui| {
+            ui.menu_button(t("➕ Add", "➕ Añadir"), |ui| {
                 let elements: Vec<String> = session
                     .world()
                     .elements
@@ -101,13 +102,13 @@ fn entity_list(
                     .map(|d| d.name.clone())
                     .collect();
                 if !elements.is_empty() {
-                    ui.label(RichText::new("Elementos del juego").weak());
+                    ui.label(RichText::new(t("Game elements", "Elementos del juego")).weak());
                     for name in elements {
                         if ui.button(&name).clicked() {
                             let id = next_free_id(session.world(), &name);
                             match session.apply(&instance_patch(&id, &name, spawn_at)) {
                                 Ok(_) => {
-                                    *status = format!("Añadido: {id}");
+                                    *status = tf!("Added: {id}", "Añadido: {id}");
                                     *selected = Some(id);
                                 }
                                 Err(err) => *status = err,
@@ -116,14 +117,14 @@ fn entity_list(
                         }
                     }
                     ui.separator();
-                    ui.label(RichText::new("Piezas básicas").weak());
+                    ui.label(RichText::new(t("Basic pieces", "Piezas básicas")).weak());
                 }
                 for template in EntityTemplate::ALL {
                     if ui.button(template.label()).clicked() {
                         let id = next_free_id(session.world(), template.id_prefix());
                         match session.apply(&template.add_patch(&id, spawn_at)) {
                             Ok(_) => {
-                                *status = format!("Añadido: {id}");
+                                *status = tf!("Added: {id}", "Añadido: {id}");
                                 *selected = Some(id);
                             }
                             Err(err) => *status = err,
@@ -139,7 +140,10 @@ fn entity_list(
     let mut filter: String = ui.data_mut(|d| d.get_temp(filter_id).unwrap_or_default());
     ui.add(
         egui::TextEdit::singleline(&mut filter)
-            .hint_text("🔍 Buscar por nombre o etiqueta")
+            .hint_text(t(
+                "🔍 Search by name or tag",
+                "🔍 Buscar por nombre o etiqueta",
+            ))
             .desired_width(f32::INFINITY),
     );
     ui.data_mut(|d| d.insert_temp(filter_id, filter.clone()));
@@ -205,7 +209,10 @@ fn inspector(
 ) -> Option<String> {
     ui.label(RichText::new("Inspector").strong());
     let Some(id) = selected.clone() else {
-        ui.weak("Haz clic en una entidad para editarla.");
+        ui.weak(t(
+            "Click an entity to edit it.",
+            "Haz clic en una entidad para editarla.",
+        ));
         return None;
     };
     let Some(entity) = session.world().get_entity(&id).cloned() else {
@@ -219,7 +226,10 @@ fn inspector(
         ui.weak(shape_name(&entity.shape));
     });
     if !session.can_edit() {
-        ui.colored_label(theme::WARNING, "Pulsa ⟲ Reset para editar.");
+        ui.colored_label(
+            theme::WARNING,
+            t("Press ⟲ Reset to edit.", "Pulsa ⟲ Reset para editar."),
+        );
     }
 
     let mut edits: Vec<(Change, String)> = Vec::new();
@@ -231,10 +241,13 @@ fn inspector(
         .and_then(|n| session.world().element(n))
     {
         ui.horizontal_wrapped(|ui| {
-            ui.label(format!("Copia de «{}»", def.name));
+            ui.label(tf!("Copy of “{}”", "Copia de «{}»", def.name));
             if ui
-                .button("Ver elemento")
-                .on_hover_text("Abrir el elemento en la pestaña Elementos")
+                .button(t("See element", "Ver elemento"))
+                .on_hover_text(t(
+                    "Open the element in the Elements tab",
+                    "Abrir el elemento en la pestaña Elementos",
+                ))
                 .clicked()
             {
                 show_element = Some(def.name.clone());
@@ -243,9 +256,12 @@ fn inspector(
             if ui
                 .add_enabled(
                     differs && session.can_edit(),
-                    egui::Button::new("Igual que el elemento"),
+                    egui::Button::new(t("Same as the element", "Igual que el elemento")),
                 )
-                .on_hover_text("Quitar los ajustes propios de esta copia")
+                .on_hover_text(t(
+                    "Remove this copy's own settings",
+                    "Quitar los ajustes propios de esta copia",
+                ))
                 .clicked()
             {
                 edits.push((Change::Apply, link_patch(&id, &def.name)));
@@ -258,7 +274,7 @@ fn inspector(
             .num_columns(2)
             .spacing([8.0, 4.0])
             .show(ui, |ui| {
-                ui.label("Imagen");
+                ui.label(t("Image", "Imagen"));
                 ui.vertical(|ui| {
                     let (c, sprite) = sprite_editor(ui, &id, entity.sprite.as_ref(), files);
                     if c != Change::None {
@@ -267,7 +283,7 @@ fn inspector(
                 });
                 ui.end_row();
 
-                ui.label("Modelo 3D");
+                ui.label(t("3D model", "Modelo 3D"));
                 ui.vertical(|ui| {
                     let (c, model) = model_editor(ui, &id, entity.model.as_ref(), files);
                     if c != Change::None {
@@ -282,10 +298,9 @@ fn inspector(
                     });
                     if let Some(patch) = size.and_then(|s| fit_body_patch(&id, &entity.shape, s)) {
                         if ui
-                            .button("Ajustar el cuerpo al modelo")
+                            .button(t("Fit the body to the model", "Ajustar el cuerpo al modelo"))
                             .on_hover_text(
-                                "Da al cuerpo (con el que choca y se apoya) las proporciones del \
-                                 modelo, sin cambiar su altura",
+                                t("Gives the body (what collides and rests on things) the model's proportions, keeping its height", "Da al cuerpo (con el que choca y se apoya) las proporciones del modelo, sin cambiar su altura"),
                             )
                             .clicked()
                         {
@@ -295,7 +310,7 @@ fn inspector(
                 });
                 ui.end_row();
 
-                ui.label("Tamaño");
+                ui.label(t("Size", "Tamaño"));
                 let mut shape = entity.shape;
                 let c = shape_editor(ui, &mut shape);
                 if c != Change::None {
@@ -303,7 +318,7 @@ fn inspector(
                 }
                 ui.end_row();
 
-                ui.label("Posición");
+                ui.label(t("Position", "Posición"));
                 let mut pos = entity.transform.pos;
                 let c = vec3_editor(ui, &mut pos, 0.05, None);
                 if c != Change::None {
@@ -311,7 +326,7 @@ fn inspector(
                 }
                 ui.end_row();
 
-                ui.label("Rotación°");
+                ui.label(t("Rotation°", "Rotación°"));
                 let mut rot = entity.transform.rot;
                 let c = vec3_editor(ui, &mut rot, 1.0, None);
                 if c != Change::None {
@@ -331,7 +346,7 @@ fn inspector(
             });
 
         ui.add_space(4.0);
-        ui.label(RichText::new("Comportamiento").strong());
+        ui.label(RichText::new(t("Behavior", "Comportamiento")).strong());
         let p = &entity.physics;
         if let Some((comp, value)) = behavior_editor(
             ui,
@@ -348,8 +363,8 @@ fn inspector(
         let mut has_hp = entity.hp.is_some();
         ui.horizontal(|ui| {
             if ui
-                .checkbox(&mut has_hp, "Vida")
-                .on_hover_text("Puede recibir daño; los peligros le quitan 1")
+                .checkbox(&mut has_hp, t("Health", "Vida"))
+                .on_hover_text(t("It can take damage; hazards take away 1", "Puede recibir daño; los peligros le quitan 1"))
                 .changed()
             {
                 edits.push((Change::Apply, hp_patch(&id, has_hp.then_some(3))));
@@ -365,7 +380,7 @@ fn inspector(
 
         let mut has_patrol = entity.patrol.is_some();
         if ui
-            .checkbox(&mut has_patrol, "Patrulla (va y viene)")
+            .checkbox(&mut has_patrol, t("Patrol (back and forth)", "Patrulla (va y viene)"))
             .changed()
         {
             let patch = if has_patrol {
@@ -388,13 +403,13 @@ fn inspector(
             egui::Grid::new("patrol_grid")
                 .num_columns(2)
                 .show(ui, |ui| {
-                    ui.label("Desde");
+                    ui.label(t("From", "Desde"));
                     let a = vec3_editor(ui, &mut patrol.start, 0.05, None);
                     ui.end_row();
-                    ui.label("Hasta");
+                    ui.label(t("To", "Hasta"));
                     let b = vec3_editor(ui, &mut patrol.end, 0.05, None);
                     ui.end_row();
-                    ui.label("Velocidad");
+                    ui.label(t("Speed", "Velocidad"));
                     let resp = ui.add(
                         egui::DragValue::new(&mut patrol.speed)
                             .speed(0.05)
@@ -418,7 +433,7 @@ fn inspector(
 
         ui.add_space(4.0);
         if ui
-            .button(RichText::new("🗑 Borrar entidad").color(theme::DANGER))
+            .button(RichText::new(t("🗑 Delete entity", "🗑 Borrar entidad")).color(theme::DANGER))
             .clicked()
         {
             delete = true;
@@ -442,7 +457,10 @@ fn inspector(
     if delete {
         match session.apply(&delete_patch(&id)) {
             Ok(_) => {
-                *status = format!("Borrado: {id} (Ctrl+Z para deshacer)");
+                *status = tf!(
+                    "Deleted: {id} (Ctrl+Z to undo)",
+                    "Borrado: {id} (Ctrl+Z para deshacer)"
+                );
                 *selected = None;
             }
             Err(err) => *status = err,
@@ -452,27 +470,42 @@ fn inspector(
 }
 
 fn pin_note(ui: &mut egui::Ui, entity: &Entity, status: &mut String, pin_path: &Path) {
-    ui.label(RichText::new("📌 Nota para la IA").strong());
+    ui.label(RichText::new(t("📌 Note for the AI", "📌 Nota para la IA")).strong());
     let note_id = ui.id().with(("pin_note", &entity.id));
     let mut note: String = ui.data_mut(|d| d.get_temp(note_id).unwrap_or_default());
     ui.add(
         egui::TextEdit::multiline(&mut note)
-            .hint_text("Ej.: que esta plataforma vaya más rápido")
+            .hint_text(t(
+                "E.g.: make this platform faster",
+                "Ej.: que esta plataforma vaya más rápido",
+            ))
             .desired_rows(2)
             .desired_width(f32::INFINITY),
     );
     if ui
-        .add_enabled(!note.trim().is_empty(), egui::Button::new("Guardar nota"))
+        .add_enabled(
+            !note.trim().is_empty(),
+            egui::Button::new(t("Save note", "Guardar nota")),
+        )
         .clicked()
     {
         let p = entity.transform.pos;
         let pin = PinFeedback::new(&entity.id, [p.x, p.y, p.z], note.trim());
         match pin.append_to_file(pin_path) {
             Ok(count) => {
-                *status = format!("Nota guardada ({count} en {})", pin_path.display());
+                *status = tf!(
+                    "Note saved ({count} in {})",
+                    "Nota guardada ({count} en {})",
+                    pin_path.display()
+                );
                 note.clear();
             }
-            Err(err) => *status = format!("No se pudo guardar la nota: {err}"),
+            Err(err) => {
+                *status = tf!(
+                    "Could not save the note: {err}",
+                    "No se pudo guardar la nota: {err}"
+                )
+            }
         }
     }
     ui.data_mut(|d| d.insert_temp(note_id, note));
@@ -480,10 +513,10 @@ fn pin_note(ui: &mut egui::Ui, entity: &Entity, status: &mut String, pin_path: &
 
 fn shape_name(shape: &Shape) -> &'static str {
     match shape {
-        Shape::Box { .. } => "caja",
-        Shape::Sphere { .. } => "esfera",
-        Shape::Rect { .. } => "rectángulo",
-        Shape::Circle { .. } => "círculo",
+        Shape::Box { .. } => t("box", "caja"),
+        Shape::Sphere { .. } => t("sphere", "esfera"),
+        Shape::Rect { .. } => t("rectangle", "rectángulo"),
+        Shape::Circle { .. } => t("circle", "círculo"),
     }
 }
 

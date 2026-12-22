@@ -2,6 +2,13 @@
 
 use std::time::Duration;
 
+/// The language of the messages people read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lang {
+    En,
+    Es,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ErrorKind {
     InvalidKey,
@@ -76,40 +83,63 @@ impl AgentError {
     pub fn redact(mut self, secret: &str) -> Self {
         let secret = secret.trim();
         if !secret.is_empty() {
-            self.details = self.details.replace(secret, "[clave oculta]");
+            self.details = self.details.replace(secret, "[hidden key]");
         }
         self
     }
 
     /// What the person reads in Studio.
-    pub fn user_message(&self) -> String {
-        let p = &self.provider;
-        match self.kind {
-            ErrorKind::InvalidKey => "La clave no funciona. Revísala en Agentes.".into(),
-            ErrorKind::NoCredit => format!(
-                "Tu cuenta de {p} no tiene saldo. Recárgala en su página y vuelve a intentarlo."
+    pub fn user_message(&self, lang: Lang) -> String {
+        let (en, es) = match self.kind {
+            ErrorKind::InvalidKey => (
+                "The key does not work. Check it in Agents.",
+                "La clave no funciona. Revísala en Agentes.",
             ),
-            ErrorKind::RateLimited | ErrorKind::Overloaded => {
-                format!("{p} está muy ocupado. Prueba en un rato.")
-            }
-            ErrorKind::Network if self.local => {
-                format!("No hay conexión con {p}. ¿Está abierto {p}?")
-            }
-            ErrorKind::Network => format!("No hay conexión con {p}. Revisa internet."),
-            ErrorKind::ModelNotFound => {
-                "Ese modelo no está disponible para tu clave. Elige otro.".into()
-            }
-            ErrorKind::NoToolSupport => "Ese modelo no puede editar la escena. Elige otro.".into(),
-            ErrorKind::ContextTooLong => "La conversación es muy larga. Empieza una nueva.".into(),
-            ErrorKind::Refused => {
-                "La IA no quiso hacer esto. Prueba a pedirlo de otra forma.".into()
-            }
-            ErrorKind::Truncated => {
-                "La respuesta quedó cortada. Prueba a pedir algo más corto.".into()
-            }
-            ErrorKind::Other => format!(
-                "Algo salió mal al hablar con {p}. Puedes copiar los detalles para soporte."
+            ErrorKind::NoCredit => (
+                "Your {p} account has no credit. Add some on its website and try again.",
+                "Tu cuenta de {p} no tiene saldo. Recárgala en su página y vuelve a intentarlo.",
             ),
+            ErrorKind::RateLimited | ErrorKind::Overloaded => (
+                "{p} is very busy. Try again in a while.",
+                "{p} está muy ocupado. Prueba en un rato.",
+            ),
+            ErrorKind::Network if self.local => (
+                "No connection to {p}. Is {p} open?",
+                "No hay conexión con {p}. ¿Está abierto {p}?",
+            ),
+            ErrorKind::Network => (
+                "No connection to {p}. Check your internet.",
+                "No hay conexión con {p}. Revisa internet.",
+            ),
+            ErrorKind::ModelNotFound => (
+                "That model is not available for your key. Choose another one.",
+                "Ese modelo no está disponible para tu clave. Elige otro.",
+            ),
+            ErrorKind::NoToolSupport => (
+                "That model cannot edit the scene. Choose another one.",
+                "Ese modelo no puede editar la escena. Elige otro.",
+            ),
+            ErrorKind::ContextTooLong => (
+                "The conversation is too long. Start a new one.",
+                "La conversación es muy larga. Empieza una nueva.",
+            ),
+            ErrorKind::Refused => (
+                "The AI did not want to do this. Try asking in another way.",
+                "La IA no quiso hacer esto. Prueba a pedirlo de otra forma.",
+            ),
+            ErrorKind::Truncated => (
+                "The reply was cut short. Try asking for something shorter.",
+                "La respuesta quedó cortada. Prueba a pedir algo más corto.",
+            ),
+            ErrorKind::Other => (
+                "Something went wrong talking to {p}. You can copy the details for support.",
+                "Algo salió mal al hablar con {p}. Puedes copiar los detalles para soporte.",
+            ),
+        };
+        match lang {
+            Lang::En => en,
+            Lang::Es => es,
         }
+        .replace("{p}", &self.provider)
     }
 }

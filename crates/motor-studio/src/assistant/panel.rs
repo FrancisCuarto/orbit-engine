@@ -8,11 +8,14 @@ use super::controller::{Assistant, AssistantReply, ChatItem};
 use super::lines::ActionKind;
 use super::settings::{AssistantSettings, Connection, KeyStore, Preset};
 use crate::edit::EditSession;
+use crate::i18n::{t, Tr};
 use crate::theme;
 
 const INPUT_ID: &str = "assistant_input";
-const UNDO_LATER_HINT: &str =
-    "Hiciste otros cambios después; usa Ctrl+Z para volver atrás paso a paso";
+const UNDO_LATER_HINT: Tr = Tr(
+    "You made other changes afterwards; use Ctrl+Z to go back step by step",
+    "Hiciste otros cambios después; usa Ctrl+Z para volver atrás paso a paso",
+);
 
 /// What the panel asks Studio to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -81,11 +84,19 @@ impl PanelState {
             return;
         }
         let result = if conn.model.trim().is_empty() {
-            Err("Elige un modelo para esta IA en Agentes.".to_string())
+            Err(t(
+                "Choose a model for this AI in Agents.",
+                "Elige un modelo para esta IA en Agentes.",
+            )
+            .to_string())
         } else {
             saved_key(conn, keys).and_then(|key| {
                 if key.is_none() && conn.preset.needs_key() {
-                    return Err("Falta la clave. Pégala en Agentes.".to_string());
+                    return Err(t(
+                        "The key is missing. Paste it in Agents.",
+                        "Falta la clave. Pégala en Agentes.",
+                    )
+                    .to_string());
                 }
                 assistant.send(&self.input, conn, key, session)
             })
@@ -106,9 +117,13 @@ fn saved_key(conn: &Connection, keys: &dyn KeyStore) -> Result<Option<String>, S
     match conn.preset {
         Preset::Ollama | Preset::LmStudio => Ok(None),
         Preset::Custom => Ok(keys.get(&conn.id).unwrap_or_default()),
-        _ => keys
-            .get(&conn.id)
-            .map_err(|_| "No pude leer la clave del llavero de tu sistema.".to_string()),
+        _ => keys.get(&conn.id).map_err(|_| {
+            t(
+                "Could not read the key from your system's keychain.",
+                "No pude leer la clave del llavero de tu sistema.",
+            )
+            .to_string()
+        }),
     }
 }
 
@@ -126,8 +141,11 @@ pub fn ui_panel(
         .or_else(|| settings.connections.first())
         .cloned()
     else {
-        ui.label("Para usar el asistente, conecta una IA");
-        return if ui.button("Conectar una IA").clicked() {
+        ui.label(t(
+            "To use the assistant, connect an AI",
+            "Para usar el asistente, conecta una IA",
+        ));
+        return if ui.button(t("Connect an AI", "Conectar una IA")).clicked() {
             PanelAction::OpenAgents
         } else {
             PanelAction::None
@@ -155,7 +173,7 @@ pub fn ui_panel(
                     });
             });
             ui.horizontal(|ui| {
-                ui.label("Modelo:");
+                ui.label(t("Model:", "Modelo:"));
                 egui::ComboBox::from_id_salt("assistant_model")
                     .selected_text(conn.model.as_str())
                     .show_ui(ui, |ui| {
@@ -169,11 +187,17 @@ pub fn ui_panel(
                             }
                         }
                         if !models.contains_key(&conn.id) {
-                            ui.weak("Pulsa Probar en Agentes para ver la lista.");
+                            ui.weak(t(
+                                "Press Test in Agents to see the list.",
+                                "Pulsa Probar en Agentes para ver la lista.",
+                            ));
                         }
                     });
             });
-            if ui.button("Nueva conversación").clicked() {
+            if ui
+                .button(t("New conversation", "Nueva conversación"))
+                .clicked()
+            {
                 assistant.new_conversation(session);
                 panel.message = None;
             }
@@ -186,15 +210,18 @@ pub fn ui_panel(
         if panel.pending_switch.is_some() {
             ui.colored_label(
                 theme::WARNING,
-                "Cambiar de IA empieza una conversación nueva. ¿Seguir?",
+                t(
+                    "Changing the AI starts a new conversation. Continue?",
+                    "Cambiar de IA empieza una conversación nueva. ¿Seguir?",
+                ),
             );
             ui.horizontal(|ui| {
-                if ui.button("Seguir").clicked()
+                if ui.button(t("Continue", "Seguir")).clicked()
                     && panel.confirm_switch(assistant, session, settings)
                 {
                     action = PanelAction::SettingsChanged;
                 }
-                if ui.button("Cancelar").clicked() {
+                if ui.button(t("Cancel", "Cancelar")).clicked() {
                     panel.pending_switch = None;
                 }
             });
@@ -218,7 +245,7 @@ pub fn ui_panel(
         let response = ui.add(
             egui::TextEdit::multiline(&mut panel.input)
                 .id(egui::Id::new(INPUT_ID))
-                .hint_text("Escribe tu pedido…")
+                .hint_text(t("Type your request…", "Escribe tu pedido…"))
                 .desired_rows(3)
                 .desired_width(f32::INFINITY)
                 .return_key(KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter)),
@@ -226,12 +253,12 @@ pub fn ui_panel(
         let enter =
             response.has_focus() && ui.input(|i| i.key_pressed(Key::Enter) && !i.modifiers.shift);
         if assistant.is_busy() {
-            if ui.button("Detener").clicked() {
+            if ui.button(t("Stop", "Detener")).clicked() {
                 assistant.stop(session);
             }
         } else {
             let clicked = ui
-                .add_enabled(blocked.is_none(), egui::Button::new("Enviar"))
+                .add_enabled(blocked.is_none(), egui::Button::new(t("Send", "Enviar")))
                 .clicked();
             if clicked || enter {
                 panel.send(&conn, assistant, session, keys);
@@ -249,7 +276,7 @@ pub fn ui_panel(
                 for item in assistant.chat() {
                     match item {
                         ChatItem::User(text) => {
-                            ui.strong("Tú:");
+                            ui.strong(t("You:", "Tú:"));
                             ui.label(text);
                         }
                         ChatItem::Assistant(reply) => {
@@ -271,7 +298,7 @@ pub fn ui_panel(
 
 /// Draws one answer; true when "Deshacer estos cambios" was pressed.
 fn reply_ui(ui: &mut egui::Ui, reply: &AssistantReply, is_latest: bool) -> bool {
-    ui.strong("Asistente:");
+    ui.strong(t("Assistant:", "Asistente:"));
     for note in &reply.progress {
         ui.weak(note.trim());
     }
@@ -290,15 +317,18 @@ fn reply_ui(ui: &mut egui::Ui, reply: &AssistantReply, is_latest: bool) -> bool 
         ui.colored_label(theme::WARNING, notice);
     }
     if let Some(details) = &reply.details {
-        if ui.button("Copiar detalles").clicked() {
+        if ui.button(t("Copy details", "Copiar detalles")).clicked() {
             ui.ctx().copy_text(details.clone());
         }
     }
     reply.done
         && reply.changed_scene
         && ui
-            .add_enabled(is_latest, egui::Button::new("Deshacer estos cambios"))
-            .on_disabled_hover_text(UNDO_LATER_HINT)
+            .add_enabled(
+                is_latest,
+                egui::Button::new(t("Undo these changes", "Deshacer estos cambios")),
+            )
+            .on_disabled_hover_text(UNDO_LATER_HINT.get())
             .clicked()
 }
 
