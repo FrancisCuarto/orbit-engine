@@ -79,7 +79,7 @@ orden, y los valores por defecto no se escriben.
 | `yaw=` | `follow` | 3D | 0 | entero, −360 a 360 | giro: 0 = cámara en +Z mirando a −Z; 90 = cámara en +X |
 | `pitch=` | `follow` | 3D | −20 | entero, −89 a 89 | inclinación: negativo mira hacia abajo |
 | `smooth=` | `follow` | 2D y 3D | 0.15 | 0 a 10 | segundos que tarda en alcanzar (0 = pegada) |
-| `bounds(x1,y1..x2,y2)` | `follow` | 2D | los bordes del nivel, como hoy | mín < máx | lo que puede enseñar |
+| `bounds(x1,y1..x2,y2)` | `follow` | 2D | los bordes del nivel, como hoy | mín < máx | lo que puede enseñar, por los cuatro lados |
 | `deadzone(w,h)` | `follow` | 2D | 0,0 | ≥ 0 | caja en la que el objetivo se mueve sin mover la cámara |
 | `orbit` | `follow` | 3D | no | — | el jugador la gira con el ratón (Tarea 5) |
 | `look=<entidad>` o `look(x,y,z)` | `at` | 3D | 0,0,0 | — | a qué mira |
@@ -128,8 +128,9 @@ va el jugador. Sale solo de datos deterministas:
 - **Mismo resultado en los tres sistemas:** `yaw` son grados enteros. Los múltiplos de 90 usan
   0 y ±1 exactos; el resto se calcula en `f64` y se redondea a `f32`. Una cámara fija no usa
   trigonometría, solo una raíz cuadrada.
-- Una cámara que mira casi en vertical (`cam_is_vertical`) no tiene "fondo" horizontal: usa los
-  ejes del mundo y dibuja −Z hacia arriba, lo natural en un juego visto desde arriba.
+- Una cámara **fija** que mira casi en vertical (`cam_is_vertical`) no tiene "fondo" horizontal:
+  usa los ejes del mundo y dibuja −Z hacia arriba, lo natural en un juego visto desde arriba. Una
+  de seguimiento siempre tiene fondo, el de su `yaw`, sea cual sea la inclinación.
 - Durante una transición manda ya la cámara nueva. `facing_left` sigue saliendo de la tecla, así
   que el dibujo mira a la izquierda de la pantalla.
 - **`orbit`:** el giro del ratón es entrada del jugador. `InputState` gana `look: i32` (grados
@@ -145,7 +146,8 @@ manda sobre la vista (`false`: 3D sin `cam`, o 2D sin `cam` ni jugador).
 - **Seguimiento 3D:** el foco es la entidad más `height`; avanza `1 − e^(−dt/smooth)` del camino,
   y la cámara se coloca a `dist` con `yaw` y `pitch`.
 - **Seguimiento 2D:** el de hoy (`follow_2d`, `follow_height` si el objetivo es un jugador), con
-  `height`, `deadzone`, `zoom` y `bounds`.
+  `height`, `deadzone`, `zoom` y `bounds`. Los bordes automáticos del nivel dejan libre la parte
+  de arriba, como hoy; unos `bounds` escritos limitan también por arriba.
 - **2D sin `cam`:** seguimiento implícito del primer `+ctrl_basic` con los valores de hoy
   (`smooth` = 1/6, zoom el que tenga la vista). Es el mismo camino de código.
 - **Transición:** mezcla la vista que había con la de la cámara nueva usando
@@ -161,6 +163,8 @@ manda sobre la vista (`false`: 3D sin `cam`, o 2D sin `cam` ni jugador).
 - `apply_patch`: la línea `cam` y las dos acciones, en la forma más corta posible.
 - `capture_frame` (MCP y asistente): parámetro opcional `camera`. Un id que no existe responde
   `camera 'x' does not exist; this scene has: principal, faro`. Sin él, lo de hoy.
+- La descripción de `apply_patch` mide hoy 2553 bytes y un test la limita a 2600. F6 añade
+  gramática que no cabe, así que el límite sube una sola vez, a 3000, para todo F6.
 - Coste medido en `docs/token-benchmark.md`. Una escena sin `cam` no crece.
 
 ### Studio
