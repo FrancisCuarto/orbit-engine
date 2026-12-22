@@ -7,6 +7,7 @@ mod controls_panel;
 mod edit;
 mod elements_tab;
 mod help_tab;
+mod hud;
 mod intent_board;
 mod patches;
 mod pin_feedback;

@@ -127,6 +127,9 @@ cargo run -p motor-studio -- examples/sprites/escena.dsl
 # Try the 3D models demo (.glb house, trees and coin made with Sculta)
 cargo run -p motor-studio -- examples/modelos/escena.dsl
 
+# Play Nova, the 2D pixel-art demo game: title screen, a long level and an ending
+cargo run -p motor-studio -- examples/nova/inicio.dsl
+
 # Run a headless deterministic play-test with scripted inputs (wins at tick ~127)
 cargo run -p motor-cli -- run examples/minigame.dsl --ticks 600 --inputs "0-500:right,60-70:jump"
 
@@ -180,6 +183,23 @@ A test without its variables returns early and says so.
 - **Live Hot-Reload** — External edits to `.dsl` files or `assets/*.png` images (e.g., by an AI agent via MCP) automatically refresh in the viewport.
 
 > Read the complete user guide in Spanish: **[`docs/studio.md`](docs/studio.md)**.
+
+---
+
+## Demo game: Nova
+
+![Nova, the Orbit Engine demo game](docs/assets/nova-demo.png)
+
+**Nova** ([`examples/nova/`](examples/nova/LEEME.md)) is a complete 2D pixel-art platformer
+made only with scenes: a title screen, a long level in six areas (hills, an abyss with moving
+platforms, a ruined cave, a climb) and an ending. Recover the 3 energy cores to open the
+portal. It shows shared elements, tiled images (`img(grass.png tile=2)`), parallax layers
+(`parallax=0.15`), depth with `at(x,y,z)`, the follow camera and on-screen display of Play,
+walk/jump animations, checkpoints, health and rules across three scenes.
+
+```bash
+cargo run -p motor-studio -- examples/nova/inicio.dsl   # then "Probar juego"
+```
 
 ---
 
