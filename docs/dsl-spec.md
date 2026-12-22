@@ -34,7 +34,7 @@ A copy of an element (§3c) uses `e <id> :<element> at(...)` instead and may lea
 - `rot(x,y,z)` — Euler rotation in degrees, XYZ order (default `0,0,0`). Physics uses the
   axis-aligned box that encloses the rotated shape (no oriented collisions).
 - `col(#rrggbb)` — Albedo hex color (default `#cccccc`). With an image it is only the fallback.
-- `img(<file>.png [frames=N] [fps=F])` — Draw a PNG instead of the flat color (see §3d).
+- `img(<file>.png [frames=N] [fps=F] [tile[=W]] [parallax=P])` — Draw a PNG instead of the flat color (see §3d).
 - `mdl(<file>.glb [fit=contain|stretch|none])` — Draw a 3D model over the shape (see §3g).
 
 ### Components (`+...`)
@@ -149,7 +149,7 @@ The scene file is written in this order: `scene`, `use` (§3f), `var`, `def` lin
 
 ## 3d. Images (`img`)
 ```text
-img(<file>.png [frames=N] [fps=F])
+img(<file>.png [frames=N] [fps=F] [tile[=W]] [parallax=P])
 ```
 - `<file>` is a path relative to the scene's `assets/` folder (for `levels/one.dsl` that is
   `levels/assets/`). Subfolders are allowed (`img(enemies/bat.png)`).
@@ -163,6 +163,20 @@ img(<file>.png [frames=N] [fps=F])
   (a 16×16 frame → `@rect(1,1)`). It is drawn with nearest filtering (crisp pixel art),
   unlit, and flipped horizontally when the entity faces left (controller input or patrol
   direction). Pixels with alpha below 0.5 are transparent.
+- `tile` repeats the frame instead of stretching it: each copy is `W` units wide (`tile` alone
+  = 1) and keeps the frame's proportions, starting at the shape's top-left corner. A 32×16
+  grass strip with `tile=2` covers `@rect(20,1)` with ten 2×1 copies; a 256×160 mountain range
+  with `tile=16` is 16×10 units per copy. Written `tile` when `W` is 1.
+- `parallax=P` (`0` to `2`, default `1`, 2D only) makes the image a scrolling layer: it is
+  drawn moved by `(1 − P) ×` the camera position, so `P < 1` is a far background that scrolls
+  slower, `0` stays fixed on screen (a sky) and `P > 1` is a near foreground. Only the look
+  moves: physics, rules and picking use the entity's own position. Put layers behind with a
+  negative `z` (`at(x,y,-8)`): in 2D a bigger `z` is drawn in front.
+- **Walking animation.** A `+dyn +ctrl_basic` entity animates only while it walks. With 3 or
+  more frames, frame 0 is standing still, the last frame is in the air and the frames in
+  between are the walk cycle; with 2 frames it stands on frame 0. Everything else loops its
+  whole strip.
+- An entity with `+hp` blinks while it is invulnerable after a hit.
 - If the file is missing or is not a valid PNG, the entity is drawn with its shape and color
   and the renderer reports the file as missing. Physics never depends on the image.
 

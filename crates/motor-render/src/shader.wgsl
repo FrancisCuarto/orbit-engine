@@ -11,7 +11,8 @@ struct EntityUniform {
     color: vec4<f32>,
     // Sprite frame: u0, v0, du, dv (negative du mirrors the image).
     uv_rect: vec4<f32>,
-    // x: 1 = draw the sprite texture, y: highlight amount (mix towards white).
+    // x: 1 = draw the sprite texture, y: highlight amount (mix towards white),
+    // zw: tile repeats across the quad (0 = stretch the frame once).
     flags: vec4<f32>,
 };
 
@@ -46,14 +47,17 @@ fn vs_main(in: VertexInput) -> VertexOutput {
     out.clip_pos = camera.view_proj * world_pos;
     out.world_normal = normalize((entity.model * vec4<f32>(in.normal, 0.0)).xyz);
     out.color = entity.color;
-    out.uv = entity.uv_rect.xy + in.uv * entity.uv_rect.zw;
+    out.uv = in.uv;
     return out;
 }
 
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     // Sampled unconditionally (uniform control flow); untextured draws bind a white texel.
-    let texel = textureSample(sprite_tex, sprite_sampler, in.uv);
+    let tiled = entity.flags.z > 0.0;
+    let local = select(in.uv, fract(in.uv * entity.flags.zw), tiled);
+    let uv = entity.uv_rect.xy + local * entity.uv_rect.zw;
+    let texel = textureSample(sprite_tex, sprite_sampler, uv);
 
     var rgb: vec3<f32>;
     var alpha: f32;

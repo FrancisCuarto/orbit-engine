@@ -9,6 +9,7 @@ use wgpu::util::DeviceExt;
 enum Entry {
     Loaded {
         bind_group: wgpu::BindGroup,
+        size: [u32; 2],
         mtime: Option<SystemTime>,
     },
     /// Missing, unreadable, not a PNG, or too large. Retried when the file changes.
@@ -114,6 +115,14 @@ impl TextureCache {
         matches!(self.entries.get(file), Some(Entry::Loaded { .. }))
     }
 
+    /// Width and height in pixels of a loaded image.
+    pub(crate) fn size(&self, file: &str) -> Option<[u32; 2]> {
+        match self.entries.get(file) {
+            Some(Entry::Loaded { size, .. }) => Some(*size),
+            _ => None,
+        }
+    }
+
     pub(crate) fn bind_group(&self, file: &str) -> Option<&wgpu::BindGroup> {
         match self.entries.get(file) {
             Some(Entry::Loaded { bind_group, .. }) => Some(bind_group),
@@ -151,6 +160,7 @@ impl TextureCache {
                         img.height(),
                         img.as_raw(),
                     ),
+                    size: [img.width(), img.height()],
                     mtime,
                 }
             }

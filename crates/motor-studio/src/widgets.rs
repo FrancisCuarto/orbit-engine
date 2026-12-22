@@ -114,6 +114,8 @@ pub fn sprite_editor(
                     result = Some(Sprite {
                         frames: guess_frames(f.width, f.height),
                         fps: current.map_or(Sprite::DEFAULT_FPS, |s| s.fps),
+                        tile: current.map_or(0.0, |s| s.tile),
+                        parallax: current.map_or(1.0, |s| s.parallax),
                         ..Sprite::still(f.file.clone())
                     });
                     change = Change::Apply;

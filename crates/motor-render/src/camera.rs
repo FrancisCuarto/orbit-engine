@@ -142,6 +142,77 @@ impl Camera {
     }
 }
 
+/// Visible height of the default 2D view, in world units, at zoom 1.
+const VIEW_HEIGHT_2D: f32 = 10.0;
+/// How much of the view sits above the player while following.
+const FOLLOW_LOOK_UP: f32 = 1.0;
+/// Free space above the highest piece of the level the camera may still show.
+const BOUNDS_HEADROOM: f32 = 6.0;
+
+impl Camera {
+    /// Moves a 2D camera `blend` of the way (0..=1, 1 = jump there) toward `target`, then keeps
+    /// the view inside `bounds` (`min`, `max`): left, right and bottom are walls, the top is
+    /// open. A level narrower than the view is centered.
+    pub fn follow_2d(
+        &mut self,
+        target: Vec2,
+        bounds: Option<(Vec2, Vec2)>,
+        aspect: f32,
+        blend: f32,
+    ) {
+        let goal = target + Vec2::new(0.0, FOLLOW_LOOK_UP);
+        self.pan += (goal - self.pan) * blend.clamp(0.0, 1.0);
+        let Some((min, max)) = bounds else { return };
+        let half_h = VIEW_HEIGHT_2D * 0.5 / self.zoom.max(1e-4);
+        let half_w = half_h * aspect.max(1e-4);
+        self.pan.x = if max.x - min.x <= 2.0 * half_w {
+            (min.x + max.x) * 0.5
+        } else {
+            self.pan.x.clamp(min.x + half_w, max.x - half_w)
+        };
+        self.pan.y = self.pan.y.max(min.y + half_h);
+    }
+}
+
+/// Where a 2D game's camera should look: the first `+ctrl_basic` entity's position and
+/// whether it stands on something.
+pub fn player_position(world: &World) -> Option<(Vec2, bool)> {
+    world
+        .entities
+        .iter()
+        .find(|e| e.controller.is_some())
+        .map(|e| (e.transform.pos.truncate(), e.physics.grounded))
+}
+
+/// The height the follow camera aims at: where the player last stood, so a jump doesn't
+/// shake the view. It still follows a player who falls below it or rises far above it.
+pub fn follow_height(anchor: f32, player_y: f32, grounded: bool) -> f32 {
+    if grounded || player_y < anchor - 0.5 || player_y > anchor + 3.0 {
+        player_y
+    } else {
+        anchor
+    }
+}
+
+/// The box around the level's fixed colliders (`+col` and not `+dyn`), with headroom on top:
+/// what the camera may show while following the player.
+pub fn level_bounds(world: &World) -> Option<(Vec2, Vec2)> {
+    let mut out: Option<(Vec2, Vec2)> = None;
+    for e in &world.entities {
+        if !e.physics.has_collider || e.physics.is_dynamic || e.controller.is_some() {
+            continue;
+        }
+        let half = crate::sprite::sprite_quad_size(&e.shape) * 0.5;
+        let p = e.transform.pos.truncate();
+        let (lo, hi) = (p - half, p + half);
+        out = Some(match out {
+            Some((a, b)) => (a.min(lo), b.max(hi)),
+            None => (lo, hi),
+        });
+    }
+    out.map(|(lo, hi)| (lo, hi + Vec2::new(0.0, BOUNDS_HEADROOM)))
+}
+
 /// Ray-AABB intersection test using the slab method.
 /// Returns the distance `t >= 0.0` along the ray to the entry point, or `None` if no hit.
 pub fn ray_aabb(origin: Vec3, dir: Vec3, min: Vec3, max: Vec3) -> Option<f32> {
@@ -209,6 +280,50 @@ mod tests {
         let mut e = Entity::new(id, shape, pos);
         e.color = [1.0, 1.0, 1.0, 1.0];
         e
+    }
+
+    #[test]
+    fn follow_2d_tracks_the_player_inside_the_level() {
+        let world = motor_core::parse_dsl(
+            "scene s mode=2d\ne suelo @rect(100,2) at(50,-1) +static +col\n\
+             e cielo @rect(500,500) at(0,0)\ne h @rect(1,1) at(3,1) +dyn +col +ctrl_basic",
+        )
+        .unwrap();
+        let bounds = level_bounds(&world);
+        // Only the fixed collider counts, plus headroom on top.
+        assert_eq!(
+            bounds,
+            Some((Vec2::new(0.0, -2.0), Vec2::new(100.0, BOUNDS_HEADROOM)))
+        );
+        let (player, grounded) = player_position(&world).unwrap();
+        assert!(!grounded);
+        let mut cam = Camera::default_2d();
+        // Aspect 1 at zoom 1: the view is 10×10, so the left wall keeps x at 5.
+        cam.follow_2d(player, bounds, 1.0, 1.0);
+        assert_eq!(cam.pan, Vec2::new(5.0, 3.0));
+        // In the middle it follows (half way with blend 0.5), never below the floor.
+        cam.follow_2d(Vec2::new(55.0, -20.0), bounds, 1.0, 0.5);
+        assert_eq!(cam.pan, Vec2::new(30.0, 3.0));
+        cam.follow_2d(Vec2::new(99.0, 30.0), bounds, 1.0, 1.0);
+        assert_eq!(cam.pan, Vec2::new(95.0, 31.0));
+        // A level narrower than the view is centered; no bounds = free.
+        cam.follow_2d(
+            Vec2::ZERO,
+            Some((Vec2::ZERO, Vec2::new(4.0, 4.0))),
+            1.0,
+            1.0,
+        );
+        assert_eq!(cam.pan.x, 2.0);
+        cam.follow_2d(Vec2::new(-7.0, -7.0), None, 1.0, 1.0);
+        assert_eq!(cam.pan, Vec2::new(-7.0, -6.0));
+    }
+
+    #[test]
+    fn follow_height_ignores_jumps_but_not_falls() {
+        assert_eq!(follow_height(1.0, 3.0, false), 1.0); // in a jump
+        assert_eq!(follow_height(1.0, 3.0, true), 3.0); // landed higher
+        assert_eq!(follow_height(1.0, 0.2, false), 0.2); // falling below
+        assert_eq!(follow_height(1.0, 4.5, false), 4.5); // carried far up
     }
 
     #[test]
