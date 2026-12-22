@@ -12,10 +12,11 @@
   </p>
 
   <p>
+    <strong><a href="#download">Download</a></strong> &middot;
     <strong><a href="#why-orbit-engine">Why Orbit Engine</a></strong> &middot;
     <strong><a href="#scene-dsl--token-efficiency">DSL &amp; Tokens</a></strong> &middot;
     <strong><a href="#architecture">Architecture</a></strong> &middot;
-    <strong><a href="#quickstart">Quickstart</a></strong> &middot;
+    <strong><a href="#quickstart-build-from-source">Quickstart</a></strong> &middot;
     <strong><a href="#orbit-engine-studio">Studio</a></strong> &middot;
     <strong><a href="#connecting-ai-agents-mcp">MCP Setup</a></strong> &middot;
     <strong><a href="#documentation">Docs</a></strong>
@@ -28,6 +29,28 @@
 
 - **AI Agents** — operating on an ultra-compact declarative DSL, **atomic patches**, deterministic headless play-testing, and symbolic spatial probes that cut token usage by **10×–100×**.
 - **Creators & Non-Programmers** — building and iterating visually inside **Orbit Engine Studio**, a fast native desktop editor with live `.dsl` hot-reload, reusable animated elements, an Intent Board, and direct viewport pinning.
+
+<div align="center">
+  <img src="docs/assets/nova-gameplay.gif" alt="Nova, a 2D platformer made with Orbit Engine" width="720" />
+  <br />
+  <sub><strong>Nova</strong>, the demo game that comes with Orbit Engine. Every level is a short text scene you can read.</sub>
+</div>
+
+---
+
+## Download
+
+| System | Installer | Notes |
+| :--- | :--- | :--- |
+| **Windows** 10 / 11 | [OrbitEngine-Windows-Setup.exe](https://github.com/FrancisCuarto/AIFENGINE/releases/latest/download/OrbitEngine-Windows-Setup.exe) | No administrator rights needed |
+| **macOS** 11+ | [OrbitEngine-macOS.dmg](https://github.com/FrancisCuarto/AIFENGINE/releases/latest/download/OrbitEngine-macOS.dmg) | Apple Silicon and Intel |
+| **Linux** (any) | [OrbitEngine-Linux.AppImage](https://github.com/FrancisCuarto/AIFENGINE/releases/latest/download/OrbitEngine-Linux.AppImage) | `chmod +x`, then open it |
+| **Ubuntu / Debian** | [OrbitEngine-Linux.deb](https://github.com/FrancisCuarto/AIFENGINE/releases/latest/download/OrbitEngine-Linux.deb) | `sudo apt install ./OrbitEngine-Linux.deb` |
+
+Each installer includes Orbit Engine Studio, the `motor-cli` tool for AI agents and the example
+games, which Studio copies to `Documents/Orbit Engine/Ejemplos` the first time it opens. Every
+version, with checksums, is in [Releases](https://github.com/FrancisCuarto/AIFENGINE/releases/latest). The programs are not code-signed yet, so Windows
+and macOS ask for confirmation the first time.
 
 ---
 
@@ -104,7 +127,7 @@ Orbit Engine is organized as a modular 6-crate Cargo workspace (internal crates 
 
 ---
 
-## Quickstart
+## Quickstart (build from source)
 
 ### Prerequisites
 - **Rust** stable toolchain (`rustup`)
@@ -224,16 +247,21 @@ source too.
 
 ## Connecting AI Agents (MCP)
 
-Build the release CLI binary:
+The installers include `motor-cli`:
 
-```bash
-cargo build --release -p motor-cli
-```
+| Installed with | Path of `motor-cli` |
+| :--- | :--- |
+| Windows installer | `%LOCALAPPDATA%\Programs\Orbit Engine\motor-cli.exe` |
+| macOS `.dmg` | `/Applications/Orbit Engine Studio.app/Contents/MacOS/motor-cli` |
+| `.deb` | `/usr/bin/motor-cli` |
+| AppImage | the AppImage itself, with `cli mcp` instead of `mcp` |
+
+From source, build it with `cargo build --release -p motor-cli`.
 
 Register **Orbit Engine** with **Claude Code**:
 
 ```bash
-claude mcp add orbit-engine -- /absolute/path/to/target/release/motor-cli mcp
+claude mcp add orbit-engine -- /path/to/motor-cli mcp
 ```
 
 Or add it to your project's `.mcp.json`:
@@ -242,7 +270,7 @@ Or add it to your project's `.mcp.json`:
 {
   "mcpServers": {
     "orbit-engine": {
-      "command": "/absolute/path/to/target/release/motor-cli",
+      "command": "/path/to/motor-cli",
       "args": ["mcp"]
     }
   }
@@ -274,10 +302,11 @@ Or add it to your project's `.mcp.json`:
 - **[DSL v0.1 Specification (`docs/dsl-spec.md`)](docs/dsl-spec.md)** — Official scene language & atomic patch grammar
 - **[Token Benchmark (`docs/token-benchmark.md`)](docs/token-benchmark.md)** — Measured payload & token ratios vs. JSON
 - **[Contributing & Branch Workflow (`CONTRIBUTING.md`)](CONTRIBUTING.md)** — `feature/*` → `develop` → `stage` → `main`
+- **[Installers and Releases (`packaging/README.md`)](packaging/README.md)** — How the Windows, macOS and Linux installers are built and published
 - **[Cross-Platform CI (`.github/workflows/build.yml`)](.github/workflows/build.yml)** — Automated format, clippy, tests & Linux/Windows/macOS release builds
 
 ---
 
 <div align="center">
-  <sub>Built with precision by <strong><a href="https://ivorbitgames.online">IV Orbit</a></strong> &middot; AI-First Engineering &middot; Open Source</sub>
+  <sub>Built with precision by <strong><a href="https://ivorbitgames.online">IV Orbit</a></strong> &middot; AI-First Engineering</sub>
 </div>

@@ -24,5 +24,8 @@ keyring = "4.2"
 dirs = "7"
 gilrs = "0.11"
 
+[build-dependencies]
+winresource = "0.1"
+
 [dev-dependencies]
 motor-agent = { workspace = true, features = ["test-support"] }

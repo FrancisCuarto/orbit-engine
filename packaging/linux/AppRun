@@ -1,0 +1,8 @@
+#!/bin/sh
+# `OrbitEngine-Linux.AppImage cli …` runs the command line tool (AI agents use `cli mcp`).
+here=$(dirname "$(readlink -f "$0")")
+if [ "$1" = cli ]; then
+    shift
+    exec "$here/usr/bin/motor-cli" "$@"
+fi
+exec "$here/usr/bin/motor-studio" "$@"
