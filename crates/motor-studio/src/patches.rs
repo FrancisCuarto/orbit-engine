@@ -6,6 +6,8 @@ use motor_core::{
     validate_element_name, ElementDef, ModelRef, Patrol, RuleEvent, Shape, Sprite, World,
 };
 
+use crate::i18n::{t, tf};
+
 /// Smallest size/radius the inspector allows.
 pub const MIN_SIZE: f32 = 0.01;
 
@@ -70,19 +72,26 @@ pub fn tag_patch(id: &str, tag: &str, on: bool) -> Result<String, String> {
 pub fn validate_tag(tag: &str) -> Result<&str, String> {
     let tag = tag.trim();
     if tag.is_empty() {
-        return Err("la etiqueta está vacía".to_string());
+        return Err(t("the tag is empty", "la etiqueta está vacía").to_string());
     }
     if tag
         .chars()
         .any(|c| c.is_whitespace() || c == '(' || c == ')')
     {
-        return Err(format!("'{tag}': sin espacios ni paréntesis"));
+        return Err(tf!(
+            "'{tag}': no spaces or parentheses",
+            "'{tag}': sin espacios ni paréntesis"
+        ));
     }
     if tag.starts_with(['+', '-', '@', '#']) {
-        return Err(format!("'{tag}': no puede empezar con + - @ #"));
+        return Err(tf!(
+            "'{tag}': it cannot start with + - @ #",
+            "'{tag}': no puede empezar con + - @ #"
+        ));
     }
     if RESERVED_TAGS.contains(&tag) {
-        return Err(format!(
+        return Err(tf!(
+            "'{tag}' is turned on with its checkbox, not as a tag",
             "'{tag}' se activa con su casilla, no como etiqueta"
         ));
     }
@@ -172,15 +181,19 @@ pub fn fit_body_patch(id: &str, shape: &Shape, size: [f32; 3]) -> Option<String>
 /// Why `name` can't be used for a new element, in Spanish, or `None` if it can.
 pub fn new_element_name_error(name: &str, world: &World) -> Option<String> {
     if name.is_empty() {
-        return Some("Escribe un nombre".to_string());
+        return Some(t("Type a name", "Escribe un nombre").to_string());
     }
     if validate_element_name(name).is_err() {
-        return Some(format!(
+        return Some(tf!(
+            "'{name}': no spaces or parentheses, and it cannot start with + - @ # :",
             "'{name}': sin espacios ni paréntesis, y sin empezar con + - @ # :"
         ));
     }
     if world.element(name).is_some() {
-        return Some(format!("Ya existe un elemento '{name}'"));
+        return Some(tf!(
+            "There is already an element '{name}'",
+            "Ya existe un elemento '{name}'"
+        ));
     }
     None
 }

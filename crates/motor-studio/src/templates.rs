@@ -3,6 +3,7 @@
 use glam::Vec3;
 use motor_core::World;
 
+use crate::i18n::t;
 use crate::patches::vec3_args;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,14 +32,14 @@ impl EntityTemplate {
 
     pub fn label(self) -> &'static str {
         match self {
-            EntityTemplate::Box => "Caja",
-            EntityTemplate::Sphere => "Esfera",
-            EntityTemplate::Rect => "Rectángulo",
-            EntityTemplate::Circle => "Círculo",
-            EntityTemplate::Player => "Jugador",
-            EntityTemplate::MovingPlatform => "Plataforma móvil",
-            EntityTemplate::Goal => "Meta",
-            EntityTemplate::Hazard => "Peligro",
+            EntityTemplate::Box => t("Box", "Caja"),
+            EntityTemplate::Sphere => t("Sphere", "Esfera"),
+            EntityTemplate::Rect => t("Rectangle", "Rectángulo"),
+            EntityTemplate::Circle => t("Circle", "Círculo"),
+            EntityTemplate::Player => t("Player", "Jugador"),
+            EntityTemplate::MovingPlatform => t("Moving platform", "Plataforma móvil"),
+            EntityTemplate::Goal => t("Goal", "Meta"),
+            EntityTemplate::Hazard => t("Hazard", "Peligro"),
         }
     }
 

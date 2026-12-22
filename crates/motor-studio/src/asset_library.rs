@@ -10,6 +10,8 @@ pub use motor_core::assets::AssetInfo;
 use motor_core::assets::{glb_info, list_assets, png_dimensions};
 use motor_core::{ElementDef, ModelRef, SceneMode, Shape, Sprite, World};
 
+use crate::i18n::{t, tf};
+
 const RESCAN_INTERVAL: Duration = Duration::from_secs(1);
 
 /// Makes a file name usable inside `img(...)`/`mdl(...)`: whitespace, parentheses, `\`, `/`
@@ -44,23 +46,36 @@ pub fn import_asset(src: &Path, assets_dir: &Path) -> Result<String, String> {
         .unwrap_or_default();
     let lower = name.to_ascii_lowercase();
     let (ext, fallback) = if lower.ends_with(".png") {
-        (".png", "imagen")
+        (".png", t("image", "imagen"))
     } else if lower.ends_with(".glb") {
-        (".glb", "modelo")
+        (".glb", t("model", "modelo"))
     } else {
-        return Err(format!(
+        return Err(tf!(
+            "Only PNG images or .glb 3D models can be imported ({name})",
             "Solo se pueden importar imágenes PNG o modelos 3D .glb ({name})"
         ));
     };
-    let bytes = std::fs::read(src).map_err(|e| format!("No se pudo leer {name}: {e}"))?;
+    let bytes = std::fs::read(src)
+        .map_err(|e| tf!("Could not read {name}: {e}", "No se pudo leer {name}: {e}"))?;
     if ext == ".png" && png_dimensions(&bytes).is_none() {
-        return Err(format!("{name} no es un PNG válido"));
+        return Err(tf!(
+            "{name} is not a valid PNG",
+            "{name} no es un PNG válido"
+        ));
     }
     if ext == ".glb" && glb_info(&bytes).is_none() {
-        return Err(format!("{name} no es un modelo 3D válido (.glb)"));
+        return Err(tf!(
+            "{name} is not a valid 3D model (.glb)",
+            "{name} no es un modelo 3D válido (.glb)"
+        ));
     }
-    std::fs::create_dir_all(assets_dir)
-        .map_err(|e| format!("No se pudo crear {}: {e}", assets_dir.display()))?;
+    std::fs::create_dir_all(assets_dir).map_err(|e| {
+        tf!(
+            "Could not create {}: {e}",
+            "No se pudo crear {}: {e}",
+            assets_dir.display()
+        )
+    })?;
 
     let clean = sanitize_file_name(&name);
     let stem = match clean.strip_suffix(ext) {
@@ -78,8 +93,12 @@ pub fn import_asset(src: &Path, assets_dir: &Path) -> Result<String, String> {
             Ok(existing) if existing == bytes => return Ok(candidate),
             Ok(_) => continue,
             Err(_) => {
-                std::fs::write(&target, &bytes)
-                    .map_err(|e| format!("No se pudo copiar {name}: {e}"))?;
+                std::fs::write(&target, &bytes).map_err(|e| {
+                    tf!(
+                        "Could not copy {name}: {e}",
+                        "No se pudo copiar {name}: {e}"
+                    )
+                })?;
                 return Ok(candidate);
             }
         }
@@ -117,7 +136,11 @@ pub fn element_name_for_file(file: &str, world: &World) -> String {
         })
         .collect();
     let base = cleaned.trim_start_matches(['+', '-', '@', '#', ':']);
-    let base = if base.is_empty() { "elemento" } else { base };
+    let base = if base.is_empty() {
+        t("element", "elemento")
+    } else {
+        base
+    };
     if world.element(base).is_none() {
         return base.to_string();
     }
@@ -284,9 +307,15 @@ impl FilePicker {
     pub fn open(&mut self) {
         self.spawn(|| {
             rfd::FileDialog::new()
-                .set_title("Importar imágenes o modelos 3D")
+                .set_title(t(
+                    "Import images or 3D models",
+                    "Importar imágenes o modelos 3D",
+                ))
                 .add_filter(
-                    "Imágenes PNG y modelos 3D (.glb)",
+                    t(
+                        "PNG images and 3D models (.glb)",
+                        "Imágenes PNG y modelos 3D (.glb)",
+                    ),
                     &["png", "PNG", "glb", "GLB"],
                 )
                 .pick_files()
@@ -298,8 +327,11 @@ impl FilePicker {
     pub fn open_scene_file(&mut self, start_dir: Option<PathBuf>) {
         self.spawn(move || {
             let mut dialog = rfd::FileDialog::new()
-                .set_title("Abrir escena")
-                .add_filter("Escenas de Orbit Engine", &["dsl", "DSL"]);
+                .set_title(t("Open scene", "Abrir escena"))
+                .add_filter(
+                    t("Orbit Engine scenes", "Escenas de Orbit Engine"),
+                    &["dsl", "DSL"],
+                );
             if let Some(dir) = start_dir {
                 dialog = dialog.set_directory(dir);
             }

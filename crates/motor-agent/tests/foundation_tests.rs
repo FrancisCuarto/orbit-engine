@@ -3,8 +3,8 @@ use std::time::Duration;
 
 use motor_agent::testing::{FakeResponse, FakeServer};
 use motor_agent::{
-    check_url, http_agent, is_local_url, retry_delay, AgentError, ErrorKind, RetryPolicy, SseEvent,
-    SseReader,
+    check_url, http_agent, is_local_url, retry_delay, AgentError, ErrorKind, Lang, RetryPolicy,
+    SseEvent, SseReader,
 };
 
 /// Hands out its bytes one at a time, like a slow network.
@@ -71,28 +71,32 @@ fn sse_handles_crlf_comments_and_multiline_data() {
 }
 
 #[test]
-fn error_messages_are_spanish_and_name_the_provider() {
+fn error_messages_name_the_provider_in_both_languages() {
     let key = AgentError::new(ErrorKind::InvalidKey, "Claude", "401");
     assert_eq!(
-        key.user_message(),
+        key.user_message(Lang::Es),
         "La clave no funciona. Revísala en Agentes."
     );
 
     let credit = AgentError::new(ErrorKind::NoCredit, "ChatGPT", "402");
     assert_eq!(
-        credit.user_message(),
+        credit.user_message(Lang::Es),
         "Tu cuenta de ChatGPT no tiene saldo. Recárgala en su página y vuelve a intentarlo."
     );
 
     let offline = AgentError::new(ErrorKind::Network, "Ollama", "refused").with_local(true);
     assert_eq!(
-        offline.user_message(),
+        offline.user_message(Lang::Es),
         "No hay conexión con Ollama. ¿Está abierto Ollama?"
     );
     let online = AgentError::new(ErrorKind::Network, "Gemini", "timeout");
     assert_eq!(
-        online.user_message(),
+        online.user_message(Lang::Es),
         "No hay conexión con Gemini. Revisa internet."
+    );
+    assert_eq!(
+        online.user_message(Lang::En),
+        "No connection to Gemini. Check your internet."
     );
     assert!(online.is_retryable());
     assert!(!key.is_retryable());

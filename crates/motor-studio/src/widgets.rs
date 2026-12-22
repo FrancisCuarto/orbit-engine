@@ -6,6 +6,7 @@ use motor_core::assets::AssetKind;
 use motor_core::{ModelFit, ModelRef, Shape, Sprite};
 
 use crate::asset_library::{guess_frames, AssetInfo};
+use crate::i18n::t;
 use crate::patches::{validate_tag, MIN_SIZE};
 
 pub const MAX_SIZE: f32 = 1000.0;
@@ -58,7 +59,7 @@ pub fn shape_editor(ui: &mut egui::Ui, shape: &mut Shape) -> Change {
                 egui::DragValue::new(radius)
                     .speed(0.02)
                     .range(MIN_SIZE..=MAX_SIZE)
-                    .prefix("radio "),
+                    .prefix(t("radius ", "radio ")),
             ),
         ),
     }
@@ -70,13 +71,13 @@ pub fn vec2_editor(ui: &mut egui::Ui, v: &mut Vec2) -> Change {
             egui::DragValue::new(&mut v.x)
                 .speed(0.05)
                 .range(MIN_SIZE..=MAX_SIZE)
-                .prefix("ancho "),
+                .prefix(t("width ", "ancho ")),
         );
         let b = ui.add(
             egui::DragValue::new(&mut v.y)
                 .speed(0.05)
                 .range(MIN_SIZE..=MAX_SIZE)
-                .prefix("alto "),
+                .prefix(t("height ", "alto ")),
         );
         classify(&a).max(classify(&b))
     })
@@ -93,12 +94,12 @@ pub fn sprite_editor(
 ) -> (Change, Option<Sprite>) {
     let mut change = Change::None;
     let mut result = current.cloned();
-    let shown = current.map_or("(ninguna)", |s| s.file.as_str());
+    let shown = current.map_or(t("(none)", "(ninguna)"), |s| s.file.as_str());
     egui::ComboBox::from_id_salt((id_salt, "sprite_file"))
         .selected_text(shown)
         .show_ui(ui, |ui| {
             if ui
-                .selectable_label(current.is_none(), "(ninguna)")
+                .selectable_label(current.is_none(), t("(none)", "(ninguna)"))
                 .clicked()
                 && current.is_some()
             {
@@ -122,7 +123,7 @@ pub fn sprite_editor(
                 }
             }
             if !files.iter().any(|f| f.kind == AssetKind::Image) {
-                ui.weak("No hay imágenes en assets/");
+                ui.weak(t("No images in assets/", "No hay imágenes en assets/"));
             }
         });
     if change == Change::None {
@@ -131,13 +132,13 @@ pub fn sprite_editor(
                 let frames = ui.add(
                     egui::DragValue::new(&mut sprite.frames)
                         .range(1..=64)
-                        .prefix("cuadros "),
+                        .prefix(t("frames ", "cuadros ")),
                 );
                 let fps = ui.add(
                     egui::DragValue::new(&mut sprite.fps)
                         .speed(0.2)
                         .range(1.0..=60.0)
-                        .prefix("velocidad ")
+                        .prefix(t("speed ", "velocidad "))
                         .suffix(" /s"),
                 );
                 change = classify(&frames).max(classify(&fps));
@@ -156,12 +157,12 @@ pub fn model_editor(
 ) -> (Change, Option<ModelRef>) {
     let mut change = Change::None;
     let mut result = current.cloned();
-    let shown = current.map_or("(ninguno)", |m| m.file.as_str());
+    let shown = current.map_or(t("(none)", "(ninguno)"), |m| m.file.as_str());
     egui::ComboBox::from_id_salt((id_salt, "model_file"))
         .selected_text(shown)
         .show_ui(ui, |ui| {
             if ui
-                .selectable_label(current.is_none(), "(ninguno)")
+                .selectable_label(current.is_none(), t("(none)", "(ninguno)"))
                 .clicked()
                 && current.is_some()
             {
@@ -182,15 +183,18 @@ pub fn model_editor(
                 }
             }
             if !files.iter().any(|f| f.kind == AssetKind::Model) {
-                ui.weak("No hay modelos 3D (.glb) en assets/");
+                ui.weak(t(
+                    "No 3D models (.glb) in assets/",
+                    "No hay modelos 3D (.glb) en assets/",
+                ));
             }
         });
     if change == Change::None {
         if let Some(model) = &mut result {
             let label = |fit: ModelFit| match fit {
-                ModelFit::Contain => "Dentro del cuerpo",
-                ModelFit::Stretch => "Estirado al cuerpo",
-                ModelFit::None => "Tamaño original",
+                ModelFit::Contain => t("Inside the body", "Dentro del cuerpo"),
+                ModelFit::Stretch => t("Stretched to the body", "Estirado al cuerpo"),
+                ModelFit::None => t("Original size", "Tamaño original"),
             };
             egui::ComboBox::from_id_salt((id_salt, "model_fit"))
                 .selected_text(label(model.fit))
@@ -217,14 +221,32 @@ pub fn behavior_editor(
 ) -> Option<(&'static str, bool)> {
     let mut changed = None;
     for (comp, label, on, hint) in [
-        ("static", "Fijo", is_static, "No se mueve nunca"),
-        ("dyn", "Con gravedad", is_dynamic, "Cae y se puede empujar"),
-        ("col", "Sólido", has_collider, "Otras cosas chocan con él"),
+        (
+            "static",
+            t("Fixed", "Fijo"),
+            is_static,
+            t("Never moves", "No se mueve nunca"),
+        ),
+        (
+            "dyn",
+            t("With gravity", "Con gravedad"),
+            is_dynamic,
+            t("Falls and can be pushed", "Cae y se puede empujar"),
+        ),
+        (
+            "col",
+            t("Solid", "Sólido"),
+            has_collider,
+            t("Other things collide with it", "Otras cosas chocan con él"),
+        ),
         (
             "ctrl_basic",
-            "Controlado por el jugador",
+            t("Controlled by the player", "Controlado por el jugador"),
             controller,
-            "Se mueve con WASD/flechas y salta con Espacio",
+            t(
+                "Moves with WASD/arrows and jumps with Space",
+                "Se mueve con WASD/flechas y salta con Espacio",
+            ),
         ),
     ] {
         let mut value = on;
@@ -244,12 +266,12 @@ pub fn tag_list_editor(
     status: &mut String,
 ) -> Option<(String, bool)> {
     let mut result = None;
-    ui.label(RichText::new("Etiquetas").strong());
+    ui.label(RichText::new(t("Tags", "Etiquetas")).strong());
     ui.horizontal_wrapped(|ui| {
         for tag in tags {
             if ui
                 .button(format!("{tag} ×"))
-                .on_hover_text("Quitar etiqueta")
+                .on_hover_text(t("Remove tag", "Quitar etiqueta"))
                 .clicked()
             {
                 result = Some((tag.clone(), false));
@@ -261,11 +283,11 @@ pub fn tag_list_editor(
     ui.horizontal(|ui| {
         let resp = ui.add(
             egui::TextEdit::singleline(&mut new_tag)
-                .hint_text("goal, hazard, enemigo…")
+                .hint_text(t("goal, hazard, enemy…", "goal, hazard, enemigo…"))
                 .desired_width(150.0),
         );
         let submit = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-        if ui.button("Añadir").clicked() || submit {
+        if ui.button(t("Add", "Añadir")).clicked() || submit {
             match validate_tag(&new_tag) {
                 Ok(tag) => {
                     result = Some((tag.to_string(), true));

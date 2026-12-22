@@ -49,6 +49,7 @@ pub fn hud(world: &World) -> Hud {
     }
 }
 
+use crate::i18n::t;
 use crate::theme::{
     HUD_HEART as HEART, HUD_HEART_EMPTY as HEART_EMPTY, HUD_PANEL as PANEL, HUD_TEXT as TEXT,
     HUD_VALUE as GOLD, HUD_WON,
@@ -113,8 +114,8 @@ pub fn draw(painter: &Painter, rect: Rect, hud: &Hud) {
 
     let banner = match hud.status {
         GameStatus::Playing => return,
-        GameStatus::Won => ("¡Ganaste!", HUD_WON),
-        GameStatus::Lost => ("Perdiste", HEART),
+        GameStatus::Won => (t("You won!", "¡Ganaste!"), HUD_WON),
+        GameStatus::Lost => (t("You lost", "Perdiste"), HEART),
     };
     let center = rect.center();
     let size = Vec2::new(rect.width().min(420.0), 110.0);
@@ -135,7 +136,10 @@ pub fn draw(painter: &Painter, rect: Rect, hud: &Hud) {
     painter.text(
         center + Vec2::new(0.0, 30.0),
         Align2::CENTER_CENTER,
-        "Pulsa Reset para volver a jugar",
+        t(
+            "Press Reset to play again",
+            "Pulsa Reset para volver a jugar",
+        ),
         FontId::proportional(15.0),
         TEXT,
     );
