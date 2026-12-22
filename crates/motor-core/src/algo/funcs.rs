@@ -3,9 +3,9 @@
 
 use std::f32::consts::TAU;
 
-const CMP_EPSILON: f32 = 0.00001;
+pub(crate) const CMP_EPSILON: f32 = 0.00001;
 
-fn is_equal_approx(a: f32, b: f32) -> bool {
+pub(crate) fn is_equal_approx(a: f32, b: f32) -> bool {
     // Exact check first so infinities compare equal.
     a == b || (a - b).abs() < (CMP_EPSILON * a.abs()).max(CMP_EPSILON)
 }

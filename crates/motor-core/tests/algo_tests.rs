@@ -459,3 +459,350 @@ mod rng {
         }
     }
 }
+
+// Ported from tests/core/math/test_geometry_2d.cpp (the non-Clipper cases).
+mod geometry2d {
+    use glam::{vec2, Vec2};
+    use motor_core::algo::geometry2d::*;
+
+    /// Vector2::is_equal_approx for the small values these tests use.
+    fn eq(a: Vec2, b: Vec2) -> bool {
+        a.abs_diff_eq(b, 1e-5)
+    }
+
+    #[test]
+    fn point_in_circle() {
+        assert!(is_point_in_circle(vec2(0.0, 0.0), vec2(0.0, 0.0), 1.0));
+        assert!(is_point_in_circle(vec2(0.0, 0.0), vec2(11.99, 0.0), 12.0));
+        assert!(is_point_in_circle(vec2(-11.99, 0.0), vec2(0.0, 0.0), 12.0));
+        assert!(!is_point_in_circle(vec2(0.0, 0.0), vec2(12.01, 0.0), 12.0));
+        assert!(!is_point_in_circle(vec2(-12.01, 0.0), vec2(0.0, 0.0), 12.0));
+        assert!(is_point_in_circle(vec2(7.0, -42.0), vec2(4.0, -40.0), 3.7));
+        assert!(!is_point_in_circle(vec2(7.0, -42.0), vec2(4.0, -40.0), 3.5));
+        // On the edge counts as inside.
+        assert!(is_point_in_circle(vec2(1.0, 0.0), vec2(0.0, 0.0), 1.0));
+        assert!(is_point_in_circle(vec2(0.0, -1.0), vec2(0.0, 0.0), 1.0));
+    }
+
+    #[test]
+    fn point_in_triangle() {
+        let (a, b, c) = (vec2(-1.0, 1.0), vec2(0.0, -1.0), vec2(1.0, 1.0));
+        assert!(is_point_in_triangle(vec2(0.0, 0.0), a, b, c));
+        assert!(!is_point_in_triangle(vec2(-1.01, 1.0), a, b, c));
+        assert!(is_point_in_triangle(
+            vec2(3.0, 2.5),
+            vec2(1.0, 4.0),
+            vec2(3.0, 2.0),
+            vec2(5.0, 4.0)
+        ));
+        assert!(is_point_in_triangle(
+            vec2(-3.0, -2.5),
+            vec2(-1.0, -4.0),
+            vec2(-3.0, -2.0),
+            vec2(-5.0, -4.0)
+        ));
+        assert!(!is_point_in_triangle(
+            vec2(0.0, 0.0),
+            vec2(1.0, 4.0),
+            vec2(3.0, 2.0),
+            vec2(5.0, 4.0)
+        ));
+        // On the edge counts as outside (unlike circle and polygon).
+        assert!(!is_point_in_triangle(vec2(1.0, 1.0), a, b, c));
+        assert!(!is_point_in_triangle(vec2(0.0, 1.0), a, b, c));
+    }
+
+    #[test]
+    fn point_in_polygon() {
+        assert!(!is_point_in_polygon(vec2(0.0, 0.0), &[]));
+        let p = [
+            vec2(-88.0, 120.0),
+            vec2(-74.0, -38.0),
+            vec2(135.0, -145.0),
+            vec2(425.0, 70.0),
+            vec2(68.0, 112.0),
+            vec2(-120.0, 370.0),
+            vec2(-323.0, -145.0),
+        ];
+        for q in [
+            (-350.0, 0.0),
+            (-110.0, 60.0),
+            (412.0, 96.0),
+            (83.0, 130.0),
+            (-320.0, -153.0),
+        ] {
+            assert!(!is_point_in_polygon(q.into(), &p), "{q:?} is outside");
+        }
+        for q in [
+            (0.0, 0.0),
+            (-230.0, 0.0),
+            (130.0, -110.0),
+            (370.0, 55.0),
+            (-160.0, 190.0),
+        ] {
+            assert!(is_point_in_polygon(q.into(), &p), "{q:?} is inside");
+        }
+        // Vertices and edge midpoints count as inside.
+        for i in 0..p.len() {
+            let (p1, p2) = (p[i], p[(i + 1) % p.len()]);
+            assert!(is_point_in_polygon(p1, &p));
+            assert!(is_point_in_polygon((p1 + p2) * 0.5, &p));
+        }
+    }
+
+    #[test]
+    fn polygon_clockwise_and_area() {
+        assert!(!is_polygon_clockwise(&[]));
+        let mut p = vec![
+            vec2(5.0, -5.0),
+            vec2(-1.0, -5.0),
+            vec2(-5.0, -1.0),
+            vec2(-1.0, 3.0),
+            vec2(1.0, 5.0),
+        ];
+        assert!(is_polygon_clockwise(&p));
+        p.reverse();
+        assert!(!is_polygon_clockwise(&p));
+        // Not in Godot: shoelace area, positive counter-clockwise (+y up).
+        let square = [
+            vec2(0.0, 0.0),
+            vec2(2.0, 0.0),
+            vec2(2.0, 2.0),
+            vec2(0.0, 2.0),
+        ];
+        assert_eq!(polygon_signed_area(&square), 4.0);
+        let mut cw = square;
+        cw.reverse();
+        assert_eq!(polygon_signed_area(&cw), -4.0);
+        assert!(is_polygon_clockwise(&cw));
+        assert_eq!(polygon_signed_area(&square[..2]), 0.0);
+    }
+
+    #[test]
+    fn line_intersection() {
+        let r = line_intersects_line(
+            vec2(2.0, 0.0),
+            vec2(0.0, 1.0),
+            vec2(0.0, 2.0),
+            vec2(1.0, 0.0),
+        );
+        assert!(eq(r.unwrap(), vec2(2.0, 2.0)));
+        let r = line_intersects_line(
+            vec2(-1.0, 1.0),
+            vec2(1.0, -1.0),
+            vec2(4.0, 1.0),
+            vec2(-1.0, -1.0),
+        );
+        assert!(eq(r.unwrap(), vec2(1.5, -1.5)));
+        let r = line_intersects_line(
+            vec2(-1.0, 0.0),
+            vec2(-1.0, -1.0),
+            vec2(1.0, 0.0),
+            vec2(1.0, -1.0),
+        );
+        assert!(eq(r.unwrap(), vec2(0.0, 1.0)));
+        let r = line_intersects_line(
+            vec2(-1.0, 1.0),
+            vec2(1.0, -1.0),
+            vec2(0.0, 1.0),
+            vec2(1.0, -1.0),
+        );
+        assert_eq!(r, None, "Parallel lines should not intersect.");
+    }
+
+    #[test]
+    fn segment_intersection() {
+        let (a, b) = (vec2(-1.0, 1.0), vec2(1.0, -1.0));
+        let r = segment_intersects_segment(a, b, vec2(1.0, 1.0), vec2(-1.0, -1.0));
+        assert!(eq(r.unwrap(), Vec2::ZERO));
+        assert_eq!(
+            segment_intersects_segment(a, b, vec2(1.0, 1.0), vec2(0.1, 0.1)),
+            None
+        );
+        assert_eq!(
+            segment_intersects_segment(a, b, vec2(0.1, 0.1), vec2(1.0, 1.0)),
+            None
+        );
+        assert_eq!(
+            segment_intersects_segment(a, b, vec2(0.0, 1.0), vec2(2.0, -1.0)),
+            None,
+            "Parallel segments should not intersect."
+        );
+        assert_eq!(
+            segment_intersects_segment(
+                vec2(1.0, 2.0),
+                vec2(3.0, 2.0),
+                vec2(0.0, 2.0),
+                vec2(-2.0, 2.0)
+            ),
+            None,
+            "Non-overlapping collinear segments should not intersect."
+        );
+        let r = segment_intersects_segment(Vec2::ZERO, vec2(0.0, 1.0), Vec2::ZERO, vec2(1.0, 0.0));
+        assert!(eq(
+            r.expect("Touching segments should intersect."),
+            Vec2::ZERO
+        ));
+        let r = segment_intersects_segment(vec2(0.0, 1.0), Vec2::ZERO, Vec2::ZERO, vec2(1.0, 0.0));
+        assert!(eq(
+            r.expect("Touching segments should intersect."),
+            Vec2::ZERO
+        ));
+    }
+
+    #[test]
+    fn segment_intersection_with_circle() {
+        let o = Vec2::ZERO;
+        let x = |v: f32| vec2(v, 0.0);
+        let cases = [
+            (x(0.0), x(4.0), 1.0, Some(0.25)),
+            (x(4.0), x(0.0), 1.0, Some(0.75)),
+            (x(-2.0), x(2.0), 1.0, Some(0.25)),
+            (x(2.0), x(-2.0), 1.0, Some(0.25)),
+            (x(0.0), x(1.0), 1.0, Some(1.0)),
+            (x(1.0), x(0.0), 1.0, Some(0.0)),
+            (x(1.0), x(2.0), 1.0, Some(0.0)),
+            (x(2.0), x(1.0), 1.0, Some(1.0)),
+            (x(-1.0), x(1.0), 2.0, None), // completely inside
+            (x(1.0), x(-1.0), 2.0, None),
+            (x(2.0), x(3.0), 1.0, None), // completely outside
+            (x(3.0), x(2.0), 1.0, None),
+        ];
+        for (from, to, r, want) in cases {
+            let got = segment_intersects_circle(from, to, o, r);
+            match (got, want) {
+                (Some(g), Some(w)) => assert!(super::approx(g, w), "{from} -> {to}: {g}, want {w}"),
+                _ => assert_eq!(got, want, "{from} -> {to}"),
+            }
+        }
+    }
+
+    #[test]
+    fn segment_intersection_with_polygon() {
+        let a = [
+            vec2(-2.0, 2.0),
+            vec2(3.0, 4.0),
+            vec2(1.0, 1.0),
+            vec2(2.0, -2.0),
+            vec2(-1.0, -1.0),
+        ];
+        let hits = [
+            ((0.0, 2.0), (2.0, 2.0)),
+            ((2.0, 2.0), (0.0, 2.0)),
+            ((2.0, 4.0), (3.0, 3.0)),
+            ((3.0, 3.0), (2.0, 4.0)),
+            ((0.0, 0.0), (1.0, 1.0)),
+            ((1.0, 1.0), (0.0, 0.0)),
+            ((-2.0, 2.0), (-2.0, -1.0)),
+            ((-2.0, 1.0), (-2.0, 2.0)),
+        ];
+        for (f, t) in hits {
+            assert!(
+                is_segment_intersecting_polygon(f.into(), t.into(), &a),
+                "{f:?} -> {t:?}"
+            );
+        }
+        let misses = [
+            ((-1.0, 2.0), (1.0, -1.0)),
+            ((1.0, -1.0), (-1.0, 2.0)),
+            ((2.0, 2.0), (2.0, -1.0)),
+            ((2.0, -1.0), (2.0, 2.0)),
+        ];
+        for (f, t) in misses {
+            assert!(
+                !is_segment_intersecting_polygon(f.into(), t.into(), &a),
+                "{f:?} -> {t:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn closest_point_to_segment_capped_and_uncapped() {
+        let (a, b) = (vec2(-4.0, -4.0), vec2(4.0, 4.0));
+        assert!(eq(closest_point_to_segment(vec2(4.1, 4.1), a, b), b));
+        assert!(eq(closest_point_to_segment(vec2(-4.1, -4.1), a, b), a));
+        assert!(eq(
+            closest_point_to_segment(vec2(-1.0, 1.0), a, b),
+            Vec2::ZERO
+        ));
+        let p = vec2(1.0, -2.0);
+        assert!(eq(closest_point_to_segment(vec2(-3.0, 4.0), p, p), p));
+
+        assert!(eq(
+            closest_point_to_segment_uncapped(vec2(-1.0, 1.0), a, b),
+            Vec2::ZERO
+        ));
+        assert!(eq(
+            closest_point_to_segment_uncapped(vec2(-4.0, -6.0), a, b),
+            vec2(-5.0, -5.0)
+        ));
+        assert!(eq(
+            closest_point_to_segment_uncapped(vec2(4.0, 6.0), a, b),
+            vec2(5.0, 5.0)
+        ));
+    }
+
+    #[test]
+    fn closest_points_between_two_segments() {
+        let v = |x: f32, y: f32| vec2(x, y);
+        let cases = [
+            (
+                [v(0., 0.), v(0., 0.), v(0., 0.), v(0., 0.)],
+                v(0., 0.),
+                v(0., 0.),
+            ),
+            (
+                [v(50., -25.), v(50., -10.), v(-50., 10.), v(-40., 10.)],
+                v(50., -10.),
+                v(-40., 10.),
+            ),
+            (
+                [v(2., 1.), v(4., 3.), v(2., 3.), v(4., 5.)],
+                v(3., 2.),
+                v(2., 3.),
+            ),
+            (
+                [v(2., 4.), v(2., 3.), v(1., 1.), v(4., 4.)],
+                v(2., 3.),
+                v(2.5, 2.5),
+            ),
+            (
+                [v(-20., -20.), v(-10., -40.), v(10., 25.), v(25., 40.)],
+                v(-20., -20.),
+                v(10., 25.),
+            ),
+            (
+                [v(1., 2.), v(2., 1.), v(3., 3.), v(3., 3.)],
+                v(1.5, 1.5),
+                v(3., 3.),
+            ),
+            (
+                [v(1., 1.), v(1., 1.), v(2., 2.), v(4., 4.)],
+                v(1., 1.),
+                v(2., 2.),
+            ),
+            (
+                [v(2., 2.), v(3., 3.), v(4., 4.), v(4., 5.)],
+                v(3., 3.),
+                v(4., 4.),
+            ),
+            (
+                [v(0., 1.), v(-2., -1.), v(0., 0.), v(2., -2.)],
+                v(-0.5, 0.5),
+                v(0., 0.),
+            ),
+            (
+                [v(-1., 1.), v(1., -1.), v(1., 1.), v(-1., -1.)],
+                v(0., 0.),
+                v(0., 0.),
+            ),
+        ];
+        for ([p1, q1, p2, q2], w1, w2) in cases {
+            let (c1, c2) = closest_points_between_segments(p1, q1, p2, q2);
+            assert!(
+                eq(c1, w1) && eq(c2, w2),
+                "{p1}-{q1} / {p2}-{q2}: got {c1}, {c2}"
+            );
+        }
+    }
+}

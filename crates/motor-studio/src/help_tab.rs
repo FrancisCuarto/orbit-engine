@@ -74,6 +74,23 @@ pub fn ui(ui: &mut egui::Ui) {
     );
     section(
         ui,
+        "Guardar y cargar partida",
+        &[
+            "En las reglas, «guardar la partida» y «cargar la partida» guardan y recuperan el \
+             progreso del jugador. Puedes dejar la ranura vacía (usa la ranura 1) o escribir \
+             otro nombre, como 2 o auto.",
+            "En «Escenas del juego», marca «Guardar la partida al cambiar de escena» para que \
+             el juego guarde solo en la ranura auto cada vez que entras en otra escena.",
+            "▶ Play y ▶ Probar juego guardan y cargan de verdad (guarda la escena antes). \
+             ⟲ Reset vuelve a la escena que editabas y no borra las partidas guardadas.",
+            "En «Escenas del juego» ves qué ranuras están guardadas y puedes pulsar «Borrar \
+             partidas guardadas» para probar desde cero.",
+            "Las partidas se guardan en tu carpeta de datos de usuario \
+             (OrbitEngine/games/<tu_juego>/saves), nunca junto a los archivos de tu juego.",
+        ],
+    );
+    section(
+        ui,
         "Elementos compartidos",
         &[
             "En Elementos, «Compartir con todas las escenas» guarda el elemento en elementos.dsl, \

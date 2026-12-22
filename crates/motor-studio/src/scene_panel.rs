@@ -35,6 +35,8 @@ pub struct PanelEnv<'a> {
     pub folder: Option<&'a FolderView>,
     /// The open scene's name (its file name without `.dsl`).
     pub current: Option<&'a str>,
+    /// Saved game slots currently stored for this game.
+    pub saved: &'a [String],
 }
 
 /// Side panel content for the Escena tab. Returns the element to show when the user asks to
@@ -63,8 +65,14 @@ pub fn ui(
             let scenes = env.folder.map_or(&[][..], |f| &f.scenes[..]);
             crate::rules_panel::ui(ui, session, status, scenes);
             ui.separator();
-            *project =
-                crate::project_panel::ui(ui, session.world(), env.folder, env.current, status);
+            *project = crate::project_panel::ui(
+                ui,
+                session.world(),
+                env.folder,
+                env.current,
+                env.saved,
+                status,
+            );
             show_element
         })
         .inner
