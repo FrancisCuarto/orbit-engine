@@ -7,12 +7,14 @@ use std::thread;
 use motor_agent::{check_url, http_agent, AgentError, ErrorKind, ProviderKind};
 
 use crate::assistant::settings::{clean_key, AssistantSettings, Connection, KeyStore, Preset};
+use crate::i18n::{lang, t, Tr};
 use crate::theme;
 
-const PRIVACY: &str = "Qué se envía: tus mensajes, el texto de la escena y las capturas de la \
-vista van al proveedor que elijas. Nada más sale de tu computadora.";
-const BAD_ADDRESS: &str =
-    "La dirección debe empezar con https:// (solo en tu computadora puede usar http://).";
+const PRIVACY: Tr = Tr("What is sent: your messages, the scene's text and captures of the view go to the provider you choose. Nothing else leaves your computer.", "Qué se envía: tus mensajes, el texto de la escena y las capturas de la vista van al proveedor que elijas. Nada más sale de tu computadora.");
+const BAD_ADDRESS: Tr = Tr(
+    "The address must start with https:// (http:// only works for your own computer).",
+    "La dirección debe empezar con https:// (solo en tu computadora puede usar http://).",
+);
 
 type ModelList = Result<Vec<String>, AgentError>;
 
@@ -129,9 +131,8 @@ fn sculta_path() -> Option<&'static std::path::Path> {
 /// One line telling the person whether the AI can make 3D models.
 fn sculta_status(path: Option<&std::path::Path>) -> String {
     match path {
-        Some(_) => "Modelos 3D con IA: la IA puede crear modelos 3D con Sculta.".to_string(),
-        None => "Sculta no está instalado: la IA no puede crear modelos 3D; arma los objetos \
-                 con formas o importa tus propios modelos .glb."
+        Some(_) => t("3D models with AI: the AI can make 3D models with Sculta.", "Modelos 3D con IA: la IA puede crear modelos 3D con Sculta.").to_string(),
+        None => t("Sculta is not installed: the AI cannot make 3D models. It builds objects from shapes, or you can import your own .glb models.", "Sculta no está instalado: la IA no puede crear modelos 3D; arma los objetos con formas o importa tus propios modelos .glb.")
             .to_string(),
     }
 }
@@ -211,12 +212,18 @@ impl AgentsTab {
         form.error = None;
         let conn = form.connection(settings);
         if check_url(&conn.base_url, &conn.label).is_err() {
-            form.error = Some(BAD_ADDRESS.to_string());
+            form.error = Some(BAD_ADDRESS.get().to_string());
             return;
         }
         let key = form.key(settings, keys);
         if key.is_none() && form.preset.needs_key() {
-            form.error = Some("Pega tu clave para probar la conexión.".to_string());
+            form.error = Some(
+                t(
+                    "Paste your key to test the connection.",
+                    "Pega tu clave para probar la conexión.",
+                )
+                .to_string(),
+            );
             return;
         }
         form.step = FormStep::Probing(fetch_models(&conn, key));
@@ -305,7 +312,7 @@ impl AgentsTab {
                     self.models.insert(id.clone(), models);
                     TestState::Works
                 }
-                Err(err) => TestState::Failed(err.user_message()),
+                Err(err) => TestState::Failed(err.user_message(lang())),
             };
             self.states.insert(id, state);
         }
@@ -343,7 +350,13 @@ impl AgentsTab {
             }
             Ok(_) => {
                 form.step = FormStep::TypeModel;
-                form.error = Some("El servicio no dio ningún modelo. Escribe el nombre.".into());
+                form.error = Some(
+                    t(
+                        "The service listed no models. Type the name.",
+                        "El servicio no dio ningún modelo. Escribe el nombre.",
+                    )
+                    .into(),
+                );
                 false
             }
             Err(err) => {
@@ -357,9 +370,13 @@ impl AgentsTab {
                     FormStep::TypeModel
                 };
                 form.error = Some(if blocking {
-                    err.user_message()
+                    err.user_message(lang())
                 } else {
-                    "No se pudo obtener la lista de modelos. Escribe el nombre del modelo.".into()
+                    t(
+                        "Could not get the list of models. Type the model's name.",
+                        "No se pudo obtener la lista de modelos. Escribe el nombre del modelo.",
+                    )
+                    .into()
                 });
                 false
             }
@@ -379,8 +396,8 @@ impl AgentsTab {
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.heading("Conexiones de IA");
-                    if ui.button("Agregar conexión").clicked() {
+                    ui.heading(t("AI connections", "Conexiones de IA"));
+                    if ui.button(t("Add connection", "Agregar conexión")).clicked() {
                         self.open_add(Preset::Claude);
                     }
                 });
@@ -388,7 +405,7 @@ impl AgentsTab {
                     ui.colored_label(theme::WARNING, notice);
                 }
                 if settings.connections.is_empty() {
-                    ui.label("Todavía no conectaste ninguna IA.");
+                    ui.label(t("You have not connected an AI yet.", "Todavía no conectaste ninguna IA."));
                 }
                 changed |= self.rows(ui, settings, keys);
                 if self.form.is_some() {
@@ -398,20 +415,18 @@ impl AgentsTab {
                 ui.separator();
                 ui.label(sculta_status(sculta_path()));
                 ui.add_space(4.0);
-                ui.label(PRIVACY);
+                ui.label(PRIVACY.get());
                 ui.add_space(8.0);
                 egui::CollapsingHeader::new(
-                    "Para programadores: conectar un agente externo por MCP",
+                    t("For programmers: connect an external agent over MCP", "Para programadores: conectar un agente externo por MCP"),
                 )
                 .show(ui, |ui| {
                     ui.label(
-                        "Orbit Engine incluye un servidor MCP. En tu agente, agrega un \
-                             servidor de tipo stdio con este comando:",
+                        t("Orbit Engine includes an MCP server. In your agent, add a stdio server with this command:", "Orbit Engine incluye un servidor MCP. En tu agente, agrega un servidor de tipo stdio con este comando:"),
                     );
                     ui.code("motor-cli mcp");
                     ui.label(
-                        "Usa la ruta completa a motor-cli si tu agente no lo encuentra. \
-                             El agente trabaja sobre archivos .dsl y Studio los recarga solo.",
+                        t("Use the full path to motor-cli if your agent cannot find it. The agent works on .dsl files and Studio reloads them by itself.", "Usa la ruta completa a motor-cli si tu agente no lo encuentra. El agente trabaja sobre archivos .dsl y Studio los recarga solo."),
                     );
                 });
             });
@@ -431,18 +446,20 @@ impl AgentsTab {
                     ui.strong(&conn.label);
                     ui.label(format!("· {} ·", conn.model));
                     match self.states.get(&conn.id) {
-                        None => ui.weak("Sin probar"),
-                        Some(TestState::Testing) => ui.weak("Probando…"),
-                        Some(TestState::Works) => ui.colored_label(theme::SUCCESS, "Funciona"),
+                        None => ui.weak(t("Not tested", "Sin probar")),
+                        Some(TestState::Testing) => ui.weak(t("Testing…", "Probando…")),
+                        Some(TestState::Works) => {
+                            ui.colored_label(theme::SUCCESS, t("Works", "Funciona"))
+                        }
                         Some(TestState::Failed(why)) => ui.colored_label(theme::WARNING, why),
                     };
-                    if ui.button("Probar").clicked() {
+                    if ui.button(t("Test", "Probar")).clicked() {
                         self.start_test(&conn, keys);
                     }
-                    if ui.button("Editar").clicked() {
+                    if ui.button(t("Edit", "Editar")).clicked() {
                         self.open_edit(&conn);
                     }
-                    if ui.button("Quitar").clicked() {
+                    if ui.button(t("Remove", "Quitar")).clicked() {
                         self.confirm_remove = Some(conn.id.clone());
                     }
                 });
@@ -450,15 +467,18 @@ impl AgentsTab {
                     ui.horizontal(|ui| {
                         ui.colored_label(
                             theme::WARNING,
-                            "¿Quitar esta conexión y borrar su clave?",
+                            t(
+                                "Remove this connection and delete its key?",
+                                "¿Quitar esta conexión y borrar su clave?",
+                            ),
                         );
-                        if ui.button("Sí, quitar").clicked() {
+                        if ui.button(t("Yes, remove", "Sí, quitar")).clicked() {
                             self.remove(&conn.id, settings, keys);
                             self.confirm_remove = None;
                             self.form = None;
                             changed = true;
                         }
-                        if ui.button("Cancelar").clicked() {
+                        if ui.button(t("Cancel", "Cancelar")).clicked() {
                             self.confirm_remove = None;
                         }
                     });
@@ -479,15 +499,15 @@ impl AgentsTab {
         };
         let (mut probe, mut close, mut picked, mut typed) = (false, false, None, false);
         ui.strong(if form.editing.is_some() {
-            "Editar conexión"
+            t("Edit connection", "Editar conexión")
         } else {
-            "Agregar conexión"
+            t("Add connection", "Agregar conexión")
         });
         let filling = matches!(form.step, FormStep::Fill | FormStep::TypeModel);
         ui.add_enabled_ui(filling, |ui| {
             let mut preset = form.preset;
             ui.add_enabled_ui(form.editing.is_none(), |ui| {
-                egui::ComboBox::from_label("Servicio")
+                egui::ComboBox::from_label(t("Service", "Servicio"))
                     .selected_text(preset.label())
                     .show_ui(ui, |ui| {
                         for other in Preset::ALL {
@@ -499,14 +519,20 @@ impl AgentsTab {
                 *form = Form::new(preset);
             }
             if form.preset == Preset::Custom {
-                ui.label("Dirección (por ejemplo https://mi-servicio.com/v1):");
+                ui.label(t(
+                    "Address (for example https://my-service.com/v1):",
+                    "Dirección (por ejemplo https://mi-servicio.com/v1):",
+                ));
                 ui.add(egui::TextEdit::singleline(&mut form.base_url).desired_width(360.0));
             }
             if form.preset.needs_key() || form.preset == Preset::Custom {
                 ui.label(if form.editing.is_some() {
-                    "Clave (déjala vacía para no cambiarla):"
+                    t(
+                        "Key (leave it empty to keep the current one):",
+                        "Clave (déjala vacía para no cambiarla):",
+                    )
                 } else {
-                    "Clave:"
+                    t("Key:", "Clave:")
                 });
                 ui.horizontal(|ui| {
                     ui.add(
@@ -515,28 +541,37 @@ impl AgentsTab {
                             .desired_width(360.0),
                     );
                     if let Some(url) = form.preset.key_url() {
-                        ui.hyperlink_to("Conseguir clave", url);
+                        ui.hyperlink_to(t("Get a key", "Conseguir clave"), url);
                     }
                 });
             }
-            ui.checkbox(&mut form.images, "Esta IA puede ver imágenes");
+            ui.checkbox(
+                &mut form.images,
+                t("This AI can see images", "Esta IA puede ver imágenes"),
+            );
         });
         if let Some(error) = &form.error {
             ui.colored_label(theme::WARNING, error);
         }
         match form.step {
             FormStep::Fill => {
-                probe = ui.button("Probar y guardar").clicked();
+                probe = ui.button(t("Test and save", "Probar y guardar")).clicked();
             }
             FormStep::Probing(_) => {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.label("Probando…");
+                    ui.label(t("Testing…", "Probando…"));
                 });
             }
             FormStep::PickModel => {
-                ui.colored_label(theme::SUCCESS, "Funciona. Elige el modelo:");
-                ui.add(egui::TextEdit::singleline(&mut form.search).hint_text("Buscar modelo"));
+                ui.colored_label(
+                    theme::SUCCESS,
+                    t("It works. Choose the model:", "Funciona. Elige el modelo:"),
+                );
+                ui.add(
+                    egui::TextEdit::singleline(&mut form.search)
+                        .hint_text(t("Search models", "Buscar modelo")),
+                );
                 let wanted = form.search.to_lowercase();
                 let models = form.saved.as_ref().and_then(|id| self.models.get(id));
                 egui::ScrollArea::vertical()
@@ -553,19 +588,21 @@ impl AgentsTab {
                             }
                         }
                     });
-                close = ui.button("Listo").clicked();
+                close = ui.button(t("Done", "Listo")).clicked();
             }
             FormStep::TypeModel => {
-                ui.label("Nombre del modelo:");
+                ui.label(t("Model name:", "Nombre del modelo:"));
                 ui.add(egui::TextEdit::singleline(&mut form.model).desired_width(360.0));
                 ui.horizontal(|ui| {
-                    typed = ui.button("Guardar conexión").clicked();
-                    probe = ui.button("Probar otra vez").clicked();
+                    typed = ui
+                        .button(t("Save connection", "Guardar conexión"))
+                        .clicked();
+                    probe = ui.button(t("Test again", "Probar otra vez")).clicked();
                 });
             }
         }
         if !matches!(form.step, FormStep::PickModel) {
-            close |= ui.button("Cancelar").clicked();
+            close |= ui.button(t("Cancel", "Cancelar")).clicked();
         }
 
         let model = form.model.clone();

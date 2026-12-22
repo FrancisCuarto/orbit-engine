@@ -20,12 +20,22 @@ use super::lines::{action_line, ActionLine};
 use super::prompt::{system_prompt, SCENE_CHANGED_NOTE};
 use super::settings::Connection;
 use crate::edit::{EditSession, StepTag};
+use crate::i18n::{lang, tf, Tr};
 
-const PLAYING_MSG: &str = "Detén el juego (Reset) para pedirle cambios al asistente";
-const BUSY_MSG: &str = "Espera a que termine la respuesta o pulsa Detener";
-const STEP_LIMIT_NOTICE: &str = "Hice muchos pasos seguidos y paré para que revises. Dime si sigo.";
-const STOPPED_NOTICE: &str = "Detuviste la respuesta.";
-const THINKING: &str = "Pensando…";
+const PLAYING_MSG: Tr = Tr(
+    "Stop the game (Reset) to ask the assistant for changes",
+    "Detén el juego (Reset) para pedirle cambios al asistente",
+);
+const BUSY_MSG: Tr = Tr(
+    "Wait for the reply to finish or press Stop",
+    "Espera a que termine la respuesta o pulsa Detener",
+);
+const STEP_LIMIT_NOTICE: Tr = Tr(
+    "I took many steps in a row and stopped so you can check. Tell me if I should go on.",
+    "Hice muchos pasos seguidos y paré para que revises. Dime si sigo.",
+);
+const STOPPED_NOTICE: Tr = Tr("You stopped the reply.", "Detuviste la respuesta.");
+const THINKING: Tr = Tr("Thinking…", "Pensando…");
 const CRASHED_DETAILS: &str = "the assistant thread ended without a result";
 
 #[derive(Debug, Clone, PartialEq)]
@@ -157,10 +167,10 @@ impl Assistant {
 
     pub fn can_send(&self, session: &EditSession) -> Result<(), String> {
         if session.is_play_session() {
-            return Err(PLAYING_MSG.to_string());
+            return Err(PLAYING_MSG.get().to_string());
         }
         if self.is_busy() {
-            return Err(BUSY_MSG.to_string());
+            return Err(BUSY_MSG.get().to_string());
         }
         Ok(())
     }
@@ -260,7 +270,7 @@ impl Assistant {
             new_progress: true,
             images: conn.images,
         });
-        self.status = Some(THINKING.to_string());
+        self.status = Some(THINKING.get().to_string());
         if spawned.is_err() {
             let err = AgentError::new(ErrorKind::Other, &conn.label, "could not start a thread");
             self.finish(TurnEnd::Failed(err), None, session);
@@ -368,7 +378,7 @@ impl Assistant {
                 }
                 running.needs_break = false;
                 reply.text.push_str(&text);
-                self.status = Some(THINKING.to_string());
+                self.status = Some(THINKING.get().to_string());
             }
             AgentEvent::Progress(note) => {
                 if running.new_progress || reply.progress.is_empty() {
@@ -378,7 +388,7 @@ impl Assistant {
                 if let Some(last) = reply.progress.last_mut() {
                     last.push_str(&note);
                 }
-                self.status = Some(THINKING.to_string());
+                self.status = Some(THINKING.get().to_string());
             }
             AgentEvent::AttemptReset => {
                 reply.text.truncate(running.committed_text);
@@ -393,7 +403,7 @@ impl Assistant {
             } => {
                 reply.actions.push(action_line(&name, &input, &outcome));
                 running.new_progress = true;
-                self.status = Some(THINKING.to_string());
+                self.status = Some(THINKING.get().to_string());
             }
             AgentEvent::Committed(messages) => {
                 self.history.extend(messages);
@@ -422,13 +432,16 @@ impl Assistant {
         }
         let (notice, details) = match &end {
             TurnEnd::Done => (None, None),
-            TurnEnd::StepLimit => (Some(STEP_LIMIT_NOTICE.to_string()), None),
+            TurnEnd::StepLimit => (Some(STEP_LIMIT_NOTICE.get().to_string()), None),
             TurnEnd::Refused => {
                 let refused = AgentError::new(ErrorKind::Refused, &running.provider, "refused");
-                (Some(refused.user_message()), None)
+                (Some(refused.user_message(lang())), None)
             }
-            TurnEnd::Failed(err) => (Some(err.user_message()), Some(err.details().to_string())),
-            TurnEnd::Cancelled => (Some(STOPPED_NOTICE.to_string()), None),
+            TurnEnd::Failed(err) => (
+                Some(err.user_message(lang())),
+                Some(err.details().to_string()),
+            ),
+            TurnEnd::Cancelled => (Some(STOPPED_NOTICE.get().to_string()), None),
         };
         if matches!(end, TurnEnd::Refused) && !running.committed_any {
             // Nothing was answered: forget the refused message so rephrasing starts clean.
@@ -455,10 +468,16 @@ fn retry_status(error: &AgentError, wait: std::time::Duration) -> String {
     let p = &error.provider;
     match error.kind {
         ErrorKind::RateLimited | ErrorKind::Overloaded => {
-            format!("{p} está muy ocupado. Reintento en {secs} s…")
+            tf!(
+                "{p} is very busy. Retrying in {secs} s…",
+                "{p} está muy ocupado. Reintento en {secs} s…"
+            )
         }
-        ErrorKind::Network => format!("Se cortó la conexión con {p}. Reintento en {secs} s…"),
-        _ => format!("Reintento en {secs} s…"),
+        ErrorKind::Network => tf!(
+            "Lost the connection to {p}. Retrying in {secs} s…",
+            "Se cortó la conexión con {p}. Reintento en {secs} s…"
+        ),
+        _ => tf!("Retrying in {secs} s…", "Reintento en {secs} s…"),
     }
 }
 

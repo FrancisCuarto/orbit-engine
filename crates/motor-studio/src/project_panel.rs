@@ -11,6 +11,7 @@ use motor_core::{
     SceneMode, World, DEFAULT_LIBRARY, PROJECT_FILE,
 };
 
+use crate::i18n::{t, tf};
 use crate::theme;
 
 /// What the app has to do after the panel was used.
@@ -68,17 +69,32 @@ pub fn library_users(folder: &FolderView, current: Option<&str>, name: &str) -> 
 /// A problem between scenes, said simply.
 pub fn issue_text(i: &ProjectIssue) -> String {
     match i {
-        ProjectIssue::MissingStart(s) => format!("La escena de inicio {s} no existe"),
+        ProjectIssue::MissingStart(s) => tf!(
+            "The start scene {s} does not exist",
+            "La escena de inicio {s} no existe"
+        ),
         ProjectIssue::BrokenScene { scene, msg } => {
-            format!("La escena {scene} tiene un error: {msg}")
+            tf!(
+                "Scene {scene} has an error: {msg}",
+                "La escena {scene} tiene un error: {msg}"
+            )
         }
         ProjectIssue::MissingScene { from, to } => {
-            format!("Una regla de {from} va a la escena {to}, que no existe")
+            tf!(
+                "A rule in {from} goes to scene {to}, which does not exist",
+                "Una regla de {from} va a la escena {to}, que no existe"
+            )
         }
         ProjectIssue::MissingEntry { from, scene, at } => {
-            format!("Una regla de {from} va a {scene} en {at}, pero esa escena no tiene {at}")
+            tf!(
+                "A rule in {from} goes to {scene} at {at}, but that scene has no {at}",
+                "Una regla de {from} va a {scene} en {at}, pero esa escena no tiene {at}"
+            )
         }
-        ProjectIssue::UnusedKeep(k) => format!("Ninguna escena tiene la variable {k}"),
+        ProjectIssue::UnusedKeep(k) => tf!(
+            "No scene has the variable {k}",
+            "Ninguna escena tiene la variable {k}"
+        ),
     }
 }
 
@@ -110,7 +126,7 @@ pub fn game_name(dir: &Path) -> String {
         })
         .collect();
     if name.is_empty() {
-        "Mi_juego".to_string()
+        t("My_game", "Mi_juego").to_string()
     } else {
         name
     }
@@ -125,15 +141,26 @@ pub fn create_scene(
     current: Option<&str>,
 ) -> Result<PathBuf, String> {
     let name = validate_scene_ref(name.trim()).map_err(|_| {
-        "El nombre solo puede tener letras sin acentos, números, _ y - (sin espacios)".to_string()
+        t(
+            "The name can only have unaccented letters, numbers, _ and - (no spaces)",
+            "El nombre solo puede tener letras sin acentos, números, _ y - (sin espacios)",
+        )
+        .to_string()
     })?;
     let path = dir.join(format!("{name}.dsl"));
     if path.exists() {
-        return Err(format!("Ya existe una escena llamada {name}"));
+        return Err(tf!(
+            "There is already a scene called {name}",
+            "Ya existe una escena llamada {name}"
+        ));
     }
     let shared = dir.join(DEFAULT_LIBRARY).is_file();
-    std::fs::write(&path, new_scene_text(&name, mode, shared))
-        .map_err(|e| format!("No se pudo crear {name}.dsl: {e}"))?;
+    std::fs::write(&path, new_scene_text(&name, mode, shared)).map_err(|e| {
+        tf!(
+            "Could not create {name}.dsl: {e}",
+            "No se pudo crear {name}.dsl: {e}"
+        )
+    })?;
     if !dir.join(PROJECT_FILE).exists() {
         let p = Project {
             name: game_name(dir),
@@ -147,14 +174,27 @@ pub fn create_scene(
 }
 
 fn read_project(dir: &Path) -> Result<Project, String> {
-    let text = std::fs::read_to_string(dir.join(PROJECT_FILE))
-        .map_err(|e| format!("No se pudo leer {PROJECT_FILE}: {e}"))?;
-    parse_project(&text).map_err(|e| format!("{PROJECT_FILE} tiene un error: {e}"))
+    let text = std::fs::read_to_string(dir.join(PROJECT_FILE)).map_err(|e| {
+        tf!(
+            "Could not read {PROJECT_FILE}: {e}",
+            "No se pudo leer {PROJECT_FILE}: {e}"
+        )
+    })?;
+    parse_project(&text).map_err(|e| {
+        tf!(
+            "{PROJECT_FILE} has an error: {e}",
+            "{PROJECT_FILE} tiene un error: {e}"
+        )
+    })
 }
 
 fn write_project(dir: &Path, p: &Project) -> Result<(), String> {
-    std::fs::write(dir.join(PROJECT_FILE), serialize_project(p))
-        .map_err(|e| format!("No se pudo guardar {PROJECT_FILE}: {e}"))
+    std::fs::write(dir.join(PROJECT_FILE), serialize_project(p)).map_err(|e| {
+        tf!(
+            "Could not save {PROJECT_FILE}: {e}",
+            "No se pudo guardar {PROJECT_FILE}: {e}"
+        )
+    })
 }
 
 /// Makes `scene` the one the game starts in.
@@ -186,9 +226,13 @@ pub fn set_autosave(dir: &Path, on: bool) -> Result<(), String> {
 /// Summary line of the game's saved slots for "Escenas del juego".
 pub fn saved_slots_text(saved: &[String]) -> String {
     if saved.is_empty() {
-        "Todavía no hay partidas guardadas".to_string()
+        t("No saved games yet", "Todavía no hay partidas guardadas").to_string()
     } else {
-        format!("Partidas guardadas: {}", saved.join(", "))
+        tf!(
+            "Saved games: {}",
+            "Partidas guardadas: {}",
+            saved.join(", ")
+        )
     }
 }
 
@@ -202,12 +246,12 @@ pub fn ui(
     status: &mut String,
 ) -> Option<ProjectAction> {
     let mut action = None;
-    egui::CollapsingHeader::new("Escenas del juego")
+    egui::CollapsingHeader::new(t("Game scenes", "Escenas del juego"))
         .default_open(true)
         .show(ui, |ui| {
             let Some(folder) = folder else {
                 ui.label(
-                    RichText::new("Guarda la escena para poder añadirle más escenas al juego.")
+                    RichText::new(t("Save the scene to be able to add more scenes to the game.", "Guarda la escena para poder añadirle más escenas al juego."))
                         .weak(),
                 );
                 return;
@@ -223,25 +267,25 @@ pub fn ui(
             };
 
             if let Some(p) = project {
-                ui.label(format!("Juego: {}", p.name.replace('_', " ")));
+                ui.label(tf!("Game: {}", "Juego: {}", p.name.replace('_', " ")));
             } else if folder.scenes.len() <= 1 {
-                ui.label(RichText::new("Este juego tiene una sola escena.").weak());
+                ui.label(RichText::new(t("This game has a single scene.", "Este juego tiene una sola escena.")).weak());
             }
 
             for name in &folder.scenes {
                 let is_start = project.is_some_and(|p| &p.start == name);
                 let is_current = current == Some(name.as_str());
                 let label = if is_start {
-                    format!("{name} (inicio)")
+                    tf!("{name} (start)", "{name} (inicio)")
                 } else {
                     name.clone()
                 };
                 let resp = ui
                     .selectable_label(is_current, label)
                     .on_hover_text(if is_current {
-                        "La escena que estás editando"
+                        t("The scene you are editing", "La escena que estás editando")
                     } else {
-                        "Abrir esta escena"
+                        t("Open this scene", "Abrir esta escena")
                     });
                 if resp.clicked() && !is_current {
                     action = Some(ProjectAction::Open(dir.join(format!("{name}.dsl"))));
@@ -251,8 +295,8 @@ pub fn ui(
             if let (Some(p), Some(cur)) = (project, current) {
                 if p.start != cur
                     && ui
-                        .button("Usar como inicio")
-                        .on_hover_text("El juego empezará en esta escena")
+                        .button(t("Use as start", "Usar como inicio"))
+                        .on_hover_text(t("The game will start in this scene", "El juego empezará en esta escena"))
                         .clicked()
                 {
                     action = report(set_start(dir, cur), status);
@@ -260,7 +304,7 @@ pub fn ui(
             }
 
             if let Some(p) = project {
-                ui.label(RichText::new("Al cambiar de escena se conserva:").weak());
+                ui.label(RichText::new(t("When the scene changes, keep:", "Al cambiar de escena se conserva:")).weak());
                 let mut names: Vec<String> = world.vars.iter().map(|v| v.name.clone()).collect();
                 for k in &p.keep {
                     if k != "hp" && !names.contains(k) {
@@ -270,7 +314,7 @@ pub fn ui(
                 for (name, label) in names
                     .iter()
                     .map(|n| (n.as_str(), n.clone()))
-                    .chain([("hp", "la vida del jugador".to_string())])
+                    .chain([("hp", t("the player's health", "la vida del jugador").to_string())])
                 {
                     let mut on = p.keep.iter().any(|k| k == name);
                     if ui.checkbox(&mut on, label).changed() {
@@ -279,9 +323,9 @@ pub fn ui(
                 }
                 let mut autosave = p.autosave;
                 if ui
-                    .checkbox(&mut autosave, "Guardar la partida al cambiar de escena")
+                    .checkbox(&mut autosave, t("Save the game when the scene changes", "Guardar la partida al cambiar de escena"))
                     .on_hover_text(
-                        "Guarda automáticamente en la ranura auto cada vez que entras en otra escena",
+                        t("Saves automatically in the auto slot each time you enter another scene", "Guarda automáticamente en la ranura auto cada vez que entras en otra escena"),
                     )
                     .changed()
                 {
@@ -298,8 +342,8 @@ pub fn ui(
             match &mut draft {
                 None => {
                     if ui
-                        .button("Nueva escena…")
-                        .on_hover_text("Otro nivel, una habitación o una pantalla final")
+                        .button(t("New scene…", "Nueva escena…"))
+                        .on_hover_text(t("Another level, a room or an ending screen", "Otro nivel, una habitación o una pantalla final"))
                         .clicked()
                     {
                         draft = Some(String::new());
@@ -310,20 +354,20 @@ pub fn ui(
                     ui.horizontal(|ui| {
                         ui.add(
                             egui::TextEdit::singleline(text)
-                                .hint_text("nivel2")
+                                .hint_text(t("level2", "nivel2"))
                                 .desired_width(110.0),
                         );
-                        if ui.button("Crear").clicked() {
+                        if ui.button(t("Create", "Crear")).clicked() {
                             match create_scene(dir, text, world.config.mode, current) {
                                 Ok(path) => {
-                                    *status = format!("Escena nueva: {}", path.display());
+                                    *status = tf!("New scene: {}", "Escena nueva: {}", path.display());
                                     action = Some(ProjectAction::Open(path));
                                     done = true;
                                 }
                                 Err(e) => *status = e,
                             }
                         }
-                        if ui.button("Cancelar").clicked() {
+                        if ui.button(t("Cancel", "Cancelar")).clicked() {
                             done = true;
                         }
                     });
@@ -347,10 +391,10 @@ pub fn ui(
             if ui
                 .add_enabled(
                     !saved.is_empty(),
-                    egui::Button::new("Borrar partidas guardadas"),
+                    egui::Button::new(t("Delete saved games", "Borrar partidas guardadas")),
                 )
                 .on_hover_text(
-                    "Borra las partidas guardadas de este juego para probarlo desde cero",
+                    t("Deletes this game's saved games so you can try it from scratch", "Borra las partidas guardadas de este juego para probarlo desde cero"),
                 )
                 .clicked()
             {

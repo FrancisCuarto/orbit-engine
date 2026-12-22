@@ -13,7 +13,7 @@ use crate::{
 };
 
 /// Text that introduces a capture sent after the tool messages (tool messages carry no images).
-pub const CAPTURE_NOTE: &str = "Captura de la vista pedida con capture_frame.";
+pub const CAPTURE_NOTE: &str = "Capture of the view requested with capture_frame.";
 
 /// Where replies are requested. `base_url` already ends in the API version (`…/v1`).
 pub fn chat_url(base_url: &str) -> String {

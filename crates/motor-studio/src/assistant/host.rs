@@ -8,6 +8,7 @@ use motor_core::World;
 use serde_json::Value;
 
 use crate::edit::EditSession;
+use crate::i18n::t;
 
 /// What only Studio can provide to the tools.
 pub trait StudioTools {
@@ -56,11 +57,11 @@ pub fn execute_tool(
         }),
         "make_model" => {
             let Some(dir) = tools.assets_dir() else {
-                return error(
+                return error(format!(
                     "the scene has not been saved yet, so it has no assets/ folder: ask the \
-                     person to save it (Guardar) first"
-                        .to_string(),
-                );
+                     person to save it ({}) first",
+                    t("Save", "Guardar")
+                ));
             };
             return match motor_tools::make_model(&dir, input, motor_tools::find_sculta().as_deref())
             {

@@ -11,6 +11,7 @@ mod edit;
 mod elements_tab;
 mod help_tab;
 mod hud;
+mod i18n;
 mod intent_board;
 mod patches;
 mod pin_feedback;
@@ -27,6 +28,7 @@ use std::path::PathBuf;
 use winit::event_loop::{ControlFlow, EventLoop};
 
 use crate::app::StudioApp;
+use crate::i18n::tf;
 
 /// Studio opened from an icon has no terminal: without this, a crash (say, no graphics driver)
 /// would just make it vanish.
@@ -38,10 +40,8 @@ fn show_crashes() {
             rfd::MessageDialog::new()
                 .set_level(rfd::MessageLevel::Error)
                 .set_title("Orbit Engine Studio")
-                .set_description(format!(
-                    "Orbit Engine Studio tuvo un problema y se va a cerrar.\n\nSi pasa al abrirlo, \
-                     actualiza los controladores de tu tarjeta gráfica y prueba otra vez.\n\n\
-                     Detalle: {info}"
+                .set_description(tf!(
+                    "Orbit Engine Studio had a problem and is going to close.\n\nIf this happens when you open it, update your graphics card drivers and try again.\n\nDetails: {info}", "Orbit Engine Studio tuvo un problema y se va a cerrar.\n\nSi pasa al abrirlo, actualiza los controladores de tu tarjeta gráfica y prueba otra vez.\n\nDetalle: {info}"
                 ))
                 .show();
         }
@@ -49,6 +49,7 @@ fn show_crashes() {
 }
 
 fn main() {
+    i18n::init();
     show_crashes();
     workdir::install_examples();
     let cli_scene_path = std::env::args_os().nth(1).map(PathBuf::from);
