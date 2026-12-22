@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "orca-cli": {
+      "commit": "1b05ce6440a4f36da60889493c166f149ea02fe0",
+      "computedHash": "7d309629c4fa9b197342f242eb590b80ab6ac9e3f1fd41baf922eab2881664f3",
+      "skillPath": "skills/orca-cli/SKILL.md",
+      "source": "stablyai/orca",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

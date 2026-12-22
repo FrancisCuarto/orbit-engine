@@ -6,6 +6,7 @@ use crate::dsl::{fmt_f32, parse_f32, parse_pos, strip_func, tokenize_line};
 use crate::element::validate_element_name;
 use crate::input::has_action;
 use crate::project::validate_scene_ref;
+use crate::save::{validate_slot, DEFAULT_SLOT};
 use crate::types::{CmpOp, Rule, RuleAction, RuleEvent, Selector, Target, Var, VarCond, World};
 
 /// Variable names: letters (accents and `ñ` too), digits and `_`; not starting with a digit.
@@ -248,6 +249,8 @@ fn parse_action(s: &str) -> Result<RuleAction, String> {
         "win" => RuleAction::Win,
         "lose" => RuleAction::Lose,
         "respawn" => RuleAction::Respawn(None),
+        "save" => RuleAction::Save(DEFAULT_SLOT.to_string()),
+        "load" => RuleAction::Load(DEFAULT_SLOT.to_string()),
         _ => {
             if let Some(inner) = strip_func(s, "respawn") {
                 RuleAction::Respawn(Some(parse_target(inner.trim())?))
@@ -269,6 +272,10 @@ fn parse_action(s: &str) -> Result<RuleAction, String> {
                 parse_spawn(inner)?
             } else if let Some(inner) = strip_func(s, "goto") {
                 parse_goto(inner)?
+            } else if let Some(inner) = strip_func(s, "save") {
+                RuleAction::Save(validate_slot(inner.trim())?)
+            } else if let Some(inner) = strip_func(s, "load") {
+                RuleAction::Load(validate_slot(inner.trim())?)
             } else if let Some(inner) = strip_func(s, "p") {
                 let mut tokens = tokenize_line(inner.trim())?;
                 if tokens.len() < 2 {
@@ -280,7 +287,7 @@ fn parse_action(s: &str) -> Result<RuleAction, String> {
                 RuleAction::Patch { target, tokens }
             } else {
                 return Err(format!(
-                    "unknown rule action '{s}', expected win|lose|respawn|set|add|destroy|spawn|p|hurt|heal|goto"
+                    "unknown rule action '{s}', expected win|lose|respawn|set|add|destroy|spawn|p|hurt|heal|goto|save|load"
                 ));
             }
         }
@@ -409,6 +416,10 @@ pub fn format_action(a: &RuleAction) -> String {
             scene,
             at: Some(at),
         } => format!("goto({scene} at={at})"),
+        RuleAction::Save(slot) if slot == DEFAULT_SLOT => "save".to_string(),
+        RuleAction::Save(slot) => format!("save({slot})"),
+        RuleAction::Load(slot) if slot == DEFAULT_SLOT => "load".to_string(),
+        RuleAction::Load(slot) => format!("load({slot})"),
     }
 }
 

@@ -417,6 +417,10 @@ pub enum RuleAction {
         scene: String,
         at: Option<String>,
     },
+    /// `save` (slot `"1"`) or `save(<slot>)`: after this tick, save the game to `<slot>`.
+    Save(String),
+    /// `load` (slot `"1"`) or `load(<slot>)`: after this tick, load the game from `<slot>`.
+    Load(String),
 }
 
 /// `on <event> -> <action>, <action>…`. At most one rule per event.
@@ -485,11 +489,21 @@ pub enum SimEvent {
     Dead {
         entity: String,
     },
-    /// A rule action could not run (the rule is named by its event).
     /// The game moved to another scene (`goto`).
     SceneChanged {
         scene: String,
     },
+    /// The game was saved to `slot` (`save` or project `autosave`).
+    GameSaved {
+        slot: String,
+    },
+    /// The game was loaded from `slot` into `scene` (`load`).
+    GameLoaded {
+        slot: String,
+        scene: String,
+        skipped: u32,
+    },
+    /// A rule action could not run (the rule is named by its event or action).
     ActionFailed {
         rule: String,
         msg: String,
@@ -517,6 +531,15 @@ pub struct LogicState {
     /// The player's kept health, when the current scene's player has no `+hp`.
     #[serde(default)]
     pub carried_hp: Option<u32>,
+    /// Current scene name (file stem, without `.dsl`), set by the runner or client.
+    #[serde(default)]
+    pub scene: Option<String>,
+    /// Save slot requested by a `save` action this tick (the last one wins).
+    #[serde(default)]
+    pub save: Option<String>,
+    /// Save slot requested by a `load` action this tick (the last one wins).
+    #[serde(default)]
+    pub load: Option<String>,
 }
 
 /// A pending `goto(<scene>[ at=<id>])`.

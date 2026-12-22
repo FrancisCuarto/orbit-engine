@@ -4,12 +4,14 @@
 
 use std::path::{Path, PathBuf};
 
-use egui::{Color32, RichText};
+use egui::RichText;
 use motor_core::project::{DirSource, ProjectIssue, SceneSource};
 use motor_core::{
     parse_library, parse_project, serialize_project, validate_scene_ref, ElementDef, Project,
     SceneMode, World, DEFAULT_LIBRARY, PROJECT_FILE,
 };
+
+use crate::theme;
 
 /// What the app has to do after the panel was used.
 #[derive(Debug, Clone, PartialEq)]
@@ -18,6 +20,8 @@ pub enum ProjectAction {
     Open(PathBuf),
     /// `proyecto.orbit` or the folder changed: read it again.
     Changed,
+    /// Remove all saved games for this game.
+    ClearSaves,
 }
 
 /// The game's folder as the panel shows it, read when it may have changed (not every frame).
@@ -135,6 +139,7 @@ pub fn create_scene(
             name: game_name(dir),
             start: current.unwrap_or(&name).to_string(),
             keep: Vec::new(),
+            autosave: false,
         };
         write_project(dir, &p)?;
     }
@@ -171,12 +176,29 @@ pub fn set_keep(dir: &Path, name: &str, on: bool) -> Result<(), String> {
     write_project(dir, &p)
 }
 
+/// Turns automatic saving on scene change (`autosave` in `proyecto.orbit`) on or off.
+pub fn set_autosave(dir: &Path, on: bool) -> Result<(), String> {
+    let mut p = read_project(dir)?;
+    p.autosave = on;
+    write_project(dir, &p)
+}
+
+/// Summary line of the game's saved slots for "Escenas del juego".
+pub fn saved_slots_text(saved: &[String]) -> String {
+    if saved.is_empty() {
+        "Todavía no hay partidas guardadas".to_string()
+    } else {
+        format!("Partidas guardadas: {}", saved.join(", "))
+    }
+}
+
 /// The panel. `current` is the open scene's name (its file name without `.dsl`).
 pub fn ui(
     ui: &mut egui::Ui,
     world: &World,
     folder: Option<&FolderView>,
     current: Option<&str>,
+    saved: &[String],
     status: &mut String,
 ) -> Option<ProjectAction> {
     let mut action = None;
@@ -255,10 +277,20 @@ pub fn ui(
                         action = report(set_keep(dir, name, on), status);
                     }
                 }
+                let mut autosave = p.autosave;
+                if ui
+                    .checkbox(&mut autosave, "Guardar la partida al cambiar de escena")
+                    .on_hover_text(
+                        "Guarda automáticamente en la ranura auto cada vez que entras en otra escena",
+                    )
+                    .changed()
+                {
+                    action = report(set_autosave(dir, autosave), status);
+                }
             }
 
             for issue in &folder.issues {
-                ui.colored_label(Color32::from_rgb(240, 180, 60), issue_text(issue));
+                ui.colored_label(theme::WARNING, issue_text(issue));
             }
 
             let id = egui::Id::new("new_scene_name");
@@ -304,6 +336,26 @@ pub fn ui(
                 Some(t) => d.insert_temp(id, t),
                 None => d.remove::<String>(id),
             });
+
+            ui.add_space(4.0);
+            let slots_text = saved_slots_text(saved);
+            if saved.is_empty() {
+                ui.label(RichText::new(slots_text).weak());
+            } else {
+                ui.label(slots_text);
+            }
+            if ui
+                .add_enabled(
+                    !saved.is_empty(),
+                    egui::Button::new("Borrar partidas guardadas"),
+                )
+                .on_hover_text(
+                    "Borra las partidas guardadas de este juego para probarlo desde cero",
+                )
+                .clicked()
+            {
+                action = Some(ProjectAction::ClearSaves);
+            }
         });
     action
 }
@@ -407,6 +459,40 @@ mod tests {
         std::fs::write(dir.join(PROJECT_FILE), "roto\n").unwrap();
         assert!(set_keep(&dir, "hp", true).unwrap_err().contains("error"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn set_autosave_roundtrip() {
+        let dir = temp_dir("autosave");
+        std::fs::write(dir.join(PROJECT_FILE), "game J start=a\nkeep monedas hp\n").unwrap();
+        set_autosave(&dir, true).unwrap();
+        let p = read_project(&dir).unwrap();
+        assert!(p.autosave);
+        assert_eq!(p.keep, ["monedas", "hp"]);
+        assert_eq!(
+            std::fs::read_to_string(dir.join(PROJECT_FILE)).unwrap(),
+            "game J start=a autosave\nkeep monedas hp\n"
+        );
+        set_autosave(&dir, false).unwrap();
+        let p = read_project(&dir).unwrap();
+        assert!(!p.autosave);
+        assert_eq!(p.keep, ["monedas", "hp"]);
+        assert_eq!(
+            std::fs::read_to_string(dir.join(PROJECT_FILE)).unwrap(),
+            "game J start=a\nkeep monedas hp\n"
+        );
+        std::fs::write(dir.join(PROJECT_FILE), "roto\n").unwrap();
+        assert!(set_autosave(&dir, true).unwrap_err().contains("error"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn saved_slots_text_formats_slots() {
+        assert_eq!(saved_slots_text(&[]), "Todavía no hay partidas guardadas");
+        assert_eq!(
+            saved_slots_text(&["1".to_string(), "auto".to_string()]),
+            "Partidas guardadas: 1, auto"
+        );
     }
 
     #[test]

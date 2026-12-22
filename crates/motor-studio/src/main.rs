@@ -14,6 +14,7 @@ mod project_panel;
 mod rules_panel;
 mod scene_panel;
 mod templates;
+mod theme;
 mod widgets;
 
 use std::path::PathBuf;

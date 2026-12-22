@@ -2,7 +2,7 @@ name: Build & Test (Linux + Windows + macOS)
 
 on:
   push:
-    branches: [main, stage, develop]
+    branches: [main, stage]
   pull_request:
     branches: [main, stage, develop]
   workflow_dispatch:
@@ -54,6 +54,10 @@ jobs:
 
       - name: Run workspace tests
         run: cargo test --workspace
+
+      - name: Test automatic development (auto/)
+        if: matrix.os == 'ubuntu-latest'
+        run: python3 -m unittest discover -s auto/tests -t auto
 
       - name: Build release binaries
         run: cargo build --release -p motor-cli -p motor-studio

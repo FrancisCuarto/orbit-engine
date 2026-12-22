@@ -1,0 +1,10 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["hecho", "resumen_usuario", "notas"],
+  "properties": {
+    "hecho": {"type": "boolean"},
+    "resumen_usuario": {"type": "string"},
+    "notas": {"type": "string"}
+  }
+}

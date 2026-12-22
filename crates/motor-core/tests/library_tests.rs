@@ -270,6 +270,7 @@ fn sources_resolve_use_and_skip_the_library() {
             ("elementos".into(), LIB.into()),
         ],
         keep: vec![],
+        autosave: false,
     };
     assert!(mem.load("n").unwrap().element("moneda").unwrap().shared);
 }

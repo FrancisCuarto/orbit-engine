@@ -31,6 +31,9 @@ Cuando la feature está lista:
 2. Actualiza la documentación que cambie (`README.md`, `docs/`).
 3. Sube la rama y abre un Pull Request **hacia `develop`**.
 4. La CI (Linux + Windows) tiene que pasar antes de hacer merge.
+5. El merge a `develop` lo aprueba el dueño del repositorio, salvo los PRs del desarrollo
+   automático (`auto/`, etiqueta `auto`) y los porteos desde Godot (etiqueta `godot-port`),
+   que se integran solos cuando pasan la CI y la revisión automática. `stage` y `main` siempre necesitan el OK del dueño.
 
 ## Promover una versión
 
