@@ -11,6 +11,7 @@ use crate::dsl::{
     format_entity, parse_entity_tokens, parse_f32, parse_vec3, strip_func, tokenize_line,
 };
 use crate::element::validate_element_name;
+use crate::input::has_action;
 use crate::logic::validate_var_name;
 use crate::probe::status_str;
 use crate::project::validate_scene_ref;
@@ -223,8 +224,9 @@ pub fn write_save(world: &World, base: &World) -> Result<String, String> {
     for (key, value) in &world.logic.conds {
         lines.push(format!("cond {} {key}", u8::from(*value)));
     }
-    if world.logic.prev_act {
-        lines.push("held act".to_string());
+    if !world.logic.prev_held.is_empty() {
+        let held: Vec<&str> = world.logic.prev_held.iter().map(String::as_str).collect();
+        lines.push(format!("held {}", held.join(" ")));
     }
     if !world.logic.pending_dead.is_empty() {
         lines.push(format!("pending {}", world.logic.pending_dead.join(" ")));
@@ -579,9 +581,18 @@ pub fn read_save(text: &str, mut base: World) -> Result<Restored, String> {
                     return Err(err("expected 'held <action>...'".into()));
                 }
                 for act in &tokens[1..] {
-                    match act.as_str() {
-                        "act" => base.logic.prev_act = true,
-                        other => return Err(err(format!("unknown held action '{other}'"))),
+                    // Saves written before input actions call `interact` "act".
+                    let action = if act == "act" {
+                        "interact"
+                    } else {
+                        act.as_str()
+                    };
+                    validate_var_name(action)
+                        .map_err(|_| err(format!("invalid held action '{act}'")))?;
+                    if has_action(&base, action) {
+                        base.logic.prev_held.insert(action.to_string());
+                    } else {
+                        skipped += 1;
                     }
                 }
             }

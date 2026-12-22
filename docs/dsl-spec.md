@@ -278,7 +278,7 @@ s heroe pos(4.2500005,1.4,0) vel(0,-0.16349998,0) ground=1 hp=2 inv=31 face=left
 s plat1 pos(3.1,2,0) pat=0.53125,back
 touch heroe suelo
 cond 1 var(monedas>=5)
-held act
+held interact
 ```
 
 - **Slot names** are 1 to 32 ASCII letters, digits, `_` or `-` (no folders or spaces). Default
@@ -304,7 +304,7 @@ held act
 | `order <id>...` | Entity order, written only when the order after applying `gone` and `e` differs from the running world. |
 | `touch <a> <b>` | Entity pair touching at the end of the last tick. |
 | `cond 0\|1 <key>` | Last value of a `var(...)` rule condition. |
-| `held <action>...` | Actions held on the last tick (e.g. `held act`). |
+| `held <action>...` | Input actions held on the last tick (e.g. `held interact`; the old name `act` reads as `interact`). Actions the scene no longer has are skipped. |
 | `pending <id>...` | Entities awaiting `dead(...)` rules on the next tick. |
 
 When loading against a modified scene, entries that refer to entities, variables, or elements

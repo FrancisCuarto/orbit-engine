@@ -71,7 +71,7 @@ on start -> p(puerta -col)";
     assert!(text.contains("order "), "{text}");
     assert!(text.contains("inv="), "{text}");
     assert!(text.contains("pat="), "{text}");
-    assert!(text.contains("held act"), "{text}");
+    assert!(text.contains("held interact"), "{text}");
 
     let restored: Restored = read_save(&text, base.clone()).unwrap();
     assert_eq!(restored.skipped, 0);
@@ -168,7 +168,7 @@ on var(monedas>=2) -> win";
     w.logic.carried.push(("llaves".to_string(), 3.0));
     w.logic.carried_hp = Some(2);
     w.logic.conds.push(("var(monedas>=2)".to_string(), true));
-    w.logic.prev_act = true;
+    w.logic.prev_held.insert("interact".to_string());
     w.logic.pending_dead.push("heroe".to_string());
     w.logic
         .touching
@@ -197,7 +197,7 @@ on var(monedas>=2) -> win";
         "{text}"
     );
     assert!(text.contains("cond 1 var(monedas>=2)"), "{text}");
-    assert!(text.contains("held act"), "{text}");
+    assert!(text.contains("held interact"), "{text}");
     assert!(text.contains("pending heroe"), "{text}");
     assert!(!text.lines().any(|l| l.starts_with("goto")), "{text}");
     assert!(!text.lines().any(|l| l.starts_with("save")), "{text}");
@@ -263,7 +263,7 @@ fn comments_and_missing_components_and_more_errors() {
         "orbit-save 1\nscene a\nvar ghost=bad\n",
         "orbit-save 1\nscene a\ne x :ghost at(1,bad)\n",
         "orbit-save 1\nscene a\ncond 2 var(x>=1)\n",
-        "orbit-save 1\nscene a\nheld nope\n",
+        "orbit-save 1\nscene a\nheld 9nope\n",
         "orbit-save 1\nscene a\norder suelo suelo\n",
         "orbit-save 1\nscene a\nstatus paused\n",
         "orbit-save 1\nscene a\ntick -5\n",
@@ -274,4 +274,15 @@ fn comments_and_missing_components_and_more_errors() {
         let err = read_save(bad, base.clone()).unwrap_err();
         assert!(err.contains("line 3"), "input:\n{bad}\nerr: {err}");
     }
+}
+
+#[test]
+fn held_actions_read_old_act_and_skip_unknown() {
+    let base = parse_dsl("scene a mode=2d\ninput dash=Shift\n").unwrap();
+    let r = read_save("orbit-save 1\nscene a\nheld act dash gone\n", base.clone()).unwrap();
+    assert_eq!(r.skipped, 1);
+    let held: Vec<&str> = r.world.logic.prev_held.iter().map(String::as_str).collect();
+    assert_eq!(held, ["dash", "interact"]);
+    let text = write_save(&r.world, &base).unwrap();
+    assert!(text.contains("held dash interact"), "{text}");
 }
