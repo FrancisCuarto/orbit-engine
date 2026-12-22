@@ -122,7 +122,8 @@ va el jugador. Sale solo de datos deterministas:
 
 - `cam_back(world) -> Option<Vec2>`: vector unitario (x, z) que va de lo que se mira a la cámara.
   Con `follow` es `(sin yaw, cos yaw)`. Con `at` es `at − look` en horizontal, normalizado.
-  `None` en 2D o sin `cam`.
+  `None` en 2D, sin `cam`, o si una cámara fija mira en vertical o ya no tiene a quién mirar. Si
+  desaparece la entidad que se sigue, el `yaw` sigue valiendo y los controles no cambian.
 - `+ctrl_basic` mueve `right · (back.z, −back.x) + (back − fwd) · back`. Con `yaw=0` da los ejes
   de hoy, exactos.
 - **Mismo resultado en los tres sistemas:** `yaw` son grados enteros. Los múltiplos de 90 usan
@@ -135,7 +136,7 @@ va el jugador. Sale solo de datos deterministas:
   que el dibujo mira a la izquierda de la pantalla.
 - **`orbit`:** el giro del ratón es entrada del jugador. `InputState` gana `look: i32` (grados
   enteros, 0 a 359), que se suma al `yaw` de la cámara activa si tiene `orbit`. En un guion:
-  `0-200:fwd+look(90)`. La inclinación con el ratón solo cambia la vista y no entra.
+  `0-200:fwd+look(90)`; si coinciden varios tramos, manda el último que tenga `look`. La inclinación con el ratón solo cambia la vista y no entra.
 
 ### Qué hace el dibujo (`GameCamera`, en `motor-render`)
 
@@ -170,6 +171,7 @@ manda sobre la vista (`false`: 3D sin `cam`, o 2D sin `cam` ni jugador).
 ### Studio
 
 - **Play**, **Probar juego** y **Paso** usan `GameCamera`. Reset devuelve la vista de editar.
+  Al pasar de una escena con `cam` a una sin ninguna, la vista vuelve a la normal del modo.
 - **Cámaras**, en la pestaña Escena, debajo de Controles. **Añadir cámara** crea una que sigue al
   jugador, o una fija desde la vista actual si no hay jugador. Cada una dice en una frase qué
   hace ("Sigue a jugador", "Quieta, mirando a faro"; la primera, "· al empezar") y se edita con
