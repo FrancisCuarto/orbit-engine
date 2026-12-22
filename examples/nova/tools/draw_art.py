@@ -1,6 +1,7 @@
-"""Draws every image of the Nova demo into ../assets (16 pixels = 1 world unit).
+"""Draws every image of the Nova demo (16 pixels = 1 world unit) into `assets/` of both copies of
+the game: `examples/nova` in English and `examples/nova-es` in Spanish.
 
-    python3 examples/nova/herramientas/generar_arte.py
+    python3 examples/nova/tools/draw_art.py
 
 Deterministic: the same code always writes the same pixels."""
 
@@ -12,13 +13,13 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from pixel import (  # noqa: E402
     PAL, Canvas, blob, dither, draw_text, periodic, rng, strip, text_width,
 )
+from spanish import ENGLISH, SPANISH, translate  # noqa: E402
 
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets")
 
-
-def save(name, img):
-    path = os.path.join(OUT, name)
-    img.save(path, optimize=True)
+def save(name, img, img_es=None):
+    """Writes the image to both games; `img_es` is the Spanish one when it has text."""
+    img.save(os.path.join(ENGLISH, "assets", name), optimize=True)
+    (img_es or img).save(os.path.join(SPANISH, "assets", translate(name)), optimize=True)
     print(f"{name:22} {img.width}x{img.height}")
 
 
@@ -122,7 +123,7 @@ def bat():
         cv.set(7, 7, "W")
         cv.set(8, 7, "W")
         frames.append(cv)
-    save("murcielago.png", strip(frames))
+    save("bat.png", strip(frames))
 
 
 # =======================================================================================
@@ -160,7 +161,7 @@ def star():
             cv.set(4, 5, "Y4")
         cv.outline("K")
         frames.append(cv)
-    save("estrella.png", strip(frames))
+    save("star.png", strip(frames))
 
 
 def core():
@@ -188,7 +189,7 @@ def core():
         gem.outline("K")
         cv.blit(gem, 0, 0)
         frames.append(cv)
-    save("nucleo.png", strip(frames))
+    save("core.png", strip(frames))
 
 
 HEART = [
@@ -209,7 +210,7 @@ def heart():
         cv.ascii(HEART, {"k": "K", "r": "R2", "R": "R3", "d": "R1"}, 2, 2 + bob)
         cv.set(4, 3 + bob, "W")
         frames.append(cv)
-    save("corazon.png", strip(frames))
+    save("heart.png", strip(frames))
 
 
 # =======================================================================================
@@ -252,13 +253,13 @@ def grass_top():
     # Highlights on the top edge.
     for x in range(0, 32, 5):
         cv.set(x + 1, 1, "G4")
-    save("pasto.png", cv.image())
+    save("grass.png", cv.image())
 
 
 def dirt():
     cv = Canvas(32, 32)
     dirt_fill(cv, 21)
-    save("tierra.png", cv.image())
+    save("dirt.png", cv.image())
 
 
 def bricks(cv, ramp, seed, row_h=8, brick_w=16, moss=False):
@@ -295,10 +296,10 @@ def bricks(cv, ramp, seed, row_h=8, brick_w=16, moss=False):
 def stone():
     top = Canvas(32, 16)
     bricks(top, ("S1", "S2", "S3", "S4"), 31, moss=True)
-    save("piedra.png", top.image())
+    save("stone.png", top.image())
     fill = Canvas(32, 32)
     bricks(fill, ("S0", "S1", "S2", "S3"), 32)
-    save("piedra_relleno.png", fill.image())
+    save("stone_fill.png", fill.image())
     wall = Canvas(32, 32)
     bricks(wall, ("S0", "D1", "S1", "D2"), 33, row_h=8, brick_w=16)
     r = rng(34)
@@ -308,7 +309,7 @@ def stone():
     for x in (5, 21):  # moss running down the joints
         for y in range(r.randrange(6, 20)):
             wall.set(x + (y // 5) % 2, y, "G0" if y % 3 else "G1")
-    save("pared.png", wall.image())
+    save("wall.png", wall.image())
 
 
 def stalactites():
@@ -331,7 +332,7 @@ def stalactites():
                 cv.set(x + 2 + (y // 4) % 2, y, "G1" if y % 4 else "G2")
         x += r.randrange(4, 8)
     cv.outline("K")
-    save("estalactitas.png", cv.image())
+    save("stalactites.png", cv.image())
 
 
 def glow():
@@ -341,7 +342,7 @@ def glow():
             d = math.hypot(x + 0.5 - 24, y + 0.5 - 24) / 24
             if d < 1 and dither(x, y, (1 - d) * 0.55):
                 cv.set(x, y, "Y1" if d > 0.55 else "Y2")
-    save("brillo.png", cv.image())
+    save("glow.png", cv.image())
 
 
 def platform(name, glow):
@@ -379,7 +380,7 @@ def spikes():
     cv.outline("K")
     for x in range(16):
         cv.set(x, 7, "S1")
-    save("pinchos.png", cv.image())
+    save("spikes.png", cv.image())
 
 
 def crate():
@@ -395,7 +396,7 @@ def crate():
     cv.rect(1, 7, 15, 9, "B2")
     for x, y in ((2, 2), (13, 2), (2, 13), (13, 13)):
         cv.set(x, y, "S4")
-    save("caja.png", cv.image())
+    save("crate.png", cv.image())
 
 
 def invisible():
@@ -450,7 +451,7 @@ def bush():
     for x in range(32):  # flat bottom on the ground
         if cv.get(x, 15) == PAL["K"]:
             cv.set(x, 15, None)
-    save("arbusto.png", cv.image())
+    save("bush.png", cv.image())
 
 
 def tufts():
@@ -464,7 +465,7 @@ def tufts():
         cv.set(x, 2, "Y3")
         cv.set(x, 3, "G2")
     cv.set(7, 3, "M3")
-    save("hierba.png", cv.image())
+    save("tufts.png", cv.image())
 
 
 def mushroom():
@@ -482,7 +483,7 @@ def mushroom():
             for x, y in ((2, 3), (14, 4), (12, 1), (4, 1)):
                 cv.set(x, y, "C3")
         frames.append(cv)
-    save("hongo.png", strip(frames))
+    save("mushroom.png", strip(frames))
 
 
 def rock():
@@ -500,7 +501,7 @@ def rock():
     for x in range(24):
         if cv.get(x, 15) == PAL["K"]:
             cv.set(x, 15, None)
-    save("roca.png", cv.image())
+    save("rock.png", cv.image())
 
 
 def crystals():
@@ -518,7 +519,7 @@ def crystals():
     for x in range(16):
         if cv.get(x, 15) == PAL["K"]:
             cv.set(x, 15, None)
-    save("cristales.png", cv.image())
+    save("crystals.png", cv.image())
 
 
 def torch():
@@ -542,13 +543,13 @@ def torch():
                 if cv.get(x, y) is None and math.hypot(x - 3.5, y - 4) < 4 and dither(x, y, 0.25):
                     cv.set(x, y, "Y2")
         frames.append(cv)
-    save("antorcha.png", strip(frames))
+    save("torch.png", strip(frames))
 
 
 SIGN_ICONS = {
-    "cartel_flecha.png": (["...#..", "...##.", "######", "######", "...##.", "...#.."], "W"),
-    "cartel_salto.png": (["..##..", ".####.", "######", "..##..", "..##..", "..##.."], "Y3"),
-    "cartel_nucleo.png": (["..#...", ".###..", "#####.", ".###..", "..#...", "......"], "C3"),
+    "sign_arrow.png": (["...#..", "...##.", "######", "######", "...##.", "...#.."], "W"),
+    "sign_jump.png": (["..##..", ".####.", "######", "..##..", "..##..", "..##.."], "Y3"),
+    "sign_core.png": (["..#...", ".###..", "#####.", ".###..", "..#...", "......"], "C3"),
 }
 
 
@@ -562,8 +563,8 @@ def signs():
             cv.set(x, 1, "B4")
             cv.set(x, 9, "B1")
             cv.set(x, 5, "B2")
-        cv.ascii(icon, {"#": color}, 5 if name != "cartel_nucleo.png" else 5, 2)
-        if name == "cartel_nucleo.png":
+        cv.ascii(icon, {"#": color}, 5 if name != "sign_core.png" else 5, 2)
+        if name == "sign_core.png":
             cv.ascii(["#", "#", "#"], {"#": "W"}, 11, 3)
         cv.outline("K")
         save(name, cv.image())
@@ -582,7 +583,7 @@ def beacon():
     base(off)
     blob(off, 8, 4, 3.5, 3.5, ["S1", "S2", "S3"])
     off.outline("K")
-    save("baliza.png", off.image())
+    save("beacon.png", off.image())
 
     frames = []
     for f in range(4):
@@ -600,7 +601,7 @@ def beacon():
                 if cv.get(x, y) is None and math.hypot(x - 7.5, y - 4) < 7 and dither(x, y, 0.2 + 0.1 * (f % 2)):
                     cv.set(x, y, "G4")
         frames.append(cv)
-    save("baliza_on.png", strip(frames))
+    save("beacon_on.png", strip(frames))
 
 
 def portal():
@@ -703,7 +704,7 @@ def crashed_ship():
             r = 2.2 + ((i + f) % 2) * 0.8
             blob(cv, sx + f, sy, r, r, ["P", "L", "SK5"])
         frames.append(cv)
-    save("nave_rota.png", strip(frames))
+    save("crashed_ship.png", strip(frames))
 
 
 def rocket():
@@ -737,7 +738,7 @@ def rocket():
                 if d < 1.0:
                     cv.set(x, y, "Y4" if d < 0.4 else "Y3" if d < 0.7 else "O")
         frames.append(cv)
-    save("cohete.png", strip(frames))
+    save("rocket.png", strip(frames))
 
 
 # =======================================================================================
@@ -790,7 +791,7 @@ def sky():
             if behind:
                 continue
             cv.set(x, y, "Y4" if rr < 0.78 else "SK6" if rr < 0.9 else "L")
-    save("cielo.png", cv.image())
+    save("sky.png", cv.image())
 
 
 def clouds():
@@ -805,7 +806,7 @@ def clouds():
         for x in range(cx - 22, cx + 22):
             for y in range(cy + 3, cy + 10):
                 cv.set(x % 256, y, None)
-    save("nubes.png", cv.image())
+    save("clouds.png", cv.image())
 
 
 def ridge_layer(name, seed, base, amp, terms, fill, rim, detail=None):
@@ -840,7 +841,7 @@ def far_trees(cv, x, top, r):
 
 def mountains():
     ridge_layer(
-        "montanas.png", 91, 58, 26,
+        "mountains.png", 91, 58, 26,
         [(1, 0.5, 0.0), (2, 0.6, 1.3), (5, 0.35, 0.4), (9, 0.18, 2.0), (17, 0.08, 0.7)],
         ["D2", "D2", "D1"], "P", snow,
     )
@@ -864,7 +865,7 @@ def hills():
         for y in range(top - rr // 2, top + 4):
             cv.set(x % w, y, "SK1")
         x += r.randrange(7, 15)
-    save("colinas.png", cv.image())
+    save("hills.png", cv.image())
 
 
 def forest():
@@ -898,12 +899,12 @@ def forest():
         sx, sy = r.randrange(w), r.randrange(60, 140)
         if cv.get(sx, sy) is not None:
             cv.set(sx, sy, "C2")
-    save("bosque.png", cv.image())
+    save("forest.png", cv.image())
 
 
 # =======================================================================================
 # Title and end banners
-def title():
+def logo(sub):
     cv = Canvas(176, 72)
     text = "NOVA"
     scale = 5
@@ -921,16 +922,15 @@ def title():
     # Shine.
     for i in range(6):
         cv.set(x0 + 2 + i, 6, "W")
-    sub = "UNA DEMO DE ORBIT ENGINE"
     sw = text_width(sub)
     line = Canvas(176, 72)
     draw_text(line, sub, (176 - sw) // 2, 50, "C3")
     line.outline("K")
     cv.blit(line, 0, 0)
-    save("titulo.png", cv.image())
+    return cv.image()
 
 
-def board(name, lines, w, h):
+def board(lines, w, h):
     cv = Canvas(w, h)
     cv.rect(1, 1, w - 1, h - 1, "D1")
     for x in range(1, w - 1):
@@ -943,15 +943,11 @@ def board(name, lines, w, h):
         draw_text(cv, text, (w - text_width(text)) // 2, y, color)
         y += 10
     cv.outline("K")
-    save(name, cv.image())
+    return cv.image()
 
 
-def banners():
-    board("controles.png", [("← →  MOVER", "W"), ("ESPACIO  SALTAR", "Y3")], 96, 32)
-    board("objetivo.png", [("RECUPERA LOS 3 NÚCLEOS", "C3"), ("Y LLEGA AL PORTAL", "W")], 144, 32)
-    board("portal_cerrado.png", [("EL PORTAL NECESITA", "W"), ("3 NÚCLEOS", "C3")], 112, 32)
+def victory(text, s, s2):
     cv = Canvas(240, 64)
-    text = "¡MISIÓN CUMPLIDA!"
     tw = text_width(text, 2)
     logo = Canvas(240, 64)
     draw_text(logo, text, (240 - tw) // 2, 8, "Y3", 2, gradient=["Y4", "Y3", "Y2", "O"])
@@ -959,17 +955,32 @@ def banners():
     logo.outline("K")
     cv.blit(logo, 0, 0)
     sub = Canvas(240, 64)
-    s = "HECHO CON ORBIT ENGINE"
     draw_text(sub, s, (240 - text_width(s)) // 2, 36, "C3")
-    s2 = "GRACIAS POR JUGAR"
     draw_text(sub, s2, (240 - text_width(s2)) // 2, 48, "W")
     sub.outline("K")
     cv.blit(sub, 0, 0)
-    save("victoria.png", cv.image())
+    return cv.image()
+
+
+def banners():
+    save("logo.png", logo("AN ORBIT ENGINE DEMO"), logo("UNA DEMO DE ORBIT ENGINE"))
+    save("controls.png",
+         board([("← →  MOVE", "W"), ("SPACE  JUMP", "Y3")], 96, 32),
+         board([("← →  MOVER", "W"), ("ESPACIO  SALTAR", "Y3")], 96, 32))
+    save("objective.png",
+         board([("RECOVER THE 3 CORES", "C3"), ("AND REACH THE PORTAL", "W")], 144, 32),
+         board([("RECUPERA LOS 3 NÚCLEOS", "C3"), ("Y LLEGA AL PORTAL", "W")], 144, 32))
+    save("portal_closed.png",
+         board([("THE PORTAL NEEDS", "W"), ("3 CORES", "C3")], 112, 32),
+         board([("EL PORTAL NECESITA", "W"), ("3 NÚCLEOS", "C3")], 112, 32))
+    save("victory.png",
+         victory("MISSION COMPLETE!", "MADE WITH ORBIT ENGINE", "THANKS FOR PLAYING"),
+         victory("¡MISIÓN CUMPLIDA!", "HECHO CON ORBIT ENGINE", "GRACIAS POR JUGAR"))
 
 
 def main():
-    os.makedirs(OUT, exist_ok=True)
+    for game in (ENGLISH, SPANISH):
+        os.makedirs(os.path.join(game, "assets"), exist_ok=True)
     hero()
     slime()
     bat()
@@ -981,13 +992,13 @@ def main():
     stone()
     stalactites()
     glow()
-    platform("plataforma.png", "C3")
-    platform("plataforma_movil.png", "Y3")
+    platform("platform.png", "C3")
+    platform("moving_platform.png", "Y3")
     spikes()
     crate()
     invisible()
-    tree("arbol.png", ["G0", "G1", "G2", "G3", "G4"], 41)
-    tree("arbol_rosa.png", ["M1", "M1", "M2", "M3", "W"], 42)
+    tree("tree.png", ["G0", "G1", "G2", "G3", "G4"], 41)
+    tree("pink_tree.png", ["M1", "M1", "M2", "M3", "W"], 42)
     bush()
     tufts()
     mushroom()
@@ -1004,7 +1015,6 @@ def main():
     mountains()
     hills()
     forest()
-    title()
     banners()
 
 
