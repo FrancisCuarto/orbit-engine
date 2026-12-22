@@ -438,7 +438,7 @@ class CliTests(unittest.TestCase):
             f'informes = "{(tmp / "informes").as_posix()}"\n'
             f'estado = "{(tmp / "estado").as_posix()}"\n'
             f'clon = "{(tmp / "repo").as_posix()}"\n'
-            'repo = "FrancisCuarto/AIFENGINE"\n',
+            'repo = "FrancisCuarto/orbit-engine"\n',
             encoding="utf-8",
         )
         return cfg_path

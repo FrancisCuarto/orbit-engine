@@ -25,7 +25,7 @@ from orbit_auto.gh import (
 from orbit_auto.runner import CmdResult
 from tests.fakes import FakeRunner
 
-REPO = "FrancisCuarto/AIFENGINE"
+REPO = "FrancisCuarto/orbit-engine"
 
 
 class GhTests(unittest.TestCase):
@@ -74,6 +74,8 @@ class GhTests(unittest.TestCase):
         call = runner.calls[0]
         self.assertIn("--label", call)
         self.assertEqual(call[call.index("--label") + 1], "auto")
+        # The repository is public: other people's issues are never work orders.
+        self.assertEqual(call[call.index("--author") + 1], "@me")
         self.assertIn("--state", call)
         self.assertEqual(call[call.index("--state") + 1], "open")
         self.assertIn("--repo", call)
