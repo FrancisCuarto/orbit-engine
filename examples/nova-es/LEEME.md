@@ -2,6 +2,8 @@
 
 ![Nova](../../docs/assets/nova-demo.png)
 
+Este es el juego en español; [`examples/nova`](../nova/README.md) es el mismo en inglés.
+
 Nova es una astronauta que cayó en un planeta desconocido. Para volver a casa tiene que
 recuperar los **3 núcleos de energía** que activan el portal al final del nivel.
 
@@ -11,7 +13,7 @@ pantalla de título, un nivel largo con seis zonas y una pantalla final.
 ## Jugar
 
 ```bash
-cargo run -p motor-studio -- examples/nova/inicio.dsl
+cargo run -p motor-studio -- examples/nova-es/inicio.dsl
 ```
 
 Pulsa **Probar juego** (o ▶ Play) y juega con:
@@ -29,7 +31,7 @@ Pulsa **Probar juego** (o ▶ Play) y juega con:
 Para probarlo sin ventana (de la pantalla de título al nivel):
 
 ```bash
-cargo run -p motor-cli -- run examples/nova/proyecto.orbit --ticks 300 --inputs "0-300:right"
+cargo run -p motor-cli -- run examples/nova-es/proyecto.orbit --ticks 300 --inputs "0-300:right"
 ```
 
 ## El nivel
@@ -62,10 +64,12 @@ cargo run -p motor-cli -- run examples/nova/proyecto.orbit --ticks 300 --inputs 
 ## El arte
 
 Todo el pixel art (16 píxeles = 1 unidad, una sola paleta) lo dibuja
-`herramientas/generar_arte.py`. Para volver a generarlo hace falta Python 3 con Pillow:
+`../nova/tools/draw_art.py`. Para volver a generarlo hace falta Python 3 con Pillow:
 
 ```bash
-python3 examples/nova/herramientas/generar_arte.py
+python3 examples/nova/tools/draw_art.py
 ```
 
-Escribe los PNG en `assets/`. Siempre dibuja lo mismo, así que solo cambia lo que edites.
+Escribe los PNG en `assets/` de las dos versiones. Siempre dibuja lo mismo, así que solo cambia
+lo que edites. Las escenas de esta carpeta también se generan: edita las de `examples/nova` y
+ejecuta `python3 examples/nova/tools/spanish.py`.

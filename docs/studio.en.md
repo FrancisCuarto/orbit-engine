@@ -21,7 +21,7 @@ Download the installer for your system from
 
 The first time, Studio creates the **Orbit Engine** folder in your documents. It suggests saving your
 games there, and it puts the **Examples** there for you to change freely. To play the demo, press
-**Open…** and choose `Examples/nova/inicio.dsl`. Uninstalling Orbit Engine does not delete that
+**Open…** and choose `Examples/nova/title.dsl`. Uninstalling Orbit Engine does not delete that
 folder.
 
 If you build from source, open Studio with `cargo run -p motor-studio -- examples/minigame.dsl`.
@@ -221,7 +221,7 @@ There is an example with three scenes in `examples/proyecto/`: a 2D level, a 3D 
 that you enter through a door, and an ending screen.
 
 **Nova** (`examples/nova/`) is the complete demo game: a 2D pixel-art platformer with a title screen, a
-long level and an ending. Open it with `cargo run -p motor-studio -- examples/nova/inicio.dsl` and
+long level and an ending. Open it with `cargo run -p motor-studio -- examples/nova/title.dsl` and
 press **Play game**.
 
 ## Save and load a game

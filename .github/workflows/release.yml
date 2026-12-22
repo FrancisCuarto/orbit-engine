@@ -69,7 +69,7 @@ jobs:
           Start-Process .\OrbitEngine-Windows-Setup.exe /S -Wait
           $dir = "$env:LOCALAPPDATA\Programs\Orbit Engine"
           & "$dir\motor-cli.exe" run "$dir\examples\minigame.dsl" --ticks 600 --inputs "0-500:right,60-70:jump"
-          $studio = Start-Process "$dir\motor-studio.exe" "`"$dir\examples\nova\nivel1.dsl`"" -PassThru
+          $studio = Start-Process "$dir\motor-studio.exe" "`"$dir\examples\nova\level1.dsl`"" -PassThru
           Start-Sleep 25
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
@@ -79,7 +79,7 @@ jobs:
           if ($studio.HasExited) { throw "Studio closed with code $($studio.ExitCode)" }
           Stop-Process $studio
           $docs = [Environment]::GetFolderPath("MyDocuments")
-          if (-not (Test-Path "$docs\Orbit Engine\Examples\nova\inicio.dsl")) { throw "examples not copied" }
+          if (-not (Test-Path "$docs\Orbit Engine\Examples\nova\title.dsl")) { throw "examples not copied" }
           Start-Sleep 2
           Start-Process "$dir\uninstall.exe" /S -Wait
           Start-Sleep 8
@@ -104,11 +104,11 @@ jobs:
           app="/Applications/Orbit Engine Studio.app/Contents"
           lipo -info "$app/MacOS/motor-studio"
           "$app/MacOS/motor-cli" run "$app/Resources/examples/minigame.dsl" --ticks 600 --inputs "0-500:right,60-70:jump"
-          "$app/MacOS/motor-studio" "$app/Resources/examples/nova/nivel1.dsl" & studio=$!
+          "$app/MacOS/motor-studio" "$app/Resources/examples/nova/level1.dsl" & studio=$!
           sleep 25
           screencapture -x studio-macos.png || true
           kill $studio # fails if Studio is not running any more
-          test -f "$HOME/Documents/Orbit Engine/Examples/nova/inicio.dsl"
+          test -f "$HOME/Documents/Orbit Engine/Examples/nova/title.dsl"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

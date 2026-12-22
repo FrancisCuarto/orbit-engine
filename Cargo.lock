@@ -1904,7 +1904,7 @@ dependencies = [
 
 [[package]]
 name = "motor-agent"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "motor-agent",
  "motor-core",
@@ -1917,7 +1917,7 @@ dependencies = [
 
 [[package]]
 name = "motor-cli"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "clap",
  "glam",
@@ -1932,7 +1932,7 @@ dependencies = [
 
 [[package]]
 name = "motor-core"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "glam",
  "serde",
@@ -1942,7 +1942,7 @@ dependencies = [
 
 [[package]]
 name = "motor-render"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "bytemuck",
  "glam",
@@ -1956,7 +1956,7 @@ dependencies = [
 
 [[package]]
 name = "motor-studio"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "dirs",
  "egui",
@@ -1983,7 +1983,7 @@ dependencies = [
 
 [[package]]
 name = "motor-tools"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "motor-core",
  "serde_json",

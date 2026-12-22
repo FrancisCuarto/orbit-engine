@@ -32,7 +32,9 @@
 - **Creators & Non-Programmers** — building and iterating visually inside **Orbit Engine Studio**, a fast native desktop editor with live `.dsl` hot-reload, reusable animated elements, an Intent Board, and direct viewport pinning.
 
 <div align="center">
-  <img src="docs/assets/nova-gameplay.gif" alt="Nova, a 2D platformer made with Orbit Engine" width="720" />
+  <a href="https://ivorbitgames.online/videos/orbit-engine-trailer-en.mp4"><img src="docs/assets/nova-gameplay.gif" alt="Nova, a 2D platformer made with Orbit Engine" width="720" /></a>
+  <br />
+  <a href="https://ivorbitgames.online/videos/orbit-engine-trailer-en.mp4"><strong>▶ Watch the 51-second trailer</strong></a>
   <br />
   <sub><strong>Nova</strong>, the demo game that comes with Orbit Engine. Every level is a short text scene you can read.</sub>
 </div>
@@ -152,7 +154,7 @@ cargo run -p motor-studio -- examples/sprites/escena.dsl
 cargo run -p motor-studio -- examples/modelos/escena.dsl
 
 # Play Nova, the 2D pixel-art demo game: title screen, a long level and an ending
-cargo run -p motor-studio -- examples/nova/inicio.dsl
+cargo run -p motor-studio -- examples/nova/title.dsl
 
 # Run a headless deterministic play-test with scripted inputs (wins at tick ~127)
 cargo run -p motor-cli -- run examples/minigame.dsl --ticks 600 --inputs "0-500:right,60-70:jump"
@@ -214,15 +216,16 @@ A test without its variables returns early and says so.
 
 ![Nova, the Orbit Engine demo game](docs/assets/nova-demo.png)
 
-**Nova** ([`examples/nova/`](examples/nova/LEEME.md)) is a complete 2D pixel-art platformer
+**Nova** ([`examples/nova/`](examples/nova/README.md)) is a complete 2D pixel-art platformer
 made only with scenes: a title screen, a long level in six areas (hills, an abyss with moving
 platforms, a ruined cave, a climb) and an ending. Recover the 3 energy cores to open the
 portal. It shows shared elements, tiled images (`img(grass.png tile=2)`), parallax layers
 (`parallax=0.15`), depth with `at(x,y,z)`, the follow camera and on-screen display of Play,
 walk/jump animations, checkpoints, health and rules across three scenes.
+[`examples/nova-es/`](examples/nova-es/LEEME.md) is the same game in Spanish.
 
 ```bash
-cargo run -p motor-studio -- examples/nova/inicio.dsl   # then "Play game"
+cargo run -p motor-studio -- examples/nova/title.dsl   # then "Play game"
 ```
 
 ---
