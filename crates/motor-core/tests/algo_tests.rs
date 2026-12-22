@@ -806,3 +806,71 @@ mod geometry2d {
         }
     }
 }
+
+// Godot has no tests for triangulate.cpp: the expected triangles are the output of its own code.
+mod triangulate {
+    use super::approx;
+    use glam::{vec2, Vec2};
+    use motor_core::algo::geometry2d::polygon_signed_area;
+    use motor_core::algo::triangulate::triangulate;
+
+    fn poly(points: &[(f32, f32)]) -> Vec<Vec2> {
+        points.iter().map(|&(x, y)| vec2(x, y)).collect()
+    }
+
+    /// `n - 2` counter-clockwise triangles that add up to the polygon's area.
+    fn check_covers(polygon: &[Vec2], triangles: &[[usize; 3]]) {
+        assert_eq!(triangles.len(), polygon.len() - 2);
+        let areas = triangles
+            .iter()
+            .map(|t| polygon_signed_area(&t.map(|i| polygon[i])));
+        assert!(areas.clone().all(|a| a > 0.0));
+        check!(areas.sum(), polygon_signed_area(polygon).abs());
+    }
+
+    #[test]
+    fn convex_either_winding() {
+        let mut square = poly(&[(0., 0.), (4., 0.), (4., 4.), (0., 4.)]);
+        let triangles = triangulate(&square).unwrap();
+        assert_eq!(triangles, [[3, 0, 1], [1, 2, 3]]);
+        check_covers(&square, &triangles);
+
+        square.reverse();
+        let triangles = triangulate(&square).unwrap();
+        assert_eq!(triangles, [[0, 3, 2], [2, 1, 0]]);
+        check_covers(&square, &triangles);
+    }
+
+    #[test]
+    fn concave() {
+        let l = poly(&[(0., 0.), (4., 0.), (4., 1.), (1., 1.), (1., 4.), (0., 4.)]);
+        let triangles = triangulate(&l).unwrap();
+        assert_eq!(triangles, [[0, 1, 2], [3, 4, 5], [0, 2, 3], [3, 5, 0]]);
+        check_covers(&l, &triangles);
+
+        let arrow = poly(&[(0., 0.), (4., 2.), (0., 4.), (1., 2.)]);
+        let triangles = triangulate(&arrow).unwrap();
+        assert_eq!(triangles, [[3, 0, 1], [1, 2, 3]]);
+        check_covers(&arrow, &triangles);
+    }
+
+    #[test]
+    fn aligned_vertices_avoid_flat_triangles_when_possible() {
+        let p = poly(&[(0., 0.), (2., 0.), (4., 0.), (4., 4.), (0., 4.)]);
+        let triangles = triangulate(&p).unwrap();
+        assert_eq!(triangles, [[4, 0, 1], [1, 2, 3], [3, 4, 1]]);
+        check_covers(&p, &triangles);
+
+        // All aligned: only the relaxed round can finish, with flat triangles.
+        let flat = poly(&[(0., 0.), (1., 0.), (2., 0.), (3., 0.)]);
+        assert_eq!(triangulate(&flat).unwrap(), [[0, 3, 2], [2, 1, 0]]);
+    }
+
+    #[test]
+    fn rejects_bad_polygons() {
+        assert_eq!(triangulate(&[]), None);
+        assert_eq!(triangulate(&poly(&[(0., 0.), (1., 0.)])), None);
+        let bowtie = poly(&[(0., 0.), (4., 4.), (4., 0.), (0., 4.)]);
+        assert_eq!(triangulate(&bowtie), None);
+    }
+}

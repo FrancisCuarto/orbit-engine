@@ -5,3 +5,4 @@ pub mod funcs;
 pub mod geometry2d;
 pub mod interp;
 pub mod rng;
+pub mod triangulate;
