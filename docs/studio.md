@@ -22,7 +22,7 @@ Descarga el instalador de tu sistema desde
 
 La primera vez, Studio crea la carpeta **Orbit Engine** en tus documentos: ahí te propone guardar
 tus juegos y ahí tienes los **Ejemplos**, que puedes cambiar sin miedo. Para jugar a la demo, pulsa
-**Abrir…** y elige `Ejemplos/nova/inicio.dsl`. Desinstalar Orbit Engine no borra esa carpeta.
+**Abrir…** y elige `Ejemplos/nova-es/inicio.dsl`. Desinstalar Orbit Engine no borra esa carpeta.
 
 Si compilas el código, abre Studio con `cargo run -p motor-studio -- examples/minigame.dsl`. Si no
 indicas un archivo, Studio abre `scene.dsl` de la carpeta actual o, si no existe, una escena de
@@ -230,10 +230,10 @@ El jugador aparece ahí, y si se cae vuelve ahí.
 Hay un ejemplo de tres escenas en `examples/proyecto/`: un nivel 2D, un nivel 3D visto desde
 arriba al que entras por una puerta, y una pantalla final.
 
-**Nova** (`examples/nova/`) es el juego de demostración completo: un plataformas 2D con
+**Nova** (`examples/nova-es/`) es el juego de demostración completo: un plataformas 2D con
 pixel art, pantalla de título, un nivel largo y un final. Ábrelo con
-`cargo run -p motor-studio -- examples/nova/inicio.dsl` y pulsa **Probar juego**. Ver
-`examples/nova/LEEME.md`.
+`cargo run -p motor-studio -- examples/nova-es/inicio.dsl` y pulsa **Probar juego**. Ver
+`examples/nova-es/LEEME.md`.
 
 ## Guardar y cargar partida
 

@@ -1,0 +1,4 @@
+# Orbit Engine demo "Nova": a 2D platformer in three scenes.
+#   motor-cli run examples/nova-es/proyecto.orbit
+game Nova start=inicio
+keep estrellas hp
