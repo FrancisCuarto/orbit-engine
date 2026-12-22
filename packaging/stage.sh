@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 rm -rf "$out"
 mkdir -p "$out"
 cp -r examples "$out/examples"
-rm -rf "$out/examples/nova/herramientas" # the scripts that draw Nova's art
+rm -rf "$out/examples/nova/tools" # the scripts that draw Nova's art
 cp docs/studio.md "$out/Guia.md"
 cp docs/studio.en.md "$out/Guide.md"
 cp LICENSE "$out/LICENSE.txt"
