@@ -11,8 +11,9 @@ use motor_core::feedback::{INTENT_IR_FILE, PIN_FEEDBACK_FILE};
 use motor_core::logic::format_action;
 use motor_core::project::{check_project, simulate_game, DirSource, ProjectIssue, SceneSource};
 use motor_core::{
-    fmt_f32, get_entity_state, probe_spatial, serialize_dsl_filtered, simulate_with_inputs,
-    status_str, GameStatus, InputScript, RuleAction, SceneMode, SimEvent, World,
+    check_script_actions, fmt_f32, get_entity_state, probe_spatial, serialize_dsl_filtered,
+    simulate_with_inputs, status_str, GameStatus, InputScript, RuleAction, SceneMode, SimEvent,
+    World,
 };
 use serde_json::Value;
 
@@ -44,11 +45,13 @@ pub const MAX_TRIES: usize = 20;
 
 /// `simulate`: play-tests a copy of `world` (the scene never changes). With `tries`, runs each
 /// input script from the same start and returns one short line per try; `status` is then the
-/// first try's. With `src` (the game's folder), `goto` actions move the copy to other scenes.
+/// first try's. With `src` (the game's folder), `goto` moves to other scenes and `save`/`load`
+/// use a fresh in-memory store per try (falling back to `scene` when `world.logic.scene` is unset).
 pub fn simulate(
     world: &World,
     args: &Value,
     src: Option<&dyn SceneSource>,
+    scene: Option<&str>,
 ) -> Result<SimReport, String> {
     let ticks_u64 = args
         .get("ticks")
@@ -77,8 +80,8 @@ pub fn simulate(
             let input = input
                 .as_str()
                 .ok_or_else(|| format!("'tries' item {n} is not a string"))?;
-            let script = parse_script(input).map_err(|e| format!("try{n}: {e}"))?;
-            let mut copy = world.clone();
+            let script = parse_script(input, world).map_err(|e| format!("try{n}: {e}"))?;
+            let mut copy = copy_with_scene(world, scene);
             let events = play(&mut copy, ticks, dt, &script, src);
             first.get_or_insert(copy.status);
             let label = if input.trim().is_empty() {
@@ -92,7 +95,7 @@ pub fn simulate(
                 copy.tick,
                 summarize_events(&events, false),
                 player_states(&copy),
-                unfollowed_goto(&copy)
+                unfollowed(&copy)
             ));
         }
         return Ok(SimReport {
@@ -103,10 +106,10 @@ pub fn simulate(
     }
 
     let script = match args.get("inputs").and_then(Value::as_str) {
-        Some(src) => parse_script(src)?,
+        Some(src) => parse_script(src, world)?,
         None => InputScript::default(),
     };
-    let mut copy = world.clone();
+    let mut copy = copy_with_scene(world, scene);
     let events = play(&mut copy, ticks, dt, &script, src);
     Ok(SimReport {
         status: copy.status,
@@ -115,9 +118,17 @@ pub fn simulate(
             "{}{}{}",
             format_sim_summary(&copy, ticks, dt, &events),
             player_states(&copy),
-            unfollowed_goto(&copy)
+            unfollowed(&copy)
         ),
     })
+}
+
+fn copy_with_scene(world: &World, scene: Option<&str>) -> World {
+    let mut copy = world.clone();
+    if copy.logic.scene.is_none() {
+        copy.logic.scene = scene.map(str::to_string);
+    }
+    copy
 }
 
 fn play(
@@ -133,18 +144,30 @@ fn play(
     }
 }
 
-/// A `goto` that could not happen because the host has no folder for the game.
-fn unfollowed_goto(world: &World) -> String {
-    match &world.logic.goto {
-        Some(g) => format!(
-            "; {} not followed: save the scene in the game's folder first",
-            format_action(&RuleAction::Goto {
-                scene: g.scene.clone(),
-                at: g.at.clone(),
-            })
-        ),
-        None => String::new(),
+/// Requests that could not happen because the host has no folder for the game.
+fn unfollowed(world: &World) -> String {
+    let mut actions = Vec::new();
+    if let Some(g) = &world.logic.goto {
+        actions.push(RuleAction::Goto {
+            scene: g.scene.clone(),
+            at: g.at.clone(),
+        });
     }
+    if let Some(slot) = &world.logic.save {
+        actions.push(RuleAction::Save(slot.clone()));
+    }
+    if let Some(slot) = &world.logic.load {
+        actions.push(RuleAction::Load(slot.clone()));
+    }
+    actions
+        .iter()
+        .map(|a| {
+            format!(
+                "; {} not followed: save the scene in the game's folder first",
+                format_action(a)
+            )
+        })
+        .collect()
 }
 
 /// One line about the game the folder belongs to, for `load_scene`; `None` without a
@@ -177,8 +200,11 @@ fn issue_text(i: &ProjectIssue) -> String {
     }
 }
 
-fn parse_script(src: &str) -> Result<InputScript, String> {
-    InputScript::parse(src).map_err(|e| format!("inputs error: {e}"))
+/// Parses an input script and checks its actions against the scene it starts in.
+fn parse_script(src: &str, world: &World) -> Result<InputScript, String> {
+    let script = InputScript::parse(src).map_err(|e| format!("inputs error: {e}"))?;
+    check_script_actions(world, &script).map_err(|e| format!("inputs error: {e}"))?;
+    Ok(script)
 }
 
 /// `; end: <id> pos=(x,y[,z]) grounded=..` for each player-controlled entity.
@@ -309,6 +335,17 @@ fn summarize_events(events: &[SimEvent], overlaps: bool) -> String {
             SimEvent::Dead { entity } => format!("dead({entity})"),
             SimEvent::ActionFailed { rule, msg } => format!("failed({rule}: {msg})"),
             SimEvent::SceneChanged { scene } => format!("scene({scene})"),
+            SimEvent::GameSaved { slot } => format!("saved({slot})"),
+            SimEvent::GameLoaded {
+                slot,
+                scene,
+                skipped: 0,
+            } => format!("loaded({slot} {scene})"),
+            SimEvent::GameLoaded {
+                slot,
+                scene,
+                skipped,
+            } => format!("loaded({slot} {scene} skipped={skipped})"),
         };
         *counts.entry(key).or_insert(0) += 1;
     }

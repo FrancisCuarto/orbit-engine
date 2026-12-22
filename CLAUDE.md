@@ -18,6 +18,7 @@ server) and for people who don't program (Orbit Engine Studio, a desktop editor 
 | `crates/motor-agent` | Headless AI assistant runtime: Anthropic & OpenAI-compatible providers, SSE streaming, retries, tool loop. |
 | `crates/motor-cli` | `motor-cli run` (headless play-test) and `motor-cli mcp` (stdio MCP server, tools in `src/mcp.rs`). |
 | `crates/motor-studio` | Studio: winit 0.30 + egui 0.31. Tabs Escena / Elementos / Ideas / Agentes / Ayuda, plus the assistant panel (`src/assistant/`). |
+| `auto/` | Automatic nightly development (Python, stdlib only): plans with Claude, implements with agy, merges into `develop`, writes reports for the Telegram bot. Tests: `python3 -m unittest discover -s auto/tests -t auto`. |
 
 ## Commands
 
@@ -84,6 +85,47 @@ really ran when you touch rendering.
 
 - `feature/*`, `fix/*` or `docs/*` branches from `develop`; PR into `develop`; then
   `develop` → `stage` → `main`. Never commit directly to `develop`, `stage` or `main`.
-- Merging and promotions need the repository owner's OK.
+- Merging and promotions need the repository owner's OK, except the automatic merges into
+  `develop` made by `auto/` (see `auto/README.md`) and by the skill `review-merge-pr`
+  (Godot ports, the weekly audit and the hourly Orca automation "Desarrollo continuo de Orbit
+  Engine", skill `develop-orbit-feature`, which only runs while `scripts/orca-quota.sh` reports
+  more than 50% left and no `pausa` issue is open); `stage` and `main` always need it.
 - Conventional commit subjects: `feat(studio): …`, `fix(core): …`, `docs: …`.
 - Designs and implementation plans go in `docs/superpowers/specs/` and `docs/superpowers/plans/`.
+
+## Agent tools (every token counts)
+
+- **graphify first.** Ask the graph before any grep or source read; read only the lines it
+  points to. Engine graph: `graphify-out/` (from the repo root). Godot graph: run the same
+  commands from `third_party/godot/`. Precise lookups: `graphify def|callers|callees|tests|outline
+  NAME`; broad ones: `graphify query "<question>"`, `explain`, `path`, `section "<heading>"`.
+  `graphify-out/` is not committed: if `graph.json` is missing, run `graphify update .`
+  (AST only, no LLM cost); the Godot graph comes from `scripts/godot-ref.sh`.
+  Git hooks keep the engine graph current after commits and checkouts.
+- **ponytail `full`**: does it need to exist, is it already in the repo, does std/glam/an
+  installed crate give it? Only then new code. Reuse, don't duplicate.
+- **ctx7** for external library docs (skill `find-docs`):
+  `npx ctx7@latest library <name> "<question>"` → `npx ctx7@latest docs <id> "<question>"`.
+  Never guess an API.
+- **Agent Skills** live in `.claude/skills/<name>/SKILL.md` (agentskills.io format; also
+  visible as `.agents/skills/`). If you repeat a procedure twice, propose making it a skill.
+
+## Porting from Godot
+
+- `third_party/godot/` is a read-only reference, pinned to a stable tag (submodule; set up
+  with `bash scripts/godot-ref.sh`). The backlog is `PORTING.md`; skill `port-godot-feature`
+  ports one task per run, one PR (into `develop`) per task, merged by `review-merge-pr` after
+  an independent subagent review and green CI. Label `godot-port-blocked` (open PR or issue) = needs a human; it pauses porting.
+- Port small, self-contained algorithms, never subsystems. Adapt, don't translate: no
+  Object/ClassDB, Variant, signals, Ref or bindings; plain Rust types and glam. Keep it
+  deterministic (no HashMap iteration order, no clocks, seeded randomness only).
+- Ported algorithms go in `crates/motor-core/src/algo/<name>.rs` as pure functions/types
+  (no GPU, no DSL changes) with their tests in `crates/motor-core/tests/algo_tests.rs`.
+  Wiring them into the DSL, Studio and tools is the job of the roadmap feature that needs them.
+- Every ported file starts with
+  `// Adapted from Godot Engine (MIT): <original path>. See LICENSES/godot-LICENSE.txt`
+  (plus the extra notice in `LICENSES/` when the task names one).
+- Nothing from `third_party/godot/thirdparty/` unless its licence notice is already in `LICENSES/`.
+- Automated port runs must not touch `CLAUDE.md`, `AGENTS.md`, `.gitmodules`, `.claude/`, `.agents/`,
+  `scripts/`, `.github/`, `auto/`, `LICENSES/` or `third_party/`, nor delete or weaken tests.
+  If one of those needs a change, say so in the PR.

@@ -83,7 +83,22 @@ pub(crate) fn run_logic(world: &mut World) {
             b: b.clone(),
         });
     }
-    let act_pressed = world.input.act && !world.logic.prev_act;
+    let pressed =
+        |action: &str| world.input.is_held(action) && !world.logic.prev_held.contains(action);
+    let act_pressed = pressed("interact");
+    let new_presses: Vec<String> = world
+        .input
+        .held
+        .iter()
+        .filter(|a| pressed(a))
+        .cloned()
+        .collect();
+    // `self` of a `press(...)` rule is the player: the first entity with a controller.
+    let player = world
+        .entities
+        .iter()
+        .find(|e| e.controller.is_some())
+        .map(|e| e.id.clone());
     let legacy: Vec<(RuleEvent, Ctx)> = world
         .events
         .iter()
@@ -125,6 +140,10 @@ pub(crate) fn run_logic(world: &mut World) {
                 })
                 .collect(),
             RuleEvent::Interact(sa, sb) if act_pressed => interactions(world, sa, sb),
+            RuleEvent::Press(action) if new_presses.contains(action) => vec![Ctx {
+                this: player.clone(),
+                other: None,
+            }],
             RuleEvent::Goal | RuleEvent::Hazard | RuleEvent::Oob => legacy
                 .iter()
                 .filter(|(ev, _)| *ev == rule.event)
@@ -191,7 +210,7 @@ pub(crate) fn run_logic(world: &mut World) {
         .into_iter()
         .filter(|(a, b)| world.get_entity(a).is_some() && world.get_entity(b).is_some())
         .collect();
-    world.logic.prev_act = world.input.act;
+    world.logic.prev_held = world.input.held.clone();
 }
 
 fn ctx(this: &str, other: &str) -> Ctx {
@@ -409,6 +428,13 @@ fn run_action(world: &mut World, action: &RuleAction, c: &Ctx, t: &mut Tick) -> 
                 scene: scene.clone(),
                 at: at.clone(),
             });
+        }
+        // Save and load requests are handled after the tick by the runner.
+        RuleAction::Save(slot) => {
+            world.logic.save = Some(slot.clone());
+        }
+        RuleAction::Load(slot) => {
+            world.logic.load = Some(slot.clone());
         }
     }
     Ok(())

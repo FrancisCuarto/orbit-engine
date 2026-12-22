@@ -1,0 +1,1 @@
+0-405:right,406-415:right+jump,416-899:right

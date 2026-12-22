@@ -4,8 +4,12 @@
 
 use egui::RichText;
 use motor_core::logic::{cmp_op_str, format_event, format_selector, format_target};
-use motor_core::{fmt_f32, CmpOp, Rule, RuleAction, RuleEvent, Selector, Target, World};
+use motor_core::{
+    effective_bindings, fmt_f32, validate_slot, CmpOp, Rule, RuleAction, RuleEvent, Selector,
+    Target, World, DEFAULT_SLOT,
+};
 
+use crate::controls::action_label;
 use crate::edit::EditSession;
 use crate::patches::{rule_remove, var_line, var_remove};
 use crate::widgets::{classify, Change};
@@ -52,6 +56,7 @@ fn event_sentence(e: &RuleEvent) -> String {
         RuleEvent::Goal => "Al tocar la meta".to_string(),
         RuleEvent::Hazard => "Al tocar un peligro".to_string(),
         RuleEvent::Oob => "Al caerse".to_string(),
+        RuleEvent::Press(a) => format!("Al pulsar {}", action_label(a)),
     }
 }
 
@@ -80,6 +85,10 @@ fn action_sentence(a: &RuleAction) -> String {
             scene,
             at: Some(at),
         } => format!("ir a la escena {scene} (en {at})"),
+        RuleAction::Save(slot) if slot == DEFAULT_SLOT => "guardar la partida".to_string(),
+        RuleAction::Save(slot) => format!("guardar la partida en la ranura {slot}"),
+        RuleAction::Load(slot) if slot == DEFAULT_SLOT => "cargar la partida".to_string(),
+        RuleAction::Load(slot) => format!("cargar la partida de la ranura {slot}"),
     }
 }
 
@@ -122,12 +131,14 @@ enum EventKind {
     Goal,
     Hazard,
     Oob,
+    Press,
 }
 
-const EVENT_KINDS: [(EventKind, &str); 10] = [
+const EVENT_KINDS: [(EventKind, &str); 11] = [
     (EventKind::Start, "Al empezar"),
     (EventKind::Touch, "Cuando algo toque algo"),
     (EventKind::Interact, "Cuando alguien interactúe (tecla E)"),
+    (EventKind::Press, "Al pulsar un control (saltar, atacar…)"),
     (EventKind::Var, "Cuando una variable llegue a un valor"),
     (EventKind::Timer, "A los … segundos"),
     (EventKind::Every, "Cada … segundos"),
@@ -150,9 +161,11 @@ enum ActionKind {
     Hurt,
     Heal,
     Goto,
+    Save,
+    Load,
 }
 
-const ACTION_KINDS: [(ActionKind, &str); 11] = [
+const ACTION_KINDS: [(ActionKind, &str); 13] = [
     (ActionKind::Win, "ganar"),
     (ActionKind::Lose, "perder"),
     (ActionKind::Respawn, "volver al inicio"),
@@ -164,6 +177,8 @@ const ACTION_KINDS: [(ActionKind, &str); 11] = [
     (ActionKind::Heal, "dar vida"),
     (ActionKind::Patch, "cambiar algo"),
     (ActionKind::Goto, "ir a otra escena"),
+    (ActionKind::Save, "guardar la partida"),
+    (ActionKind::Load, "cargar la partida"),
 ];
 
 #[derive(Debug, Clone)]
@@ -177,6 +192,8 @@ struct ActionDraft {
     /// `goto`: the scene and the optional entry entity.
     scene: String,
     at: String,
+    /// `save` / `load`: optional slot (empty means the default slot `"1"`).
+    slot: String,
 }
 
 impl ActionDraft {
@@ -198,6 +215,7 @@ impl ActionDraft {
             changes: String::new(),
             scene: String::new(),
             at: String::new(),
+            slot: String::new(),
         }
     }
 
@@ -253,6 +271,18 @@ impl ActionDraft {
                 d.kind = ActionKind::Goto;
                 d.scene = scene.clone();
                 d.at = at.clone().unwrap_or_default();
+            }
+            RuleAction::Save(slot) | RuleAction::Load(slot) => {
+                d.kind = if matches!(a, RuleAction::Save(..)) {
+                    ActionKind::Save
+                } else {
+                    ActionKind::Load
+                };
+                d.slot = if slot == DEFAULT_SLOT {
+                    String::new()
+                } else {
+                    slot.clone()
+                };
             }
         }
         d
@@ -312,6 +342,22 @@ impl ActionDraft {
                     at => format!("goto({scene} at={at})"),
                 }
             }
+            ActionKind::Save | ActionKind::Load => {
+                let verb = if self.kind == ActionKind::Save {
+                    "save"
+                } else {
+                    "load"
+                };
+                let slot = self.slot.trim();
+                if slot.is_empty() || slot == DEFAULT_SLOT {
+                    verb.to_string()
+                } else {
+                    validate_slot(slot).map_err(|_| {
+                        "La ranura solo puede tener entre 1 y 32 letras sin acentos, números, _ o - (sin espacios)".to_string()
+                    })?;
+                    format!("{verb}({slot})")
+                }
+            }
         })
     }
 }
@@ -327,6 +373,8 @@ struct Draft {
     op: CmpOp,
     value: f32,
     seconds: f32,
+    /// The input action of `press(...)`.
+    action: String,
     actions: Vec<ActionDraft>,
 }
 
@@ -345,6 +393,7 @@ impl Draft {
             op: CmpOp::Ge,
             value: 1.0,
             seconds: 1.0,
+            action: "attack".to_string(),
             actions: vec![ActionDraft::new(world)],
         }
     }
@@ -384,6 +433,10 @@ impl Draft {
             RuleEvent::Goal => EventKind::Goal,
             RuleEvent::Hazard => EventKind::Hazard,
             RuleEvent::Oob => EventKind::Oob,
+            RuleEvent::Press(a) => {
+                d.action = a.clone();
+                EventKind::Press
+            }
         };
         d.actions = rule
             .actions
@@ -427,6 +480,7 @@ impl Draft {
             EventKind::Goal => "goal".to_string(),
             EventKind::Hazard => "hazard".to_string(),
             EventKind::Oob => "oob".to_string(),
+            EventKind::Press => format!("press({})", self.action),
         })
     }
 
@@ -574,6 +628,19 @@ fn draft_editor(
                     ui.add(egui::DragValue::new(&mut draft.value).speed(0.1));
                 });
             }
+            EventKind::Press => {
+                ui.horizontal(|ui| {
+                    ui.label("Control");
+                    egui::ComboBox::from_id_salt("rule_press")
+                        .selected_text(action_label(&draft.action))
+                        .show_ui(ui, |ui| {
+                            for (action, _) in effective_bindings(world) {
+                                let label = action_label(&action);
+                                ui.selectable_value(&mut draft.action, action, label);
+                            }
+                        });
+                });
+            }
             EventKind::Timer | EventKind::Every => {
                 ui.horizontal(|ui| {
                     ui.add(
@@ -649,6 +716,16 @@ fn draft_editor(
                         )
                         .on_hover_text(
                             "Opcional: el nombre de algo de la otra escena (por ejemplo, una puerta). El jugador aparece ahí.",
+                        );
+                    }
+                    ActionKind::Save | ActionKind::Load => {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut a.slot)
+                                .hint_text("ranura (opcional)")
+                                .desired_width(110.0),
+                        )
+                        .on_hover_text(
+                            "Vacío: usa la ranura 1. Puedes escribir otro nombre (por ejemplo, 2 o auto).",
                         );
                     }
                     ActionKind::Win | ActionKind::Lose => {}
@@ -834,6 +911,10 @@ mod tests {
             "Cuando monedas ≥ 5: cambiar puerta (-col)"
         );
         assert_eq!(
+            sentence(&rule("on press(jump) -> add(monedas 1)")),
+            "Al pulsar saltar: sumar 1 a monedas"
+        );
+        assert_eq!(
             sentence(&rule("on dead(heroe1) -> lose")),
             "Cuando heroe1 se quede sin vida: perder"
         );
@@ -850,6 +931,39 @@ mod tests {
             sentence(&rule("on goal -> goto(fin)")),
             "Al tocar la meta: ir a la escena fin"
         );
+        assert_eq!(
+            sentence(&rule("on goal -> save")),
+            "Al tocar la meta: guardar la partida"
+        );
+        assert_eq!(
+            sentence(&rule("on goal -> save(2)")),
+            "Al tocar la meta: guardar la partida en la ranura 2"
+        );
+        assert_eq!(
+            sentence(&rule("on oob -> load")),
+            "Al caerse: cargar la partida"
+        );
+        assert_eq!(
+            sentence(&rule("on interact(:heroe puerta) -> load(auto)")),
+            "Cuando un heroe interactúe con puerta: cargar la partida de la ranura auto"
+        );
+    }
+
+    #[test]
+    fn save_load_draft_roundtrip() {
+        let world = parse_dsl(BASE).unwrap();
+        let mut draft = ActionDraft::from_action(&RuleAction::Save("2".into()), &world);
+        assert_eq!(draft.to_dsl().unwrap(), "save(2)");
+        draft.slot.clear();
+        assert_eq!(draft.to_dsl().unwrap(), "save");
+
+        let mut load = ActionDraft::from_action(&RuleAction::Load("auto".into()), &world);
+        assert_eq!(load.to_dsl().unwrap(), "load(auto)");
+        load.slot.clear();
+        assert_eq!(load.to_dsl().unwrap(), "load");
+
+        load.slot = "../x".to_string();
+        assert!(load.to_dsl().is_err());
     }
 
     #[test]
@@ -911,6 +1025,10 @@ mod tests {
             "on oob -> respawn(self)",
             "on goal -> goto(nivel2)",
             "on interact(:heroe puerta) -> goto(nivel2 at=puerta)",
+            "on press(attack) -> add(monedas 1)",
+            "on goal -> save",
+            "on start -> save(2), load(auto)",
+            "on oob -> load",
         ] {
             let r = rule(line);
             let draft = Draft::from_rule(&r, &world);

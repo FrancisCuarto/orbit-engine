@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use glam::{EulerRot, Mat3, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 
@@ -146,6 +148,18 @@ pub struct Sprite {
     pub frames: u32,
     /// Animation speed in frames per second (> 0).
     pub fps: f32,
+    /// Repeat the image (one frame) instead of stretching it: each copy is this many world
+    /// units wide, keeping the frame's proportions (`tile` = 1, `tile=4`). 0 = not tiled.
+    #[serde(default)]
+    pub tile: f32,
+    /// 2D scroll factor in `0..=2` (`parallax=F`): 1 moves with the world, 0 stays with the
+    /// camera, in between is a far background, above 1 a near foreground. Only the look.
+    #[serde(default = "default_parallax")]
+    pub parallax: f32,
+}
+
+fn default_parallax() -> f32 {
+    1.0
 }
 
 impl Sprite {
@@ -157,6 +171,8 @@ impl Sprite {
             file: file.into(),
             frames: 1,
             fps: Self::DEFAULT_FPS,
+            tile: 0.0,
+            parallax: 1.0,
         }
     }
 }
@@ -306,24 +322,33 @@ pub struct Library {
     pub removed: Vec<String>,
 }
 
-/// Player input sampled once per tick. Not part of the DSL; set by Studio or `simulate`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+/// An `input <action>=<key>,<key>…` line: the keys, mouse and gamepad buttons of an action.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InputBinding {
+    pub action: String,
+    pub keys: Vec<String>,
+}
+
+/// Player input sampled once per tick: the input actions held down (`left`, `jump`, `dash`…).
+/// Not part of the DSL; set by Studio or `simulate`. Ordered, so runs replay the same.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct InputState {
-    pub left: bool,
-    pub right: bool,
-    /// Towards -Z in 3D (ignored in 2D).
-    pub forward: bool,
-    /// Towards +Z in 3D (ignored in 2D).
-    pub back: bool,
-    pub jump: bool,
-    /// The "interact" action (E in Studio, `act` in input scripts).
     #[serde(default)]
-    pub act: bool,
+    pub held: BTreeSet<String>,
 }
 
 impl InputState {
+    /// Marks `action` as held this tick.
+    pub fn press(&mut self, action: &str) {
+        self.held.insert(action.to_string());
+    }
+
+    pub fn is_held(&self, action: &str) -> bool {
+        self.held.contains(action)
+    }
+
     pub fn is_idle(&self) -> bool {
-        *self == InputState::default()
+        self.held.is_empty()
     }
 }
 
@@ -368,6 +393,8 @@ pub enum RuleEvent {
     /// Every this many seconds.
     Every(f32),
     Dead(Selector),
+    /// The tick an input action goes from released to held.
+    Press(String),
 }
 
 /// The entity an action works on: the event's `self`, its `other`, or a fixed id.
@@ -404,6 +431,10 @@ pub enum RuleAction {
         scene: String,
         at: Option<String>,
     },
+    /// `save` (slot `"1"`) or `save(<slot>)`: after this tick, save the game to `<slot>`.
+    Save(String),
+    /// `load` (slot `"1"`) or `load(<slot>)`: after this tick, load the game from `<slot>`.
+    Load(String),
 }
 
 /// `on <event> -> <action>, <action>…`. At most one rule per event.
@@ -472,11 +503,21 @@ pub enum SimEvent {
     Dead {
         entity: String,
     },
-    /// A rule action could not run (the rule is named by its event).
     /// The game moved to another scene (`goto`).
     SceneChanged {
         scene: String,
     },
+    /// The game was saved to `slot` (`save` or project `autosave`).
+    GameSaved {
+        slot: String,
+    },
+    /// The game was loaded from `slot` into `scene` (`load`).
+    GameLoaded {
+        slot: String,
+        scene: String,
+        skipped: u32,
+    },
+    /// A rule action could not run (the rule is named by its event or action).
     ActionFailed {
         rule: String,
         msg: String,
@@ -490,8 +531,9 @@ pub struct LogicState {
     pub touching: Vec<(String, String)>,
     /// Last value of each `var(...)` condition, keyed by its event text.
     pub conds: Vec<(String, bool)>,
-    /// Whether `act` was held on the last tick.
-    pub prev_act: bool,
+    /// The input actions held on the last tick, to notice new presses.
+    #[serde(default)]
+    pub prev_held: BTreeSet<String>,
     /// Entities that ran out of health too late in a tick for `dead` rules; handled next tick.
     pub pending_dead: Vec<String>,
     /// Scene change asked for by a `goto` action this tick (the last one wins).
@@ -503,6 +545,15 @@ pub struct LogicState {
     /// The player's kept health, when the current scene's player has no `+hp`.
     #[serde(default)]
     pub carried_hp: Option<u32>,
+    /// Current scene name (file stem, without `.dsl`), set by the runner or client.
+    #[serde(default)]
+    pub scene: Option<String>,
+    /// Save slot requested by a `save` action this tick (the last one wins).
+    #[serde(default)]
+    pub save: Option<String>,
+    /// Save slot requested by a `load` action this tick (the last one wins).
+    #[serde(default)]
+    pub load: Option<String>,
 }
 
 /// A pending `goto(<scene>[ at=<id>])`.
@@ -524,6 +575,10 @@ pub struct World {
     /// The shared elements file (`use` line), if the scene has one.
     #[serde(default)]
     pub library: Option<Library>,
+    /// `input` lines (action bindings), in file order. Built-in actions not listed keep
+    /// their default keys.
+    #[serde(default)]
+    pub inputs: Vec<InputBinding>,
     pub entities: Vec<Entity>,
     pub tick: u64,
     pub events: Vec<SimEvent>,

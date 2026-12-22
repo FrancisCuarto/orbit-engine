@@ -3,11 +3,12 @@
 
 use std::path::Path;
 
-use egui::{Color32, RichText};
+use egui::RichText;
 use glam::Vec3;
 use motor_core::{has_overrides, Entity, Patrol, Shape};
 
 use crate::asset_library::AssetInfo;
+use crate::controls::Pressed;
 use crate::edit::EditSession;
 use crate::patches::{
     color_patch, component_patch, delete_patch, fit_body_patch, hp_patch, instance_patch,
@@ -17,6 +18,7 @@ use crate::patches::{
 use crate::pin_feedback::PinFeedback;
 use crate::project_panel::{FolderView, ProjectAction};
 use crate::templates::{next_free_id, EntityTemplate};
+use crate::theme;
 use crate::widgets::{
     behavior_editor, classify, model_editor, shape_editor, sprite_editor, tag_list_editor,
     vec3_editor, Change,
@@ -34,6 +36,10 @@ pub struct PanelEnv<'a> {
     pub folder: Option<&'a FolderView>,
     /// The open scene's name (its file name without `.dsl`).
     pub current: Option<&'a str>,
+    /// Keys and buttons down now, for "＋" in Controles.
+    pub pressed: &'a Pressed,
+    /// Saved game slots currently stored for this game.
+    pub saved: &'a [String],
 }
 
 /// Side panel content for the Escena tab. Returns the element to show when the user asks to
@@ -62,8 +68,16 @@ pub fn ui(
             let scenes = env.folder.map_or(&[][..], |f| &f.scenes[..]);
             crate::rules_panel::ui(ui, session, status, scenes);
             ui.separator();
-            *project =
-                crate::project_panel::ui(ui, session.world(), env.folder, env.current, status);
+            crate::controls_panel::ui(ui, session, status, env.pressed);
+            ui.separator();
+            *project = crate::project_panel::ui(
+                ui,
+                session.world(),
+                env.folder,
+                env.current,
+                env.saved,
+                status,
+            );
             show_element
         })
         .inner
@@ -205,10 +219,7 @@ fn inspector(
         ui.weak(shape_name(&entity.shape));
     });
     if !session.can_edit() {
-        ui.colored_label(
-            Color32::from_rgb(240, 190, 80),
-            "Pulsa ⟲ Reset para editar.",
-        );
+        ui.colored_label(theme::WARNING, "Pulsa ⟲ Reset para editar.");
     }
 
     let mut edits: Vec<(Change, String)> = Vec::new();
@@ -407,7 +418,7 @@ fn inspector(
 
         ui.add_space(4.0);
         if ui
-            .button(RichText::new("🗑 Borrar entidad").color(Color32::from_rgb(240, 110, 100)))
+            .button(RichText::new("🗑 Borrar entidad").color(theme::DANGER))
             .clicked()
         {
             delete = true;

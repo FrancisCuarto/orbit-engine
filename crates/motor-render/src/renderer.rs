@@ -11,7 +11,9 @@ use wgpu::util::DeviceExt;
 use crate::camera::Camera;
 use crate::mesh::{create_box, create_circle, create_rect, create_sphere, Vertex};
 use crate::models::{fit_matrix, ModelCache};
-use crate::sprite::{sprite_frame, sprite_quad_size, sprite_uv_rect};
+use crate::sprite::{
+    blink_hidden, entity_frame, parallax_offset, sprite_quad_size, sprite_uv_rect, tile_repeats,
+};
 use crate::textures::TextureCache;
 
 /// How much the selected entity is mixed towards white.
@@ -515,14 +517,29 @@ impl MotorRenderer {
                 (None, Shape::Rect { size }) => Vec3::new(size.x, size.y, 1.0),
                 (None, Shape::Circle { radius }) => Vec3::new(radius, radius, 1.0),
             };
-            let model = Mat4::from_scale_rotation_translation(t.scale * shape_scale, rot, t.pos);
+            if entity.hp.is_some_and(|h| blink_hidden(h.invuln)) {
+                continue;
+            }
+            let mut pos = t.pos;
+            if let (Some(s), SceneMode::D2) = (sprite, world.config.mode) {
+                pos += parallax_offset(camera.pan, s.parallax).extend(0.0);
+            }
+            let model = Mat4::from_scale_rotation_translation(t.scale * shape_scale, rot, pos);
             let uv_rect = match sprite {
                 Some(s) => sprite_uv_rect(
-                    sprite_frame(world.tick, s.fps, s.frames),
+                    entity_frame(entity, world.tick, s.fps, s.frames),
                     s.frames,
                     entity.facing_left,
                 ),
                 None => [0.0, 0.0, 1.0, 1.0],
+            };
+            let repeats = match sprite {
+                Some(s) => {
+                    let [w, h] = self.textures.size(&s.file).unwrap_or([1, 1]);
+                    let frame_px = [w / s.frames.max(1), h];
+                    tile_repeats(s.tile, frame_px, (t.scale * shape_scale).truncate())
+                }
+                None => [0.0, 0.0],
             };
             let mesh = match (sprite, entity.shape) {
                 (Some(_), _) => MeshKey::Rect,
@@ -542,7 +559,12 @@ impl MotorRenderer {
                     model: model.to_cols_array_2d(),
                     color: entity.color,
                     uv_rect,
-                    flags: [f32::from(u8::from(sprite.is_some())), highlight, 0.0, 0.0],
+                    flags: [
+                        f32::from(u8::from(sprite.is_some())),
+                        highlight,
+                        repeats[0],
+                        repeats[1],
+                    ],
                 },
             ));
         }

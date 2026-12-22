@@ -34,7 +34,7 @@ A copy of an element (§3c) uses `e <id> :<element> at(...)` instead and may lea
 - `rot(x,y,z)` — Euler rotation in degrees, XYZ order (default `0,0,0`). Physics uses the
   axis-aligned box that encloses the rotated shape (no oriented collisions).
 - `col(#rrggbb)` — Albedo hex color (default `#cccccc`). With an image it is only the fallback.
-- `img(<file>.png [frames=N] [fps=F])` — Draw a PNG instead of the flat color (see §3d).
+- `img(<file>.png [frames=N] [fps=F] [tile[=W]] [parallax=P])` — Draw a PNG instead of the flat color (see §3d).
 - `mdl(<file>.glb [fit=contain|stretch|none])` — Draw a 3D model over the shape (see §3g).
 
 ### Components (`+...`)
@@ -76,7 +76,8 @@ an id.
 | --- | --- | --- |
 | `start` | on the first tick | — |
 | `touch(A B)` | when A and B **start** touching (boxes overlap or are ≤ 0.02 apart) | A / B |
-| `interact(A B)` | when the `act` key is pressed with A within 1 unit (box to box) of B | A / B |
+| `interact(A B)` | when the `interact` action is pressed with A within 1 unit (box to box) of B | A / B |
+| `press(action)` | the tick an input action goes from released to held (see §3i) | the player (first `+ctrl_basic` entity) / — |
 | `var(<v><op><n>)`, op `< <= > >= == !=` | when the condition **becomes** true | — |
 | `timer(s)` / `every(s)` | once at `s` seconds / every `s` seconds (`round(s×60)` ticks) | — |
 | `dead(A)` | when A's health reaches 0 | A |
@@ -94,6 +95,8 @@ an id.
 | `hurt(x [n])` | take `n` (default 1) health unless invulnerable; 1 s invulnerability |
 | `heal(x [n])` | give `n` (default 1) health, up to the maximum |
 | `goto(scene [at=id])` | after this tick, the game moves to another scene of its folder (§3e) |
+| `save`, `save(<slot>)` | after this tick, save the game to `<slot>` (default `1`, written `save`; last one in a tick wins; §3h) |
+| `load`, `load(<slot>)` | after this tick, load the game from `<slot>` (default `1`, written `load`; last one in a tick wins; §3h) |
 
 An action that cannot run in the game (e.g. the entity was destroyed) is skipped and reported
 as `failed(<event>: <reason>)`; the game goes on.
@@ -147,7 +150,7 @@ The scene file is written in this order: `scene`, `use` (§3f), `var`, `def` lin
 
 ## 3d. Images (`img`)
 ```text
-img(<file>.png [frames=N] [fps=F])
+img(<file>.png [frames=N] [fps=F] [tile[=W]] [parallax=P])
 ```
 - `<file>` is a path relative to the scene's `assets/` folder (for `levels/one.dsl` that is
   `levels/assets/`). Subfolders are allowed (`img(enemies/bat.png)`).
@@ -161,6 +164,20 @@ img(<file>.png [frames=N] [fps=F])
   (a 16×16 frame → `@rect(1,1)`). It is drawn with nearest filtering (crisp pixel art),
   unlit, and flipped horizontally when the entity faces left (controller input or patrol
   direction). Pixels with alpha below 0.5 are transparent.
+- `tile` repeats the frame instead of stretching it: each copy is `W` units wide (`tile` alone
+  = 1) and keeps the frame's proportions, starting at the shape's top-left corner. A 32×16
+  grass strip with `tile=2` covers `@rect(20,1)` with ten 2×1 copies; a 256×160 mountain range
+  with `tile=16` is 16×10 units per copy. Written `tile` when `W` is 1.
+- `parallax=P` (`0` to `2`, default `1`, 2D only) makes the image a scrolling layer: it is
+  drawn moved by `(1 − P) ×` the camera position, so `P < 1` is a far background that scrolls
+  slower, `0` stays fixed on screen (a sky) and `P > 1` is a near foreground. Only the look
+  moves: physics, rules and picking use the entity's own position. Put layers behind with a
+  negative `z` (`at(x,y,-8)`): in 2D a bigger `z` is drawn in front.
+- **Walking animation.** A `+dyn +ctrl_basic` entity animates only while it walks. With 3 or
+  more frames, frame 0 is standing still, the last frame is in the air and the frames in
+  between are the walk cycle; with 2 frames it stands on frame 0. Everything else loops its
+  whole strip.
+- An entity with `+hp` blinks while it is invulnerable after a hit.
 - If the file is missing or is not a valid PNG, the entity is drawn with its shape and color
   and the renderer reports the file as missing. Physics never depends on the image.
 
@@ -180,13 +197,15 @@ folder's `assets/`. Each scene still opens and plays on its own.
   where it is and reports `failed(goto(nivel2): <reason>)`.
 
 The optional **project file** `proyecto.orbit`, in the same folder, names the game, its first
-scene and what carries over from one scene to the next:
+scene, whether to autosave on scene changes, and what carries over from one scene to the next:
 ```text
 # comments start with #
-game La_isla_del_faro start=nivel1
+game La_isla_del_faro start=nivel1 autosave
 keep monedas hp
 ```
-- `game <name> start=<scene>`: required, once. Use `_` instead of spaces in the name.
+- `game <name> start=<scene> [autosave]`: required, once. Use `_` instead of spaces in the
+  name. Optional `autosave` saves the game to slot `auto` after every scene change (omitted on
+  serialization when off).
 - `keep <name>...`: variables whose value passes to the next scene (clamped to its `max`);
   `hp` is the health of the player (`+ctrl_basic` with `+hp`). A kept variable the next scene
   does not declare waits for the next scene that does. Without `keep`, every scene starts from
@@ -244,6 +263,105 @@ mdl(<file>.glb [fit=contain|stretch|none])
   the entity falls back to its image or color and the renderer reports the file as missing.
 - Probes show ` mdl=<file>`.
 
+## 3h. Saved Games
+Saved games use a line-oriented text format in the same style as the scene DSL, storing only
+what changed from the scene file so loading restores the exact running `World`:
+```text
+orbit-save 1
+scene nivel1
+tick 1834
+var monedas=3
+carry llaves=1
+gone moneda_1 moneda_3
+e moneda_4 :moneda at(2,1)
+s heroe pos(4.2500005,1.4,0) vel(0,-0.16349998,0) ground=1 hp=2 inv=31 face=left
+s plat1 pos(3.1,2,0) pat=0.53125,back
+touch heroe suelo
+cond 1 var(monedas>=5)
+held interact
+```
+
+- **Slot names** are 1 to 32 ASCII letters, digits, `_` or `-` (no folders or spaces). Default
+  slot is `1`; `auto` is used for autosaves.
+- Blank lines and `#` comments are ignored. Default values (unchanged from the scene) are
+  omitted; a fresh scene with no changes writes only `orbit-save 1` and `scene <name>`.
+- State numbers (`var`, `carry`, `pos`, `spawn`, `vel`, `pat`) are written with exact `f32`
+  precision (`fmt_exact`) so reloading replays identically. Pending per-tick requests (`goto`,
+  `save`, `load`), `events`, and `input` are never written.
+
+| Line | Meaning |
+| --- | --- |
+| `orbit-save <version>` | Required first line (current format version `1`). Higher versions fail with a clear message. |
+| `scene <name>` | Required scene file stem (without `.dsl`). |
+| `tick <n>` | Current simulation tick (omitted when `0`). |
+| `status won\|lost` | Game status when not `playing`. |
+| `var <name>=<value>` | Scene variable whose value differs from its initial value. |
+| `carry <name>=<value>` | Kept variable carried from another scene that this scene does not declare. |
+| `carry_hp <n>` | Kept player health when this scene's player has no `+hp`. |
+| `gone <id>...` | Base scene entities that were destroyed (single line). |
+| `e <entity line>` | Newly spawned entity, or base entity whose DSL line changed (ignoring position/spawn), written with canonical `e` syntax. |
+| `s <id> <fields...>` | Entity gameplay state that differs from the base entity (or its `e` line): `pos(x,y,z)`, `spawn(x,y,z)`, `vel(x,y,z)`, `ground=0\|1`, `hp=<n>`, `inv=<ticks>`, `face=left\|right`, `pat=<progress>,fwd\|back`. |
+| `order <id>...` | Entity order, written only when the order after applying `gone` and `e` differs from the running world. |
+| `touch <a> <b>` | Entity pair touching at the end of the last tick. |
+| `cond 0\|1 <key>` | Last value of a `var(...)` rule condition. |
+| `held <action>...` | Input actions held on the last tick (e.g. `held interact`; the old name `act` reads as `interact`). Actions the scene no longer has are skipped. |
+| `pending <id>...` | Entities awaiting `dead(...)` rules on the next tick. |
+
+When loading against a modified scene, entries that refer to entities, variables, or elements
+no longer in the scene are skipped and counted (`skipped`). Any other malformed line fails the
+load with the line number and leaves the world unchanged.
+
+**Order after each tick** (fixed, handled between ticks by the runner):
+1. **Save**, if requested this tick: saves the world in its current scene, without any pending
+   `goto`, emitting `saved(<slot>)`.
+2. **Load**, if requested this tick: on success, replaces the world, discards any pending
+   `goto`, and emits `loaded(<slot> <scene>)` (or `loaded(<slot> <scene> skipped=<n>)` when
+   `n > 0`). On failure (empty slot, broken file, missing scene), leaves the world unchanged,
+   emits `failed(load...: <reason>)`, and continues to step 3.
+3. **Scene change** (`goto`), only while the game status is `playing`.
+4. **Autosave**: if step 3 changed the scene and `proyecto.orbit` enables `autosave`, saves
+   the new scene (at tick 0) to slot `auto`, emitting `saved(auto)`.
+
+Steps 1 and 2 still run when the game is `won` or `lost`. Each save or load failure reports
+`failed(save...: <reason>)` or `failed(load...: <reason>)` without stopping the game.
+
+## 3i. Input Actions (`input`)
+
+Players press **actions**, and each action listens to some keys, mouse buttons and gamepad
+buttons. Eight actions are built in, with these keys:
+
+| Action | Keys | Used by |
+| --- | --- | --- |
+| `left` / `right` | `A,Left,PadLeft,StickLeft` / `D,Right,PadRight,StickRight` | `+ctrl_basic` (X) |
+| `fwd` / `back` | `W,Up,PadUp,StickUp` / `S,Down,PadDown,StickDown` | `+ctrl_basic` (Z, 3D only) |
+| `jump` | `Space,PadA` | `+ctrl_basic` |
+| `attack` | `J,MouseLeft,PadX` | rules (`press(attack)`) |
+| `interact` | `E,PadY` | `interact(A B)` |
+| `pause` | `Escape,PadStart` | rules |
+
+An `input` line replaces a built-in action's keys or adds an action of the scene's own:
+
+```text
+input jump=Space,PadA,W
+input dash=Shift,PadB
+on press(dash) -> p(self at(4,0))
+```
+
+- One line per action, written after the `var` lines. An action appears once; names follow
+  the variable name rules.
+- **Keys** (read case-insensitively, written as here): `A`–`Z`, `0`–`9`, `F1`–`F12`, `Space
+  Enter Escape Tab Backspace Shift Ctrl Alt Up Down Left Right` (arrows), `MouseLeft
+  MouseRight MouseMiddle`, gamepad `PadA PadB PadX PadY` (Xbox positions) `PadLB PadRB PadLT
+  PadRT PadStart PadSelect PadUp PadDown PadLeft PadRight` (d-pad) and the left stick
+  `StickLeft StickRight StickUp StickDown`. A stick direction counts as pressed past half its
+  travel (deadzone 0.5, as in Godot 4). A key may serve several actions.
+- Built-in actions without a line keep their keys and are not written.
+- Patches: `input <action>=<keys>` creates or replaces (in place); `input <action>=` removes
+  the scene's own action or resets a built-in one to its keys. Removing an action a rule
+  uses fails.
+- Input scripts (§5) and `press(...)` name actions, not keys, so changing the keys never
+  changes a play-test.
+
 ## 4. Atomic Patches (`apply_patch`)
 AI agents modify the world using atomic one-line commands (or multi-line patch batches):
 - **Add entity:** `e <id> @<primitive>(...) at(...) ...`
@@ -261,10 +379,12 @@ AI agents modify the world using atomic one-line commands (or multi-line patch b
 - **Share an element:** `share <name>` (every scene of the game can use it; see §3f)
 - **Scene config:** `scene <name> [mode=2d|3d] [bg=#rrggbb]`
 - **Variable:** `var <name>=<n> [max=<n>]` (create or replace), `var <name> none` (remove)
+- **Input action:** `input <action>=<key>,<key>…` (create or replace), `input <action>=` (remove / reset; see §3i)
 - **Rule:** `on <event> -> <action>[, <action>…]` or `on <event> -> none` (see §3b)
 
 Patches are **atomic**: if any line fails, nothing is applied and the error names the line.
-The patch summary counts elements and variables too (`defs:N`, `vars:N`). Rule references
+The patch summary counts elements, variables and input actions too (`defs:N`, `vars:N`,
+`inputs:N`). Rule references
 are checked after all lines, so a patch may declare a variable after the rule that uses it.
 
 ### Assets over MCP
@@ -282,19 +402,26 @@ are checked after all lines, so a patch may declare a variable after the rule th
 ## 5. Scripted Input (headless play-testing)
 `simulate(ticks, inputs)` (MCP) and `motor-cli run --inputs` accept comma-separated segments
 `<from>-<to>:<keys>` (inclusive) or `<tick>:<keys>`, with ticks relative to the start of the run
-and keys `left|right|fwd|back|jump|act` joined by `+` (`act` = interact, E in Studio):
+and input actions joined by `+`: the built-in ones (`left|right|fwd|back|jump|attack|interact|pause`)
+or the scene's own (§3i). `act`, `up` and `down` still mean `interact`, `fwd` and `back`. An
+action the starting scene does not have is an error that lists the ones it has:
 ```text
 0-500:right,60-70:jump
 ```
 
-Over MCP, `simulate` always plays a **copy** of the scene: the scene itself never changes, so
-testing again needs no reload. `tries: ["0-599:right", "0-599:right,10-14:jump"]` runs several
-scripts from the same start in one call and returns one line per try. Every result ends with
-where each `+ctrl_basic` entity stopped, e.g. `; end: player pos=(-3,0.5) grounded=true`.
+Over MCP and Studio's assistant, `simulate` always plays a **copy** of the scene: the scene
+itself never changes, so testing again needs no reload, and `save`/`load` use a fresh
+in-memory store per try (without a saved scene folder, pending requests report
+`save(...) not followed` / `load(...) not followed`). `tries: ["0-599:right", "0-599:right,10-14:jump"]`
+runs several scripts from the same start in one call and returns one line per try. Every result
+ends with where each `+ctrl_basic` entity stopped, e.g. `; end: player pos=(-3,0.5) grounded=true`.
+`motor-cli run` also uses in-memory saves by default; pass `--saves <dir>` to persist `.save`
+files across runs.
 
 Rule effects are listed compactly: `var(monedas=3)` (last value only), `destroyed(id)`,
 `spawned(id)`, `interact(a->b)`, `hurt(id 2/3)`, `dead(id)`, `failed(<event>: <reason>)`,
-`scene(<name>)` (moved to another scene).
+`scene(<name>)` (moved to another scene), `saved(<slot>)`, `loaded(<slot> <scene>)` (with
+`skipped=<n>` when entries were skipped).
 `inspect_world_summary` adds ` vars:monedas=2,tiempo=28` and `get_entity` adds ` hp=2/3`
 (and ` invuln` while invulnerable).
 

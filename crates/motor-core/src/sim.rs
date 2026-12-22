@@ -1,5 +1,7 @@
 use glam::Vec3;
+use std::collections::BTreeSet;
 
+use crate::logic::validate_var_name;
 use crate::types::{Entity, GameStatus, InputState, SceneMode, SimEvent, World};
 
 const GRAVITY: f32 = -9.81;
@@ -216,17 +218,14 @@ fn carry_riders(world: &mut World, deltas: &[Vec3], is_2d: bool) {
 }
 
 fn apply_controllers(world: &mut World, dt: f32, is_2d: bool) {
-    let input = world.input;
-    let axis = |neg: bool, pos: bool| (pos as i8 - neg as i8) as f32;
+    let held = |a: &str| world.input.is_held(a);
+    let axis = |neg: &str, pos: &str| (held(pos) as i8 - held(neg) as i8) as f32;
     let dir = Vec3::new(
-        axis(input.left, input.right),
+        axis("left", "right"),
         0.0,
-        if is_2d {
-            0.0
-        } else {
-            axis(input.forward, input.back)
-        },
+        if is_2d { 0.0 } else { axis("fwd", "back") },
     );
+    let jump = held("jump");
 
     for entity in &mut world.entities {
         let Some(ctrl) = entity.controller else {
@@ -240,7 +239,7 @@ fn apply_controllers(world: &mut World, dt: f32, is_2d: bool) {
             if !is_2d {
                 entity.physics.velocity.z = dir.z * ctrl.speed;
             }
-            if input.jump && entity.physics.grounded {
+            if jump && entity.physics.grounded {
                 entity.physics.velocity.y = ctrl.jump_speed;
             }
         } else {
@@ -350,8 +349,10 @@ pub fn simulate(world: &mut World, ticks: u32, dt: f32) -> Vec<SimEvent> {
 /// Scripted input timeline for headless play-testing, relative to the start of a run.
 ///
 /// Syntax: comma-separated segments `<from>-<to>:<keys>` (inclusive range) or `<tick>:<keys>`,
-/// where `<keys>` joins `left|right|fwd|back|jump|act` with `+`.
-/// Example: `"0-90:right,40:right+jump"`.
+/// where `<keys>` joins input action names with `+`: the built-in ones
+/// (`left|right|fwd|back|jump|attack|interact|pause`) or the scene's own (`input` lines).
+/// `up`, `down` and `act` still mean `fwd`, `back` and `interact`.
+/// Example: `"0-90:right,40:right+jump"`. See [`crate::input::check_script_actions`].
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct InputScript {
     segments: Vec<(u32, u32, InputState)>,
@@ -381,19 +382,16 @@ impl InputScript {
             }
             let mut state = InputState::default();
             for key in keys.split('+').map(str::trim) {
-                match key {
-                    "left" => state.left = true,
-                    "right" => state.right = true,
-                    "fwd" | "up" => state.forward = true,
-                    "back" | "down" => state.back = true,
-                    "jump" => state.jump = true,
-                    "act" => state.act = true,
-                    other => {
-                        return Err(format!(
-                            "unknown key '{other}', expected left|right|fwd|back|jump|act"
-                        ))
-                    }
-                }
+                let action = match key {
+                    "up" => "fwd",
+                    "down" => "back",
+                    "act" => "interact",
+                    other => other,
+                };
+                validate_var_name(action).map_err(|_| {
+                    format!("invalid action '{key}' in '{seg}': use letters, digits and _")
+                })?;
+                state.press(action);
             }
             segments.push((from, to, state));
         }
@@ -403,17 +401,20 @@ impl InputScript {
     /// Union of all segments active at relative tick `t`.
     pub fn at(&self, t: u32) -> InputState {
         let mut s = InputState::default();
-        for &(from, to, k) in &self.segments {
-            if (from..=to).contains(&t) {
-                s.left |= k.left;
-                s.right |= k.right;
-                s.forward |= k.forward;
-                s.back |= k.back;
-                s.jump |= k.jump;
-                s.act |= k.act;
+        for (from, to, k) in &self.segments {
+            if (*from..=*to).contains(&t) {
+                s.held.extend(k.held.iter().cloned());
             }
         }
         s
+    }
+
+    /// Every action the script names, in order.
+    pub fn actions(&self) -> BTreeSet<String> {
+        self.segments
+            .iter()
+            .flat_map(|(_, _, k)| k.held.iter().cloned())
+            .collect()
     }
 }
 

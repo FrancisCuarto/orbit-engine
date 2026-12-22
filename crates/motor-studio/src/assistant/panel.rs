@@ -2,17 +2,17 @@
 
 use std::collections::HashMap;
 
-use egui::{Color32, Key, KeyboardShortcut, Modifiers};
+use egui::{Key, KeyboardShortcut, Modifiers};
 
 use super::controller::{Assistant, AssistantReply, ChatItem};
 use super::lines::ActionKind;
 use super::settings::{AssistantSettings, Connection, KeyStore, Preset};
 use crate::edit::EditSession;
+use crate::theme;
 
 const INPUT_ID: &str = "assistant_input";
 const UNDO_LATER_HINT: &str =
     "Hiciste otros cambios después; usa Ctrl+Z para volver atrás paso a paso";
-const WARNING: Color32 = Color32::from_rgb(240, 180, 80);
 
 /// What the panel asks Studio to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -185,7 +185,7 @@ pub fn ui_panel(
         }
         if panel.pending_switch.is_some() {
             ui.colored_label(
-                WARNING,
+                theme::WARNING,
                 "Cambiar de IA empieza una conversación nueva. ¿Seguir?",
             );
             ui.horizontal(|ui| {
@@ -203,7 +203,7 @@ pub fn ui_panel(
 
     egui::TopBottomPanel::bottom("assistant_bottom").show_inside(ui, |ui| {
         if let Some(message) = &panel.message {
-            ui.colored_label(WARNING, message);
+            ui.colored_label(theme::WARNING, message);
         }
         if let Some(status) = assistant.status().filter(|_| assistant.is_busy()) {
             ui.horizontal(|ui| {
@@ -283,11 +283,11 @@ fn reply_ui(ui: &mut egui::Ui, reply: &AssistantReply, is_latest: bool) -> bool 
         match line.kind {
             ActionKind::Change => ui.label(text),
             ActionKind::Read => ui.weak(text),
-            ActionKind::Problem => ui.colored_label(WARNING, text),
+            ActionKind::Problem => ui.colored_label(theme::WARNING, text),
         };
     }
     if let Some(notice) = &reply.notice {
-        ui.colored_label(WARNING, notice);
+        ui.colored_label(theme::WARNING, notice);
     }
     if let Some(details) = &reply.details {
         if ui.button("Copiar detalles").clicked() {

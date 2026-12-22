@@ -8,6 +8,10 @@ use glam::Vec3;
 use crate::dsl::parse_dsl_with;
 use crate::library::{is_library_file, read_scene_file};
 use crate::logic::{format_action, validate_var_name};
+use crate::save::{
+    read_save, sanitize_game_key, save_scene_of, write_save, MemSaves, Restored, SaveStore,
+    AUTOSAVE_SLOT,
+};
 use crate::sim::{step, InputScript};
 use crate::types::{Entity, GameStatus, GotoRequest, InputState, RuleAction, SimEvent, World};
 
@@ -23,6 +27,8 @@ pub struct Project {
     pub start: String,
     /// Variables kept between scenes; `hp` is the player's health.
     pub keep: Vec<String>,
+    /// Save automatically to the `auto` slot on every scene change.
+    pub autosave: bool,
 }
 
 /// Checks a scene name (the `.dsl` file stem, in the game's folder) and drops a `.dsl` suffix.
@@ -41,10 +47,17 @@ pub fn validate_scene_ref(s: &str) -> Result<String, String> {
     Ok(stem.to_string())
 }
 
-/// Parses `proyecto.orbit`: one `game <name> start=<scene>` line, optional `keep <name>...`
-/// lines, `#` comments.
+/// Returns the validated scene name (file stem) for `path`, or `None` if it is not a valid
+/// scene name.
+pub fn scene_name_for(path: &Path) -> Option<String> {
+    let stem = path.file_stem()?.to_str()?;
+    validate_scene_ref(stem).ok()
+}
+
+/// Parses `proyecto.orbit`: one `game <name> start=<scene> [autosave]` line, optional
+/// `keep <name>...` lines, `#` comments.
 pub fn parse_project(src: &str) -> Result<Project, String> {
-    let mut game: Option<(String, String)> = None;
+    let mut game: Option<(String, String, bool)> = None;
     let mut keep: Vec<String> = Vec::new();
     for (i, raw) in src.lines().enumerate() {
         let line = raw.trim();
@@ -58,17 +71,22 @@ pub fn parse_project(src: &str) -> Result<Project, String> {
                 if game.is_some() {
                     return Err(err("only one 'game' line is allowed".into()));
                 }
-                let usage = || err("expected 'game <name> start=<scene>'".into());
+                let usage = || err("expected 'game <name> start=<scene> [autosave]'".into());
                 let name = tokens.next().ok_or_else(usage)?;
                 let start = tokens
                     .next()
                     .and_then(|t| t.strip_prefix("start="))
                     .ok_or_else(usage)?;
+                let autosave = match tokens.next() {
+                    None => false,
+                    Some("autosave") => true,
+                    Some(_) => return Err(usage()),
+                };
                 if tokens.next().is_some() || name.contains('=') {
                     return Err(usage());
                 }
                 let start = validate_scene_ref(start).map_err(err)?;
-                game = Some((name.to_string(), start));
+                game = Some((name.to_string(), start, autosave));
             }
             Some("keep") => {
                 for name in tokens {
@@ -84,14 +102,20 @@ pub fn parse_project(src: &str) -> Result<Project, String> {
             None => {}
         }
     }
-    let (name, start) =
+    let (name, start, autosave) =
         game.ok_or_else(|| format!("{PROJECT_FILE} needs a 'game <name> start=<scene>' line"))?;
-    Ok(Project { name, start, keep })
+    Ok(Project {
+        name,
+        start,
+        keep,
+        autosave,
+    })
 }
 
 /// Canonical text of `proyecto.orbit`.
 pub fn serialize_project(p: &Project) -> String {
-    let mut out = format!("game {} start={}\n", p.name, p.start);
+    let autosave = if p.autosave { " autosave" } else { "" };
+    let mut out = format!("game {} start={}{autosave}\n", p.name, p.start);
     if !p.keep.is_empty() {
         out.push_str(&format!("keep {}\n", p.keep.join(" ")));
     }
@@ -107,6 +131,10 @@ pub trait SceneSource {
     fn load(&self, scene: &str) -> Result<World, String>;
     /// Names kept between scenes (`keep`), `hp` meaning the player's health.
     fn keep(&self) -> &[String];
+    /// Whether entering another scene automatically saves to the `auto` slot.
+    fn autosave(&self) -> bool {
+        false
+    }
 }
 
 /// Scenes held in memory as DSL text, for tests and tools.
@@ -115,6 +143,7 @@ pub struct MemSource {
     /// `(scene name, DSL text)`.
     pub scenes: Vec<(String, String)>,
     pub keep: Vec<String>,
+    pub autosave: bool,
 }
 
 impl SceneSource for MemSource {
@@ -137,6 +166,10 @@ impl SceneSource for MemSource {
 
     fn keep(&self) -> &[String] {
         &self.keep
+    }
+
+    fn autosave(&self) -> bool {
+        self.autosave
     }
 }
 
@@ -214,6 +247,20 @@ impl SceneSource for DirSource {
     fn keep(&self) -> &[String] {
         self.project.as_ref().map_or(&[], |p| &p.keep)
     }
+
+    fn autosave(&self) -> bool {
+        self.project.as_ref().is_some_and(|p| p.autosave)
+    }
+}
+
+/// Clean folder key for `src`: the project name if `proyecto.orbit` exists, or the folder name
+/// otherwise, with anything outside `[A-Za-z0-9_-]` replaced by `_` (empty becomes `"game"`).
+pub fn game_key(src: &DirSource) -> String {
+    let raw = match src.project() {
+        Some(p) => p.name.as_str(),
+        None => src.dir().file_name().and_then(|n| n.to_str()).unwrap_or(""),
+    };
+    sanitize_game_key(raw)
 }
 
 fn is_player(e: &Entity) -> bool {
@@ -234,7 +281,8 @@ pub fn change_scene(world: &mut World, src: &dyn SceneSource) -> Option<SimEvent
         at: req.at.clone(),
     });
     match next_world(world, &req, src) {
-        Ok(next) => {
+        Ok(mut next) => {
+            next.logic.scene = Some(req.scene.clone());
             *world = next;
             Some(SimEvent::SceneChanged { scene: req.scene })
         }
@@ -301,14 +349,109 @@ fn next_world(world: &World, req: &GotoRequest, src: &dyn SceneSource) -> Result
     Ok(next)
 }
 
-/// Like [`simulate_with_inputs`](crate::simulate_with_inputs), but follows `goto` actions
-/// into other scenes from `src`. The input script keeps counting from the start of the run.
-pub fn simulate_game(
+fn save_to_slot(
+    world: &World,
+    slot: &str,
+    src: &dyn SceneSource,
+    saves: &mut dyn SaveStore,
+) -> Result<(), String> {
+    let scene_raw = world
+        .logic
+        .scene
+        .as_deref()
+        .ok_or_else(|| "the scene has no file yet: save the scene first".to_string())?;
+    let scene = validate_scene_ref(scene_raw)?;
+    let base = src.load(&scene)?;
+    let mut snapshot = world.clone();
+    snapshot.logic.goto = None;
+    let text = write_save(&snapshot, &base)?;
+    saves.write(slot, &text)
+}
+
+fn load_from_slot(
+    slot: &str,
+    src: &dyn SceneSource,
+    saves: &dyn SaveStore,
+) -> Result<Restored, String> {
+    let Some(text) = saves.read(slot)? else {
+        return Err(format!("no saved game in slot {slot}"));
+    };
+    let scene = save_scene_of(&text)?;
+    let base = src.load(&scene)?;
+    read_save(&text, base)
+}
+
+/// Handles pending between-tick requests in fixed order:
+/// 1. `save` (current scene, without any pending `goto`);
+/// 2. `load` (replaces the world and discards any pending `goto` on success);
+/// 3. `goto` (`change_scene`, only while `Playing`);
+/// 4. `autosave` to slot `auto` when step 3 changed scene and `src.autosave()` is true.
+///
+/// Steps 1 and 2 run even when the game is over (`Won` or `Lost`).
+pub fn after_tick(
+    world: &mut World,
+    src: &dyn SceneSource,
+    saves: &mut dyn SaveStore,
+) -> Vec<SimEvent> {
+    let mut events = Vec::new();
+
+    if let Some(slot) = world.logic.save.take() {
+        match save_to_slot(world, &slot, src, saves) {
+            Ok(()) => events.push(SimEvent::GameSaved { slot }),
+            Err(msg) => events.push(SimEvent::ActionFailed {
+                rule: format_action(&RuleAction::Save(slot)),
+                msg,
+            }),
+        }
+    }
+
+    if let Some(slot) = world.logic.load.take() {
+        match load_from_slot(&slot, src, saves) {
+            Ok(restored) => {
+                let scene = restored.world.logic.scene.clone().unwrap_or_default();
+                *world = restored.world;
+                events.push(SimEvent::GameLoaded {
+                    slot,
+                    scene,
+                    skipped: restored.skipped,
+                });
+            }
+            Err(msg) => events.push(SimEvent::ActionFailed {
+                rule: format_action(&RuleAction::Load(slot)),
+                msg,
+            }),
+        }
+    }
+
+    let mut changed = false;
+    if let Some(ev) = change_scene(world, src) {
+        changed = matches!(ev, SimEvent::SceneChanged { .. });
+        events.push(ev);
+    }
+
+    if changed && src.autosave() {
+        let slot = AUTOSAVE_SLOT.to_string();
+        match save_to_slot(world, &slot, src, saves) {
+            Ok(()) => events.push(SimEvent::GameSaved { slot }),
+            Err(msg) => events.push(SimEvent::ActionFailed {
+                rule: format_action(&RuleAction::Save(slot)),
+                msg,
+            }),
+        }
+    }
+
+    events
+}
+
+/// Like [`simulate_with_inputs`](crate::simulate_with_inputs), but runs [`after_tick`] after
+/// each tick using `src` and `saves`. The input script keeps counting from the start of the run.
+pub fn simulate_game_with_saves(
     world: &mut World,
     ticks: u32,
     dt: f32,
     script: &InputScript,
     src: &dyn SceneSource,
+    saves: &mut dyn SaveStore,
 ) -> Vec<SimEvent> {
     let mut all_events = Vec::new();
     for t in 0..ticks {
@@ -318,12 +461,22 @@ pub fn simulate_game(
         world.input = script.at(t);
         step(world, dt);
         all_events.extend(world.events.iter().cloned());
-        if let Some(ev) = change_scene(world, src) {
-            all_events.push(ev);
-        }
+        all_events.extend(after_tick(world, src, saves));
     }
     world.input = InputState::default();
     all_events
+}
+
+/// Like [`simulate_game_with_saves`], with its own fresh in-memory [`MemSaves`] store.
+pub fn simulate_game(
+    world: &mut World,
+    ticks: u32,
+    dt: f32,
+    script: &InputScript,
+    src: &dyn SceneSource,
+) -> Vec<SimEvent> {
+    let mut saves = MemSaves::default();
+    simulate_game_with_saves(world, ticks, dt, script, src, &mut saves)
 }
 
 /// Something in a game's folder that will not work as intended.

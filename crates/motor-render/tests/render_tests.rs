@@ -241,3 +241,53 @@ fn highlight_lightens_selected_entity() {
     r.set_highlight(None);
     assert!(render_center(&mut r, &w)[0] < 10);
 }
+
+fn pixel_at(png: &[u8], x: u32, y: u32) -> [u8; 4] {
+    image::load_from_memory(png)
+        .unwrap()
+        .to_rgba8()
+        .get_pixel(x, y)
+        .0
+}
+
+#[test]
+fn tiled_images_repeat_once_per_unit() {
+    let Some(mut r) = headless() else { return };
+    let dir = temp_assets("tile");
+    // Left half red, right half blue.
+    let mut img = image::RgbaImage::from_pixel(2, 1, image::Rgba([255, 0, 0, 255]));
+    img.put_pixel(1, 0, image::Rgba([0, 0, 255, 255]));
+    img.save(dir.join("rb.png")).unwrap();
+    r.set_assets_dir(Some(dir));
+    let cam = Camera::default_2d(); // 10 units tall: 6.4 px per unit at 64 px.
+    let stretched = r
+        .render_offscreen_png(&sprite_world(Some("rb.png"), "#00ff00"), &cam, 64, 64)
+        .unwrap();
+    // Stretched once over 4 units, x = 0.08 is already in the right (blue) half.
+    assert!(close(pixel_at(&stretched, 32, 32), [0, 0, 255]));
+    let tiled = r
+        .render_offscreen_png(&sprite_world(Some("rb.png tile"), "#00ff00"), &cam, 64, 64)
+        .unwrap();
+    // Tiled, unit [0, 1) starts again: red at x = 0.08, blue at x = 0.7.
+    assert!(close(pixel_at(&tiled, 32, 32), [255, 0, 0]));
+    assert!(close(pixel_at(&tiled, 36, 32), [0, 0, 255]));
+}
+
+#[test]
+fn parallax_layers_follow_the_camera() {
+    let Some(mut r) = headless() else { return };
+    let dir = temp_assets("parallax");
+    write_png(&dir.join("red.png"), 4, 4, [255, 0, 0, 255]);
+    r.set_assets_dir(Some(dir));
+    let mut cam = Camera::default_2d();
+    cam.pan = glam::Vec2::new(10.0, 0.0);
+    let render = |r: &mut MotorRenderer, img: &str| {
+        center_pixel(
+            &r.render_offscreen_png(&sprite_world(Some(img), "#00ff00"), &cam, 64, 64)
+                .unwrap(),
+        )
+    };
+    // A normal layer at x = 0 is off screen; one with parallax=0 stays with the camera.
+    assert!(close(render(&mut r, "red.png"), [0, 0, 0]));
+    assert!(close(render(&mut r, "red.png parallax=0"), [255, 0, 0]));
+}
