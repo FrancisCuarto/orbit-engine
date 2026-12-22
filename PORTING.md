@@ -25,7 +25,7 @@ servers (crates, F12/F2); Clipper-based polygon ops in `geometry_2d.cpp` (Boost 
 
 ## Navigation
 - [x] nav.astar_grid — core/math/a_star_grid_2d.h, core/math/a_star_grid_2d.cpp — deps: math.funcs — solid cells, diagonal modes, heuristics, jumping off; deterministic tie-break; Godot has no tests for it: write them from its documented behaviour; feeds F15/F16
-- [ ] nav.astar — core/math/a_star.h, core/math/a_star.cpp — deps: — — AStar2D/3D point graph (ids, weights, enable/disable); tests: tests/core/math/test_astar.cpp; feeds F16
+- [x] nav.astar — core/math/a_star.h, core/math/a_star.cpp — deps: — — AStar2D/3D point graph (ids, weights, enable/disable); tests: tests/core/math/test_astar.cpp; feeds F16
 
 ## Curves and colours
 - [ ] curve.curve — scene/resources/curve.h, scene/resources/curve.cpp — deps: math.interp — `Curve` only (points, tangents, sample, bake/sample_baked); tests: tests/scene/test_curve.cpp; feeds F10/F14
