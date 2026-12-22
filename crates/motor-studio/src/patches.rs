@@ -203,6 +203,12 @@ pub fn var_remove(name: &str) -> String {
     format!("var {name} none")
 }
 
+/// Sets an input action's keys (`input dash=Shift,PadB`). With no keys it removes the scene's
+/// own action or gives a built-in one its usual keys back.
+pub fn set_input(action: &str, keys: &[String]) -> String {
+    format!("input {action}={}", keys.join(","))
+}
+
 /// Gives `id` health `n`, or takes its health away.
 pub fn hp_patch(id: &str, hp: Option<u32>) -> String {
     match hp {
@@ -344,6 +350,7 @@ mod tests {
             file: "bat.png".into(),
             frames: 2,
             fps: 8.0,
+            ..Sprite::still("bat.png")
         };
         assert_eq!(
             instance_patch("b1", "bat", Vec3::new(1.0, 2.0, 0.0)),
@@ -380,6 +387,27 @@ mod tests {
             new_element_name_error("heroe", &w).unwrap(),
             "Ya existe un elemento 'heroe'"
         );
+    }
+
+    #[test]
+    fn set_input_patch_and_undo() {
+        let keys = |s: &crate::edit::EditSession| motor_core::effective_bindings(s.world());
+        let mut s = crate::edit::EditSession::new(parse_dsl("scene t").unwrap());
+        let before = keys(&s);
+        assert_eq!(
+            set_input("dash", &["Shift".into(), "PadB".into()]),
+            "input dash=Shift,PadB"
+        );
+        s.apply(&set_input("dash", &["Shift".into(), "PadB".into()]))
+            .unwrap();
+        s.apply(&set_input("jump", &["Enter".into()])).unwrap();
+        assert_eq!(s.world().inputs.len(), 2);
+        s.apply(&set_input("jump", &[])).unwrap();
+        assert_eq!(s.world().inputs.len(), 1);
+        assert!(s.undo());
+        assert!(s.undo());
+        assert!(s.undo());
+        assert_eq!(keys(&s), before);
     }
 
     #[test]

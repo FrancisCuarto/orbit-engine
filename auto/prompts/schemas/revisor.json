@@ -1,0 +1,9 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["veredicto", "problemas"],
+  "properties": {
+    "veredicto": {"type": "string", "enum": ["aprobado", "cambios"]},
+    "problemas": {"type": "array", "items": {"type": "string"}}
+  }
+}

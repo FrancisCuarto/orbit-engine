@@ -142,10 +142,8 @@ fn jump_only_when_grounded() {
     simulate(&mut world, 5, 1.0 / 60.0);
     assert!(world.get_entity("p").unwrap().physics.grounded);
 
-    world.input = InputState {
-        jump: true,
-        ..Default::default()
-    };
+    world.input = InputState::default();
+    world.input.press("jump");
     step(&mut world, 1.0 / 60.0);
     let vy = world.get_entity("p").unwrap().physics.velocity.y;
     assert!(vy > 6.0, "jump should launch upwards, got vy={vy}");
@@ -248,11 +246,13 @@ fn broadphase_matches_brute_force() {
 #[test]
 fn input_script_parsing() {
     let s = InputScript::parse("0-2:right, 1:jump+left").unwrap();
-    assert!(s.at(0).right && !s.at(0).jump);
+    assert!(s.at(0).is_held("right") && !s.at(0).is_held("jump"));
     let t1 = s.at(1);
-    assert!(t1.right && t1.jump && t1.left);
+    assert!(t1.is_held("right") && t1.is_held("jump") && t1.is_held("left"));
     assert!(s.at(3).is_idle());
-    assert!(InputScript::parse("0-2:fly").is_err());
+    // Any action name parses; `check_script_actions` rejects the ones a scene lacks.
+    assert!(InputScript::parse("0-2:fly").is_ok());
+    assert!(InputScript::parse("0-2:f ly").is_err());
     assert!(InputScript::parse("5-2:left").is_err());
     assert!(InputScript::parse("abc").is_err());
 }

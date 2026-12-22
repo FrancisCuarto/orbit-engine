@@ -4,12 +4,27 @@ Orbit Engine Studio es la aplicación de escritorio para crear y probar juegos c
 Puedes armar una escena con el ratón, probarla al instante y pedirle cambios a una
 IA para que los haga por ti. No hace falta saber programar.
 
-```bash
-cargo run -p motor-studio -- examples/minigame.dsl
-```
+## Instalar
 
-Si no indicas un archivo, Studio abre `scene.dsl` de la carpeta actual o, si no existe,
-una escena de demostración.
+Descarga el instalador de tu sistema desde
+[la página de Orbit Engine](https://ivorbitgames.online/herramientas/orbit-engine):
+
+- **Windows:** abre `OrbitEngine-Windows-Setup.exe`. No pide permisos de administrador. Si
+  Windows avisa de que no conoce el programa, pulsa **Más información** y **Ejecutar de todas
+  formas**.
+- **macOS:** abre `OrbitEngine-macOS.dmg` y arrastra **Orbit Engine Studio** a Aplicaciones. Si
+  macOS no lo deja abrir la primera vez, ve a **Ajustes del Sistema → Privacidad y seguridad** y
+  pulsa **Abrir igualmente**.
+- **Linux:** en Ubuntu o Debian, instala `OrbitEngine-Linux.deb`. En otras distribuciones, da
+  permiso de ejecución a `OrbitEngine-Linux.AppImage` y ábrelo.
+
+La primera vez, Studio crea la carpeta **Orbit Engine** en tus documentos: ahí te propone guardar
+tus juegos y ahí tienes los **Ejemplos**, que puedes cambiar sin miedo. Para jugar a la demo, pulsa
+**Abrir…** y elige `Ejemplos/nova/inicio.dsl`. Desinstalar Orbit Engine no borra esa carpeta.
+
+Si compilas el código, abre Studio con `cargo run -p motor-studio -- examples/minigame.dsl`. Si no
+indicas un archivo, Studio abre `scene.dsl` de la carpeta actual o, si no existe, una escena de
+demostración.
 
 ## Las pestañas
 
@@ -66,15 +81,26 @@ recuerda hasta 100 pasos.
 ## Probar el juego
 
 - **▶ Play** arranca el juego. Mueve al jugador con **WASD** o las **flechas**, salta con
-  **Espacio** e interactúa con **E**.
+  **Espacio** e interactúa con **E**. Con un **mando** conectado también puedes jugar: palanca
+  o cruceta para moverte, **A** para saltar. Puedes cambiar todas las teclas en
+  [Controles](#controles).
 - **⏸ Pausa** lo detiene sin perder dónde estaba.
 - **⏭ Paso** avanza un solo instante. Sirve para mirar un choque en detalle.
 - **⟲ Reset** devuelve la escena **exactamente a como estaba antes de Play**, con tus
-  ediciones incluidas, aunque no las hayas guardado.
+  ediciones incluidas, aunque no las hayas guardado. No borra las partidas guardadas.
 
 Mientras juegas no se puede editar: el inspector se ve gris y dice "Pulsa ⟲ Reset para
-editar". Si ganas o pierdes según las reglas, la barra superior lo muestra y el juego se
-detiene hasta que hagas Reset.
+editar". Si ganas o pierdes según las reglas, la vista muestra un cartel grande y el juego
+se detiene hasta que hagas Reset.
+
+En un juego **2D**, la cámara **sigue al jugador** mientras juegas: se mueve suave, no
+salta con cada salto y no muestra lo que hay fuera del nivel (a los lados ni debajo del
+suelo más bajo). Reset devuelve la cámara a donde la tenías para editar.
+
+Arriba a la izquierda de la vista aparece el **marcador** del juego: los corazones del
+jugador (si tiene vida) y cada variable con su valor, por ejemplo **Núcleos 1/3** (el `/3`
+sale del máximo de la variable). Los nombres se escriben como en la escena, con mayúscula y
+con espacios en lugar de `_`.
 
 ## Reglas del juego
 
@@ -95,6 +121,8 @@ borrarla. Todo se puede deshacer con **Ctrl+Z**.
      etiqueta pinchos"). Pasa una vez, cuando empiezan a tocarse.
    - **Cuando alguien interactúe (tecla E)**: el jugador pulsa **E** cerca de algo (a menos
      de 1 unidad), por ejemplo para abrir un cofre o hablar con alguien.
+   - **Al pulsar un control**: el jugador pulsa una acción, por ejemplo **atacar** o una tuya
+     como **correr** (mira [Controles](#controles)). En las acciones, **eso** es el jugador.
    - **Cuando una variable llegue a un valor**, por ejemplo "monedas ≥ 3".
    - **A los … segundos** (una vez) o **Cada … segundos**.
    - **Cuando algo se quede sin vida**.
@@ -102,8 +130,9 @@ borrarla. Todo se puede deshacer con **Ctrl+Z**.
 3. Elige **qué hacer**. Puedes poner varias acciones con **Añadir acción**:
    ganar, perder, volver al inicio, sumar a una variable o ponerla en un valor, borrar algo,
    crear una copia de un elemento, quitar o dar vida, cambiar algo (por ejemplo `-col`
-   para que una puerta deje de ser sólida) o **ir a otra escena** (mira
-   [Varias escenas](#varias-escenas)).
+   para que una puerta deje de ser sólida), **ir a otra escena** (mira
+   [Varias escenas](#varias-escenas)), o **guardar la partida** y **cargar la partida** (mira
+   [Guardar y cargar partida](#guardar-y-cargar-partida)).
 4. Pulsa **Guardar regla**.
 
 En las acciones, **eso** es quien provocó la regla (el que toca, el que interactúa, el que se
@@ -132,6 +161,31 @@ Mientras juegas, la barra de abajo muestra las variables y la vida del jugador, 
 
 Hay dos escenas de ejemplo en `examples/logica/`: `monedas.dsl` (2D, con cofre, puerta y
 reloj) y `vista_superior.dsl` (3D visto desde arriba, sin saltos).
+
+## Controles
+
+En **Controles**, en el panel de **Escena**, están las **acciones** del jugador y las teclas,
+botones del ratón y del mando de cada una:
+
+| Acción | De serie |
+| --- | --- |
+| izquierda / derecha | A / D, flechas, cruceta o palanca del mando |
+| adelante / atrás (3D) | W / S, flechas, cruceta o palanca del mando |
+| saltar | Espacio, Mando A |
+| atacar | J, clic izquierdo, Mando X |
+| interactuar | E, Mando Y |
+| pausa | Esc, Mando Start |
+
+- **＋** añade una tecla: pulsa la tecla o el botón del mando que quieras, o haz clic sobre
+  la escena para un botón del ratón. **Cancelar** deja de esperar.
+- Pulsa una tecla con **×** para quitarla (cada acción conserva al menos una).
+- **Restablecer** devuelve una acción de serie a sus teclas de siempre.
+- Escribe un nombre en **nueva acción** (por ejemplo `correr`) y pulsa **Añadir acción**;
+  después pulsa la tecla que quieras. Úsala en una regla **Al pulsar un control**.
+  **Borrar** la quita, si ninguna regla la usa.
+
+Los controles se guardan en la escena y todo se puede deshacer con **Ctrl+Z**. Mientras
+escribes en un campo de texto, las teclas no mueven al jugador.
 
 ## Varias escenas
 
@@ -168,6 +222,41 @@ El jugador aparece ahí, y si se cae vuelve ahí.
 
 Hay un ejemplo de tres escenas en `examples/proyecto/`: un nivel 2D, un nivel 3D visto desde
 arriba al que entras por una puerta, y una pantalla final.
+
+**Nova** (`examples/nova/`) es el juego de demostración completo: un plataformas 2D con
+pixel art, pantalla de título, un nivel largo y un final. Ábrelo con
+`cargo run -p motor-studio -- examples/nova/inicio.dsl` y pulsa **Probar juego**. Ver
+`examples/nova/LEEME.md`.
+
+## Guardar y cargar partida
+
+Puedes guardar el avance del jugador (en qué escena está, dónde está cada cosa, cuántas
+monedas tiene, cuánta vida le queda y qué ya recogió) para continuar después, por ejemplo
+al tocar una hoguera o al caerse.
+
+- **Acciones en las reglas:** en el editor de reglas elige **guardar la partida** o
+  **cargar la partida**. El campo **ranura** es opcional: si lo dejas vacío usa la ranura
+  `1`; puedes poner otro nombre (como `2` o `auto`) para tener varios guardados.
+- **Guardado automático:** en **Escenas del juego**, marca **Guardar la partida al cambiar
+  de escena** para guardar automáticamente en la ranura `auto` cada vez que el juego entre
+  en otra escena. El ajuste se guarda al instante en `proyecto.orbit` y se puede recuperar
+  con una regla que haga **cargar la partida** de la ranura `auto`.
+- **Probar en Studio:** **▶ Play** y **▶ Probar juego** guardan y cargan partidas de verdad,
+  y la barra de estado te avisa de lo que pasa ("Partida guardada (ranura 1)", "Partida
+  cargada (ranura 1, escena nivel2)"). Guarda la escena antes de poder guardar partidas; si
+  tienes cambios sin guardar, las partidas usan la versión guardada en disco y Studio te
+  avisa. **⟲ Reset** vuelve a la escena que estabas editando y **no** borra tus partidas.
+- **Borrar partidas:** al final de **Escenas del juego** ves qué ranuras hay guardadas
+  ("Partidas guardadas: 1, auto") y el botón **Borrar partidas guardadas** para limpiarlas
+  y probar tu juego desde cero.
+- **Dónde quedan las partidas:** se guardan fuera de la carpeta del juego, en tu carpeta de
+  datos de usuario, así no se mezclan con tus escenas:
+  - **Linux:** `~/.local/share/OrbitEngine/games/<tu_juego>/saves/`
+  - **macOS:** `~/Library/Application Support/OrbitEngine/games/<tu_juego>/saves/`
+  - **Windows:** `%APPDATA%\OrbitEngine\games\<tu_juego>\saves\`
+
+Hay un ejemplo en `examples/guardado/`: una hoguera que guarda al tocarla, un hueco que
+carga el último guardado si te caes, y una segunda escena con guardado automático.
 
 ## Elementos compartidos
 
@@ -300,6 +389,23 @@ recibe todo lo nuevo pero conserva sus diferencias.
 
 **🗑 Borrar elemento** (en la pestaña Elementos) pregunta antes. Las copias no desaparecen:
 quedan en la escena como entidades sueltas, con el mismo aspecto. Se puede deshacer.
+
+### Fondos, mosaicos y profundidad
+
+Tres opciones de imagen sirven para que un juego 2D se vea profesional. Se escriben en la
+escena (o se las pides al asistente), por ejemplo `img(pasto.png tile=2)`:
+
+- **`tile`**: la imagen se **repite** en vez de estirarse. Con `tile=2` cada copia mide 2
+  de ancho; así un suelo largo es una sola entidad.
+- **`parallax`**: capas de fondo que se mueven **más lento** que el nivel al avanzar
+  (montañas a `0.15`, bosque a `0.6`). Con `0` la imagen queda quieta en la pantalla, como
+  un cielo.
+- **Profundidad**: la tercera coordenada de `at(x,y,z)` decide qué se dibuja delante. Los
+  fondos van con `z` negativa (`-8`), la decoración un poco detrás (`-1`) y lo que quieras
+  delante del jugador con `z` positiva.
+
+El héroe anima solo mientras camina: el primer cuadro es quieto, el último en el aire y los
+del medio el paso. Al recibir daño parpadea mientras es invulnerable.
 
 ### 5. Si falta una imagen
 
@@ -443,6 +549,7 @@ trabaja sobre el archivo `.dsl` y Studio lo recarga solo.
 | WASD / flechas | Mover al jugador (en Play) |
 | Espacio | Saltar (en Play) |
 | E | Interactuar con lo que tienes cerca (en Play) |
+| Mando | Jugar con palanca o cruceta y A para saltar (en Play) |
 | Arrastrar en la vista | Girar la cámara (3D) o desplazarla (2D) |
 | Rueda del ratón | Acercar / alejar |
 

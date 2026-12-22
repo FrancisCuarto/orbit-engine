@@ -19,6 +19,7 @@ use crate::patches::{
 };
 use crate::project_panel::{library_users, FolderView};
 use crate::templates::next_free_id;
+use crate::theme;
 use crate::widgets::{
     behavior_editor, model_editor, shape_editor, sprite_editor, tag_list_editor, Change,
 };
@@ -282,10 +283,7 @@ impl ElementsTab {
                                 }
                             }
                         } else if f.kind == motor_core::assets::AssetKind::Model {
-                            ui.colored_label(
-                                Color32::from_rgb(240, 190, 80),
-                                "⚠ no es un modelo 3D válido",
-                            );
+                            ui.colored_label(theme::WARNING, "⚠ no es un modelo 3D válido");
                         } else if f.is_valid() {
                             ui.weak(format!("{}×{}", f.width, f.height));
                             let create = ui
@@ -307,10 +305,7 @@ impl ElementsTab {
                                 }
                             }
                         } else {
-                            ui.colored_label(
-                                Color32::from_rgb(240, 190, 80),
-                                "⚠ no es un PNG válido",
-                            );
+                            ui.colored_label(theme::WARNING, "⚠ no es un PNG válido");
                         }
                     });
                 }
@@ -385,8 +380,7 @@ impl ElementsTab {
         });
         if def.shared {
             ui.label(
-                RichText::new("Compartido con todas las escenas del juego")
-                    .color(Color32::from_rgb(120, 200, 140)),
+                RichText::new("Compartido con todas las escenas del juego").color(theme::SUCCESS),
             );
         } else if ui
             .add_enabled(
@@ -409,10 +403,7 @@ impl ElementsTab {
             }
         }
         if !session.can_edit() {
-            ui.colored_label(
-                Color32::from_rgb(240, 190, 80),
-                "Pulsa ⟲ Reset para editar.",
-            );
+            ui.colored_label(theme::WARNING, "Pulsa ⟲ Reset para editar.");
         }
 
         let mut edits: Vec<(Change, ElementDef)> = Vec::new();
@@ -535,9 +526,7 @@ impl ElementsTab {
                     }
                 }
                 if ui
-                    .button(
-                        RichText::new("🗑 Borrar elemento").color(Color32::from_rgb(240, 110, 100)),
-                    )
+                    .button(RichText::new("🗑 Borrar elemento").color(theme::DANGER))
                     .clicked()
                 {
                     self.delete_users = match (def.shared, folder) {
@@ -671,10 +660,7 @@ fn preview(ui: &mut egui::Ui, library: &mut AssetLibrary, def: &ElementDef) {
             }
         }
         None => {
-            ui.colored_label(
-                Color32::from_rgb(240, 190, 80),
-                format!("⚠ Falta assets/{}", sprite.file),
-            );
+            ui.colored_label(theme::WARNING, format!("⚠ Falta assets/{}", sprite.file));
         }
     }
 }

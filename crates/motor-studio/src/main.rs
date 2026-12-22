@@ -1,10 +1,16 @@
+// No console window behind Studio on Windows.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod agents_tab;
 mod app;
 mod asset_library;
 mod assistant;
+mod controls;
+mod controls_panel;
 mod edit;
 mod elements_tab;
 mod help_tab;
+mod hud;
 mod intent_board;
 mod patches;
 mod pin_feedback;
@@ -12,7 +18,9 @@ mod project_panel;
 mod rules_panel;
 mod scene_panel;
 mod templates;
+mod theme;
 mod widgets;
+mod workdir;
 
 use std::path::PathBuf;
 
@@ -20,7 +28,29 @@ use winit::event_loop::{ControlFlow, EventLoop};
 
 use crate::app::StudioApp;
 
+/// Studio opened from an icon has no terminal: without this, a crash (say, no graphics driver)
+/// would just make it vanish.
+fn show_crashes() {
+    let print = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        print(info);
+        if std::thread::current().name() == Some("main") {
+            rfd::MessageDialog::new()
+                .set_level(rfd::MessageLevel::Error)
+                .set_title("Orbit Engine Studio")
+                .set_description(format!(
+                    "Orbit Engine Studio tuvo un problema y se va a cerrar.\n\nSi pasa al abrirlo, \
+                     actualiza los controladores de tu tarjeta gráfica y prueba otra vez.\n\n\
+                     Detalle: {info}"
+                ))
+                .show();
+        }
+    }));
+}
+
 fn main() {
+    show_crashes();
+    workdir::install_examples();
     let cli_scene_path = std::env::args_os().nth(1).map(PathBuf::from);
     let event_loop = EventLoop::new().expect("failed to create winit event loop");
     event_loop.set_control_flow(ControlFlow::Poll);

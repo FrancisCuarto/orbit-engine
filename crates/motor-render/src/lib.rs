@@ -7,7 +7,7 @@ pub mod renderer;
 pub mod sprite;
 mod textures;
 
-pub use camera::{pick_entity, ray_aabb, Camera};
+pub use camera::{follow_height, level_bounds, pick_entity, player_position, ray_aabb, Camera};
 pub use mesh::Vertex;
 pub use renderer::{MotorRenderer, RenderError};
 

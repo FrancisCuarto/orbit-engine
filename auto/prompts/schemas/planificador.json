@@ -1,0 +1,23 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["funcionalidad", "diseno", "plan", "issues"],
+  "properties": {
+    "funcionalidad": {"type": "string"},
+    "diseno": {"type": "string"},
+    "plan": {"type": "string"},
+    "issues": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["titulo", "cuerpo", "depende_de"],
+        "properties": {
+          "titulo": {"type": "string"},
+          "cuerpo": {"type": "string"},
+          "depende_de": {"type": "array", "items": {"type": "integer", "minimum": 0}}
+        }
+      }
+    }
+  }
+}

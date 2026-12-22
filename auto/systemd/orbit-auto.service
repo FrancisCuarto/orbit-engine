@@ -1,0 +1,13 @@
+[Unit]
+Description=Orbit Engine: desarrollo automático (una noche)
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/.local/share/orbit-auto/repo/auto
+# Cada noche usa la versión de auto/ que hay en develop.
+ExecStartPre=/usr/bin/git -C %h/.local/share/orbit-auto/repo fetch -q --prune origin
+ExecStartPre=/usr/bin/git -C %h/.local/share/orbit-auto/repo checkout -q --detach origin/develop
+ExecStart=/usr/bin/python3 -m orbit_auto run
+TimeoutStartSec=6h
+Environment=PATH=%h/.local/bin:%h/.cargo/bin:/usr/local/bin:/usr/bin:/bin

@@ -5,6 +5,7 @@ use glam::{Vec2, Vec3};
 use crate::assets::{validate_asset_path, validate_model_path};
 use crate::element::{override_tokens, validate_element_name};
 use crate::error::MotorError;
+use crate::input::{format_input, parse_input_tokens};
 use crate::library::{parse_library, validate_library_name};
 use crate::logic::{
     format_rule, format_var, parse_rule, parse_var_tokens, validate_rules, VarLine,
@@ -76,6 +77,27 @@ pub fn parse_dsl_with(
                 }
                 world.vars.push(var);
             }
+            "input" => {
+                let binding =
+                    parse_input_tokens(&tokens[1..]).map_err(|msg| MotorError::ParseError {
+                        line: line_num,
+                        msg,
+                    })?;
+                let fail = |msg: String| MotorError::ParseError {
+                    line: line_num,
+                    msg,
+                };
+                if binding.keys.is_empty() {
+                    return Err(fail(format!(
+                        "input {} needs at least one key ('{}=' only works in patches)",
+                        binding.action, binding.action
+                    )));
+                }
+                if world.inputs.iter().any(|b| b.action == binding.action) {
+                    return Err(fail(format!("input '{}' declared twice", binding.action)));
+                }
+                world.inputs.push(binding);
+            }
             "use" => {
                 if seen_local {
                     return Err(MotorError::ParseError {
@@ -138,7 +160,7 @@ pub fn parse_dsl_with(
                 return Err(MotorError::ParseError {
                     line: line_num,
                     msg: format!(
-                        "unexpected keyword '{other}', expected 'scene', 'use', 'var', 'def', 'e' or 'on'"
+                        "unexpected keyword '{other}', expected 'scene', 'use', 'var', 'input', 'def', 'e' or 'on'"
                     ),
                 });
             }
@@ -219,6 +241,7 @@ fn serialize(world: &World, filter: Option<&str>, view: bool) -> String {
     }
     if filter.is_none() {
         lines.extend(world.vars.iter().map(format_var));
+        lines.extend(world.inputs.iter().map(format_input));
     }
 
     let entities: Vec<&Entity> = world
@@ -497,7 +520,7 @@ pub(crate) fn apply_remove_component(e: &mut Entity, comp: &str) -> Result<(), S
     Ok(())
 }
 
-/// Parses the inside of `img(<file> [frames=N] [fps=F])`.
+/// Parses the inside of `img(<file> [frames=N] [fps=F] [tile[=W]] [parallax=F])`.
 pub(crate) fn parse_sprite(inner: &str) -> Result<Sprite, String> {
     let mut parts = inner.split_whitespace();
     let file = parts.next().unwrap_or("");
@@ -516,9 +539,21 @@ pub(crate) fn parse_sprite(inner: &str) -> Result<Sprite, String> {
                 return Err(format!("fps must be > 0, got '{v}'"));
             }
             sprite.fps = fps;
+        } else if part == "tile" {
+            sprite.tile = 1.0;
+        } else if let Some(v) = part.strip_prefix("tile=") {
+            sprite.tile = parse_f32(v)
+                .ok()
+                .filter(|w| *w > 0.0)
+                .ok_or_else(|| format!("tile must be a size > 0, got '{v}'"))?;
+        } else if let Some(v) = part.strip_prefix("parallax=") {
+            sprite.parallax = parse_f32(v)
+                .ok()
+                .filter(|p| (0.0..=2.0).contains(p))
+                .ok_or_else(|| format!("parallax must be a number from 0 to 2, got '{v}'"))?;
         } else {
             return Err(format!(
-                "unknown img option '{part}', expected frames=<n> or fps=<n>"
+                "unknown img option '{part}', expected frames=<n>, fps=<n>, tile, tile=<n> or parallax=<n>"
             ));
         }
     }
@@ -555,16 +590,26 @@ pub fn format_model(m: &ModelRef) -> String {
     }
 }
 
-/// Formats a sprite as its DSL token: `img(a.png)`, `img(a.png frames=4)` or
-/// `img(a.png frames=2 fps=12)` (defaults omitted).
+/// Formats a sprite as its DSL token, e.g. `img(a.png)`, `img(a.png frames=2 fps=12)` or
+/// `img(sky.png tile parallax=0.2)` (defaults omitted; `fps` only with several frames).
 pub fn format_sprite(s: &Sprite) -> String {
-    if s.frames <= 1 {
-        format!("img({})", s.file)
-    } else if (s.fps - Sprite::DEFAULT_FPS).abs() < 1e-6 {
-        format!("img({} frames={})", s.file, s.frames)
-    } else {
-        format!("img({} frames={} fps={})", s.file, s.frames, fmt_f32(s.fps))
+    let mut out = format!("img({}", s.file);
+    if s.frames > 1 {
+        out.push_str(&format!(" frames={}", s.frames));
+        if (s.fps - Sprite::DEFAULT_FPS).abs() >= 1e-6 {
+            out.push_str(&format!(" fps={}", fmt_f32(s.fps)));
+        }
     }
+    if (s.tile - 1.0).abs() < 1e-6 {
+        out.push_str(" tile");
+    } else if s.tile > 0.0 {
+        out.push_str(&format!(" tile={}", fmt_f32(s.tile)));
+    }
+    if (s.parallax - 1.0).abs() >= 1e-6 {
+        out.push_str(&format!(" parallax={}", fmt_f32(s.parallax)));
+    }
+    out.push(')');
+    out
 }
 
 pub(crate) fn apply_add_component(comp: &str, e: &mut Entity) -> Result<(), String> {
@@ -799,7 +844,7 @@ fn format_patrol(patrol: &Patrol) -> String {
     )
 }
 
-fn format_entity(entity: &Entity, world: &World) -> String {
+pub(crate) fn format_entity(entity: &Entity, world: &World) -> String {
     let mode = world.config.mode;
     if let Some(def) = entity.element.as_deref().and_then(|n| world.element(n)) {
         // A copy: its element, its own placement, then only what differs.

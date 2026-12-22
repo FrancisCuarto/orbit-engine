@@ -2,7 +2,7 @@ name: Build & Test (Linux + Windows + macOS)
 
 on:
   push:
-    branches: [main, stage, develop]
+    branches: [main, stage]
   pull_request:
     branches: [main, stage, develop]
   workflow_dispatch:
@@ -44,7 +44,7 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libxkbcommon-dev libwayland-dev libx11-dev libvulkan-dev mesa-vulkan-drivers
+          sudo apt-get install -y libxkbcommon-dev libwayland-dev libx11-dev libvulkan-dev mesa-vulkan-drivers libudev-dev
 
       - name: Check formatting
         run: cargo fmt --all -- --check
@@ -54,6 +54,10 @@ jobs:
 
       - name: Run workspace tests
         run: cargo test --workspace
+
+      - name: Test automatic development (auto/)
+        if: matrix.os == 'ubuntu-latest'
+        run: python3 -m unittest discover -s auto/tests -t auto
 
       - name: Build release binaries
         run: cargo build --release -p motor-cli -p motor-studio

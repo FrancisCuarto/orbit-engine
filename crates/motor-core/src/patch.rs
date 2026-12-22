@@ -4,6 +4,7 @@ use crate::dsl::{
 };
 use crate::element::rebase;
 use crate::error::MotorError;
+use crate::input::{apply_input, parse_input_tokens};
 use crate::library::DEFAULT_LIBRARY;
 use crate::logic::{parse_rule, parse_var_tokens, validate_rules, VarLine};
 use crate::types::{ElementDef, Library, Rule, World};
@@ -19,6 +20,8 @@ use crate::types::{ElementDef, Library, Rule, World};
 /// - `d <id>` (delete entity) / `d :<element>` (delete element; its copies become plain)
 /// - `share <element>` (move an element to the scene's shared elements file)
 /// - `var <name>=<n> [max=<n>]` / `var <name> none` (set or remove a scene variable)
+/// - `input <action>=<key>,<key>…` / `input <action>=` (set an action's keys; with no keys,
+///   remove a custom action or reset a built-in one)
 /// - `scene <name> [mode=2d|3d] [bg=#rrggbb]` (update scene config)
 /// - `on <event> -> <action>[, <action>…]` / `on <event> -> none` (set/remove a rule)
 pub fn apply_patch(world: &mut World, patch: &str) -> Result<String, MotorError> {
@@ -36,6 +39,7 @@ fn apply_patch_in_place(world: &mut World, patch: &str) -> Result<String, MotorE
     let mut rules: usize = 0;
     let mut defs: usize = 0;
     let mut vars: usize = 0;
+    let mut inputs: usize = 0;
 
     for (idx, raw_line) in patch.lines().enumerate() {
         let line_num = idx + 1;
@@ -89,6 +93,18 @@ fn apply_patch_in_place(world: &mut World, patch: &str) -> Result<String, MotorE
                     }
                 }
                 vars += 1;
+            }
+            "input" => {
+                let binding =
+                    parse_input_tokens(&tokens[1..]).map_err(|msg| MotorError::InvalidPatch {
+                        line: line_num,
+                        msg,
+                    })?;
+                apply_input(world, binding).map_err(|msg| MotorError::InvalidPatch {
+                    line: line_num,
+                    msg,
+                })?;
+                inputs += 1;
             }
             "def" => {
                 let def =
@@ -187,6 +203,9 @@ fn apply_patch_in_place(world: &mut World, patch: &str) -> Result<String, MotorE
     }
     if vars > 0 {
         summary.push(format!("vars:{vars}"));
+    }
+    if inputs > 0 {
+        summary.push(format!("inputs:{inputs}"));
     }
 
     if summary.is_empty() {

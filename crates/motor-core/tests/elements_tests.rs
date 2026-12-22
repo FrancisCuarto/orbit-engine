@@ -34,10 +34,46 @@ fn img_parses_serializes_and_patches() {
         format_sprite(&Sprite {
             file: "x.png".into(),
             frames: 1,
-            fps: 30.0
+            fps: 30.0,
+            ..Sprite::still("x.png")
         }),
         "img(x.png)"
     );
+}
+
+#[test]
+fn img_tile_and_parallax_round_trip() {
+    let src = "scene t mode=2d\ne cielo @rect(40,10) at(0,4,-5) img(cielo.png tile parallax=0.2)";
+    let w = parse_dsl(src).unwrap();
+    let s = w.get_entity("cielo").unwrap().sprite.clone().unwrap();
+    assert_eq!(s.tile, 1.0);
+    assert_eq!(s.parallax, 0.2);
+    assert!(serialize_dsl(&w).contains("img(cielo.png tile parallax=0.2)"));
+    let anim = parse_dsl("scene t mode=2d\ne a @rect(1,1) at(0,0) img(a.png frames=2 fps=4 tile)")
+        .unwrap();
+    assert_eq!(
+        format_sprite(anim.get_entity("a").unwrap().sprite.as_ref().unwrap()),
+        "img(a.png frames=2 fps=4 tile)"
+    );
+    // Defaults are omitted, and bad values name the option.
+    assert_eq!(format_sprite(&Sprite::still("a.png")), "img(a.png)");
+    let wide = parse_dsl("scene t mode=2d\ne m @rect(64,6) at(0,0) img(m.png tile=16)").unwrap();
+    assert!(serialize_dsl(&wide).contains("img(m.png tile=16)"));
+    for bad in [
+        "parallax=-1",
+        "parallax=3",
+        "parallax=x",
+        "tile=0",
+        "tile=-2",
+    ] {
+        let err = parse_dsl(&format!(
+            "scene t mode=2d\ne a @rect(1,1) at(0,0) img(a.png {bad})"
+        ))
+        .unwrap_err()
+        .to_string();
+        let option = bad.split('=').next().unwrap();
+        assert!(err.contains(option), "{bad}: {err}");
+    }
 }
 
 #[test]
@@ -190,7 +226,7 @@ fn facing_follows_input_and_patrol_direction() {
         "scene t mode=2d\ne p @rect(1,1) at(0,5) +dyn +ctrl_basic\ne b @rect(1,1) at(0,0) +patrol(0,0,0..1,0,0 v=6)",
     )
     .unwrap();
-    w.input.left = true;
+    w.input.press("left");
     step(&mut w, 1.0 / 60.0);
     assert!(w.get_entity("p").unwrap().facing_left);
     w.input = InputState::default();

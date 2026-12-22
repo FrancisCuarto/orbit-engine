@@ -8,14 +8,16 @@
     <a href="https://wgpu.rs/"><img src="https://img.shields.io/badge/Renderer-wgpu_24_(Vulkan_%2F_DX12)-2171cc?style=flat-square" alt="wgpu 24" /></a>
     <a href="https://modelcontextprotocol.io/"><img src="https://img.shields.io/badge/Protocol-MCP_stdio-1c882d?style=flat-square" alt="MCP Native" /></a>
     <a href=".github/workflows/build.yml"><img src="https://img.shields.io/badge/Platforms-Linux_%7C_Windows_%7C_macOS-3f3f46?style=flat-square" alt="Linux, Windows & macOS" /></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-1c882d?style=flat-square" alt="Apache-2.0 license" /></a>
     <a href="https://ivorbitgames.online"><img src="https://img.shields.io/badge/Studio-IV_Orbit-2171cc?style=flat-square" alt="IV Orbit" /></a>
   </p>
 
   <p>
+    <strong><a href="#download">Download</a></strong> &middot;
     <strong><a href="#why-orbit-engine">Why Orbit Engine</a></strong> &middot;
     <strong><a href="#scene-dsl--token-efficiency">DSL &amp; Tokens</a></strong> &middot;
     <strong><a href="#architecture">Architecture</a></strong> &middot;
-    <strong><a href="#quickstart">Quickstart</a></strong> &middot;
+    <strong><a href="#quickstart-build-from-source">Quickstart</a></strong> &middot;
     <strong><a href="#orbit-engine-studio">Studio</a></strong> &middot;
     <strong><a href="#connecting-ai-agents-mcp">MCP Setup</a></strong> &middot;
     <strong><a href="#documentation">Docs</a></strong>
@@ -28,6 +30,28 @@
 
 - **AI Agents** — operating on an ultra-compact declarative DSL, **atomic patches**, deterministic headless play-testing, and symbolic spatial probes that cut token usage by **10×–100×**.
 - **Creators & Non-Programmers** — building and iterating visually inside **Orbit Engine Studio**, a fast native desktop editor with live `.dsl` hot-reload, reusable animated elements, an Intent Board, and direct viewport pinning.
+
+<div align="center">
+  <img src="docs/assets/nova-gameplay.gif" alt="Nova, a 2D platformer made with Orbit Engine" width="720" />
+  <br />
+  <sub><strong>Nova</strong>, the demo game that comes with Orbit Engine. Every level is a short text scene you can read.</sub>
+</div>
+
+---
+
+## Download
+
+| System | Installer | Notes |
+| :--- | :--- | :--- |
+| **Windows** 10 / 11 | [OrbitEngine-Windows-Setup.exe](https://github.com/FrancisCuarto/orbit-engine/releases/latest/download/OrbitEngine-Windows-Setup.exe) | No administrator rights needed |
+| **macOS** 11+ | [OrbitEngine-macOS.dmg](https://github.com/FrancisCuarto/orbit-engine/releases/latest/download/OrbitEngine-macOS.dmg) | Apple Silicon and Intel |
+| **Linux** (any) | [OrbitEngine-Linux.AppImage](https://github.com/FrancisCuarto/orbit-engine/releases/latest/download/OrbitEngine-Linux.AppImage) | `chmod +x`, then open it |
+| **Ubuntu / Debian** | [OrbitEngine-Linux.deb](https://github.com/FrancisCuarto/orbit-engine/releases/latest/download/OrbitEngine-Linux.deb) | `sudo apt install ./OrbitEngine-Linux.deb` |
+
+Each installer includes Orbit Engine Studio, the `motor-cli` tool for AI agents and the example
+games, which Studio copies to `Documents/Orbit Engine/Ejemplos` the first time it opens. Every
+version, with checksums, is in [Releases](https://github.com/FrancisCuarto/orbit-engine/releases/latest). The programs are not code-signed yet, so Windows
+and macOS ask for confirmation the first time.
 
 ---
 
@@ -99,16 +123,16 @@ Orbit Engine is organized as a modular 6-crate Cargo workspace (internal crates 
 | **[`motor-render`](crates/motor-render)** | Native `wgpu 24` 2D/3D renderer, WGSL shaders, hot-reloaded PNG sprite-sheet animations (`assets/`), 2D/3D camera switching, ray-AABB picking, render-to-texture, and offscreen PNG capture. |
 | **[`motor-tools`](crates/motor-tools)** | Shared AI tool definitions and execution layer used identically by both the MCP server and Studio's integrated assistant. |
 | **[`motor-agent`](crates/motor-agent)** | Headless multi-provider AI runtime (Anthropic + OpenAI-compatible APIs), SSE streaming, retries, and tool-execution loop (no GPU/UI dependency). |
-| **[`motor-cli`](crates/motor-cli)** | Headless CLI runner (`motor-cli run`) with deterministic `--inputs` play-testing and native **MCP** server over `stdio` (`motor-cli mcp`). |
+| **[`motor-cli`](crates/motor-cli)** | Headless CLI runner (`motor-cli run`) with deterministic `--inputs` play-testing and `--saves <dir>` persistence, plus a native **MCP** server over `stdio` (`motor-cli mcp`). |
 | **[`motor-studio`](crates/motor-studio)** | Native desktop app (`winit 0.30` + `egui 0.31` + `wgpu 24`) with visual scene editing, reusable elements, Intent Board, viewport pinning, undo/redo, and `.dsl` hot-reload. |
 
 ---
 
-## Quickstart
+## Quickstart (build from source)
 
 ### Prerequisites
 - **Rust** stable toolchain (`rustup`)
-- **Linux system libraries:** `libxkbcommon-dev`, `libwayland-dev`, `libx11-dev`, `libvulkan-dev` (plus a Vulkan driver or `mesa-vulkan-drivers`)
+- **Linux system libraries:** `libxkbcommon-dev`, `libwayland-dev`, `libx11-dev`, `libvulkan-dev` (plus a Vulkan driver or `mesa-vulkan-drivers`), and `libudev-dev` for gamepads
 
 ### Build, Test & Run
 
@@ -127,6 +151,9 @@ cargo run -p motor-studio -- examples/sprites/escena.dsl
 # Try the 3D models demo (.glb house, trees and coin made with Sculta)
 cargo run -p motor-studio -- examples/modelos/escena.dsl
 
+# Play Nova, the 2D pixel-art demo game: title screen, a long level and an ending
+cargo run -p motor-studio -- examples/nova/inicio.dsl
+
 # Run a headless deterministic play-test with scripted inputs (wins at tick ~127)
 cargo run -p motor-cli -- run examples/minigame.dsl --ticks 600 --inputs "0-500:right,60-70:jump"
 
@@ -138,6 +165,12 @@ cargo run -p motor-cli -- run examples/modelos/escena.dsl --ticks 600 --inputs "
 
 # Play a three-scene game from its start scene (proyecto.orbit): coins and health carry over
 cargo run -p motor-cli -- run examples/proyecto/proyecto.orbit --ticks 900 --inputs "0-195:right,196-899:fwd"
+
+# Input actions: the scene's own "turbo" action (Shift / gamepad B) wins twice as fast
+cargo run -p motor-cli -- run examples/controles/escena.dsl --ticks 600 --inputs "0-599:right,5:turbo"
+# Play the save/load & autosave example (in-memory saves by default; --saves <dir> persists .save files between runs)
+cargo run -p motor-cli -- run examples/guardado/proyecto.orbit --ticks 900 --inputs "$(cat examples/guardado/guion.txt)"
+cargo run -p motor-cli -- run examples/guardado/proyecto.orbit --ticks 900 --inputs "$(cat examples/guardado/guion.txt)" --saves /tmp/orbit-saves
 
 # Run the DSL vs. JSON token benchmark
 cargo run -p motor-core --example token_bench
@@ -165,7 +198,7 @@ A test without its variables returns early and says so.
 
 **Orbit Engine Studio** is a zero-WebView native editor designed for non-programmers (UI in Spanish):
 
-- **Escena** — Live 2D/3D viewport, entity list, inspector (transform, color, physics, patrol, tags), game rules written as sentences (touch, interact with E, timers, variables, health, go to another scene), scene variables, the **scenes of the game** (levels, what carries over, **Probar juego** from the start scene), **Play / Pause / Step / Reset**, and viewport **Pin notes** (`pin_feedback.json`).
+- **Escena** — Live 2D/3D viewport, entity list, inspector (transform, color, physics, patrol, tags), game rules written as sentences (touch, interact with E, timers, variables, health, go to another scene, save/load), scene variables, **Controles** (keys, mouse and gamepad buttons of each input action, plus your own actions for rules), the **scenes of the game** (levels, what carries over, autosave, **Probar juego** from the start scene), **Play / Pause / Step / Reset**, and viewport **Pin notes** (`pin_feedback.json`).
 - **Elementos** — Define reusable game elements once with PNG sprites and horizontal sprite-sheet animations (`assets/`), preview animations live, and place linked copies that preserve per-instance overrides. Elements can be **shared by every scene of a game** (`use elementos.dsl`).
 - **Ideas** — Interactive pan/zoom **Intent Board** to organize entities, rules, and aesthetics as connected cards and export compact `intent.ir.txt` files for AI agents.
 - **Asistente** — A side panel where you ask an AI for changes. It uses the person's own account (Claude, ChatGPT, Gemini, OpenRouter or any OpenAI-compatible service) or a local model (Ollama, LM Studio). It can only touch the open game, and each reply is one undo step.
@@ -174,6 +207,23 @@ A test without its variables returns early and says so.
 - **Live Hot-Reload** — External edits to `.dsl` files or `assets/*.png` images (e.g., by an AI agent via MCP) automatically refresh in the viewport.
 
 > Read the complete user guide in Spanish: **[`docs/studio.md`](docs/studio.md)**.
+
+---
+
+## Demo game: Nova
+
+![Nova, the Orbit Engine demo game](docs/assets/nova-demo.png)
+
+**Nova** ([`examples/nova/`](examples/nova/LEEME.md)) is a complete 2D pixel-art platformer
+made only with scenes: a title screen, a long level in six areas (hills, an abyss with moving
+platforms, a ruined cave, a climb) and an ending. Recover the 3 energy cores to open the
+portal. It shows shared elements, tiled images (`img(grass.png tile=2)`), parallax layers
+(`parallax=0.15`), depth with `at(x,y,z)`, the follow camera and on-screen display of Play,
+walk/jump animations, checkpoints, health and rules across three scenes.
+
+```bash
+cargo run -p motor-studio -- examples/nova/inicio.dsl   # then "Probar juego"
+```
 
 ---
 
@@ -198,16 +248,21 @@ source too.
 
 ## Connecting AI Agents (MCP)
 
-Build the release CLI binary:
+The installers include `motor-cli`:
 
-```bash
-cargo build --release -p motor-cli
-```
+| Installed with | Path of `motor-cli` |
+| :--- | :--- |
+| Windows installer | `%LOCALAPPDATA%\Programs\Orbit Engine\motor-cli.exe` |
+| macOS `.dmg` | `/Applications/Orbit Engine Studio.app/Contents/MacOS/motor-cli` |
+| `.deb` | `/usr/bin/motor-cli` |
+| AppImage | the AppImage itself, with `cli mcp` instead of `mcp` |
+
+From source, build it with `cargo build --release -p motor-cli`.
 
 Register **Orbit Engine** with **Claude Code**:
 
 ```bash
-claude mcp add orbit-engine -- /absolute/path/to/target/release/motor-cli mcp
+claude mcp add orbit-engine -- /path/to/motor-cli mcp
 ```
 
 Or add it to your project's `.mcp.json`:
@@ -216,7 +271,7 @@ Or add it to your project's `.mcp.json`:
 {
   "mcpServers": {
     "orbit-engine": {
-      "command": "/absolute/path/to/target/release/motor-cli",
+      "command": "/path/to/motor-cli",
       "args": ["mcp"]
     }
   }
@@ -230,7 +285,7 @@ Or add it to your project's `.mcp.json`:
 | `load_scene(path)` / `save_scene(path)` | Load or serialize a `.dsl` scene file on disk |
 | `get_dsl_slice(filter?)` | Read only the relevant entities/elements from the scene |
 | `apply_patch(patch_str)` | Atomic multi-line patch (`scene` / `def` / `e` / `p` / `d` / `on`) — all or nothing |
-| `simulate(ticks, dt?, inputs?, tries?)` | Deterministic headless play-test on a copy of the scene (no reload needed); `tries` runs several input scripts in one call; stops on win/lose |
+| `simulate(ticks, dt?, inputs?, tries?)` | Deterministic headless play-test on a copy of the scene (no reload needed); `tries` runs several input scripts in one call; stops on win/lose; `save`/`load` use a fresh in-memory store |
 | `probe_spatial()` / `get_entity(id)` | Low-token spatial state, AABB overlaps, bounds, and single-entity inspection |
 | `get_feedback(dir?, clear?)` | Read human viewport pins (`pin_feedback.json`) and Intent Board (`intent.ir.txt`) |
 | `list_assets(dir?)` | List PNG images (pixel size) and `.glb` models (meshes, size) inside the scene's `assets/` folder |
@@ -248,10 +303,21 @@ Or add it to your project's `.mcp.json`:
 - **[DSL v0.1 Specification (`docs/dsl-spec.md`)](docs/dsl-spec.md)** — Official scene language & atomic patch grammar
 - **[Token Benchmark (`docs/token-benchmark.md`)](docs/token-benchmark.md)** — Measured payload & token ratios vs. JSON
 - **[Contributing & Branch Workflow (`CONTRIBUTING.md`)](CONTRIBUTING.md)** — `feature/*` → `develop` → `stage` → `main`
+- **[Installers and Releases (`packaging/README.md`)](packaging/README.md)** — How the Windows, macOS and Linux installers are built and published
 - **[Cross-Platform CI (`.github/workflows/build.yml`)](.github/workflows/build.yml)** — Automated format, clippy, tests & Linux/Windows/macOS release builds
 
 ---
 
+## License
+
+Orbit Engine is open source under the [Apache License 2.0](LICENSE). The games you make with it are
+entirely yours. Algorithms adapted from other projects keep their notices in [`LICENSES/`](LICENSES).
+
+Found a bug or have an idea? [Open an issue](https://github.com/FrancisCuarto/orbit-engine/issues), in
+English or Spanish. To send code, read [`CONTRIBUTING.md`](CONTRIBUTING.md).
+
+---
+
 <div align="center">
-  <sub>Built with precision by <strong><a href="https://ivorbitgames.online">IV Orbit</a></strong> &middot; AI-First Engineering &middot; Open Source</sub>
+  <sub>Built with precision by <strong><a href="https://ivorbitgames.online">IV Orbit</a></strong> &middot; AI-First Engineering &middot; <a href="LICENSE">Apache-2.0</a></sub>
 </div>
