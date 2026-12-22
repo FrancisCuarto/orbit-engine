@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" fill="none" role="img" aria-label="Orbit Engine App Icon">
+  <defs>
+    <path id="oe-app-icon-swoosh" d="M 59.60 141.40 A 99.40 28.00 -25.40 1 0 199.80 81.20 A 91.50 24.40 -25.60 1 1 59.60 141.40 Z"/>
+    <mask id="oe-app-icon-cube-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="256" height="256">
+      <rect width="256" height="256" fill="#ffffff"/>
+      <use href="#oe-app-icon-swoosh" fill="#000000" stroke="#000000" stroke-width="11.0" stroke-linejoin="round" stroke-linecap="round"/>
+    </mask>
+    <mask id="oe-app-icon-ring-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="256" height="256">
+      <rect width="256" height="256" fill="#ffffff"/>
+      <use href="#oe-app-icon-swoosh" fill="#000000" stroke="#000000" stroke-width="10.2" stroke-linejoin="round" stroke-linecap="round"/>
+      <rect x="176" y="60" width="23" height="34" fill="#ffffff"/>
+    </mask>
+  </defs>
+
+  <!-- Commercial desktop squircle plate (#fbfbfb + crisp #e6e6e9 hairline border) -->
+  <rect x="1.5" y="1.5" width="253" height="253" rx="56" fill="#fbfbfb" stroke="#e6e6e9" stroke-width="3"/>
+
+  <!-- Optically centered & scaled color mark (full visual silhouette balanced around 128,128) -->
+  <g transform="translate(128 128) scale(1.06) translate(-129.6 -126)">
+    <!-- Outer orbital ring -->
+    <circle cx="128" cy="126" r="79" stroke="#09090b" stroke-width="5.5" mask="url(#oe-app-icon-ring-mask)"/>
+
+    <!-- Isometric 3D Engine Cube -->
+    <g mask="url(#oe-app-icon-cube-mask)">
+      <path d="M 128.00 72.00 L 171.77 97.27 L 128.00 122.54 L 84.23 97.27 Z" fill="#2171cc"/>
+      <path d="M 125.00 127.73 L 125.00 178.27 L 81.23 153.00 L 81.23 102.46 Z" fill="#09090b"/>
+      <path d="M 131.00 127.73 L 174.77 102.46 L 174.77 153.00 L 131.00 178.27 Z" fill="#09090b"/>
+    </g>
+
+    <!-- Dynamic tapered orbital swoosh -->
+    <use href="#oe-app-icon-swoosh" fill="#2171cc"/>
+
+    <!-- Upper-right 4-point concave AI sparkle star -->
+    <path d="M 197.00 50.00 Q 198.55 61.45 209.20 63.00 Q 198.55 64.55 197.00 76.00 Q 195.45 64.55 184.80 63.00 Q 195.45 61.45 197.00 50.00 Z" fill="#2171cc"/>
+  </g>
+</svg>

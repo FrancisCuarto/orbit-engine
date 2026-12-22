@@ -433,7 +433,7 @@ def _needs_human(ctx: _Ctx, issue: gh.Issue, motivo: str) -> None:
 
 
 def _open_auto_prs(ctx: _Ctx) -> list[dict]:
-    res = ctx.runner.run(["gh", "pr", "list", "--label", "auto", "--state", "open",
+    res = ctx.runner.run(["gh", "pr", "list", "--author", "@me", "--label", "auto", "--state", "open",
                           "--json", "number,title,body,headRefName,labels", "--repo", ctx.repo],
                          timeout=120)
     try:
@@ -616,7 +616,7 @@ def _read(path: Path) -> str:
 
 
 def _done_list(ctx: _Ctx, wt: Path) -> str:
-    res = ctx.runner.run(["gh", "issue", "list", "--label", "auto", "--state", "closed",
+    res = ctx.runner.run(["gh", "issue", "list", "--author", "@me", "--label", "auto", "--state", "closed",
                           "--json", "title", "--limit", "200", "--repo", ctx.repo], timeout=120)
     try:
         closed = [i["title"] for i in json.loads(res.stdout)] if res.code == 0 else []
@@ -628,7 +628,7 @@ def _done_list(ctx: _Ctx, wt: Path) -> str:
 
 
 def _open_pr_titles(ctx: _Ctx) -> str:
-    res = ctx.runner.run(["gh", "pr", "list", "--state", "open", "--json", "title",
+    res = ctx.runner.run(["gh", "pr", "list", "--author", "@me", "--state", "open", "--json", "title",
                           "--repo", ctx.repo], timeout=120)
     try:
         return "\n".join(p["title"] for p in json.loads(res.stdout)) if res.code == 0 else ""

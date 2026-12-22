@@ -36,6 +36,15 @@ use crate::theme;
 const FIXED_DT: f32 = 1.0 / 60.0;
 const HOT_RELOAD_INTERVAL: Duration = Duration::from_millis(250);
 const DEFAULT_SAVE_NAME: &str = "escena.dsl";
+
+/// Where "Guardar como" suggests saving a new scene.
+fn default_save_path() -> String {
+    crate::workdir::work_dir()
+        .unwrap_or_default()
+        .join(DEFAULT_SAVE_NAME)
+        .display()
+        .to_string()
+}
 const ASSISTANT_BUSY: &str = "Espera a que el asistente termine (o pulsa Detener).";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -829,7 +838,7 @@ impl StudioState {
     fn save(&mut self) {
         match self.scene_path.clone() {
             Some(path) => self.save_to(path),
-            None => self.save_dialog = Some(DEFAULT_SAVE_NAME.to_string()),
+            None => self.save_dialog = Some(default_save_path()),
         }
     }
 
@@ -1056,7 +1065,7 @@ impl StudioState {
                         self.selected = Some(select);
                     }
                     ElementsAction::AskSaveFirst => {
-                        self.save_dialog = Some(DEFAULT_SAVE_NAME.to_string());
+                        self.save_dialog = Some(default_save_path());
                     }
                 }
             }
@@ -1130,7 +1139,7 @@ impl StudioState {
         if !dropped.is_empty()
             && !import_into_library(&dropped, &mut self.assets, &mut self.scene_status)
         {
-            self.save_dialog = Some(DEFAULT_SAVE_NAME.to_string());
+            self.save_dialog = Some(default_save_path());
         }
     }
 
@@ -1430,6 +1439,8 @@ impl StudioState {
             .as_deref()
             .and_then(Path::parent)
             .filter(|dir| !dir.as_os_str().is_empty())
+            .map(Path::to_path_buf)
+            .or_else(crate::workdir::work_dir)
             .map(|dir| format!("{}{}", dir.display(), std::path::MAIN_SEPARATOR))
             .unwrap_or_default();
         self.open_dialog = Some(OpenDialog {
@@ -1443,7 +1454,8 @@ impl StudioState {
         let start_dir = self.scene_path.as_deref().and_then(Path::parent);
         let start_dir = start_dir
             .filter(|dir| !dir.as_os_str().is_empty())
-            .map(Path::to_path_buf);
+            .map(Path::to_path_buf)
+            .or_else(crate::workdir::work_dir);
         let Some(dialog) = &mut self.open_dialog else {
             return;
         };
@@ -1536,7 +1548,15 @@ impl ApplicationHandler for StudioApp {
 
         let attrs = Window::default_attributes()
             .with_title("Orbit Engine Studio")
+            .with_window_icon(window_icon())
             .with_inner_size(LogicalSize::new(1280.0, 760.0));
+        // The desktop matches the window with `orbit-engine.desktop` by this name.
+        #[cfg(target_os = "linux")]
+        let attrs = {
+            use winit::platform::{wayland, x11};
+            let attrs = wayland::WindowAttributesExtWayland::with_name(attrs, "orbit-engine", "");
+            x11::WindowAttributesExtX11::with_name(attrs, "orbit-engine", "orbit-engine")
+        };
         let window = Arc::new(event_loop.create_window(attrs).expect("create window"));
 
         let gpu = pollster::block_on(init_gpu(window));
@@ -1596,32 +1616,64 @@ impl ApplicationHandler for StudioApp {
     }
 }
 
-async fn init_gpu(window: Arc<Window>) -> GpuState {
-    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+/// Opens the graphics card through one of `backends`.
+async fn open_gpu(
+    window: &Arc<Window>,
+    backends: wgpu::Backends,
+) -> Result<
+    (
+        wgpu::Surface<'static>,
+        wgpu::Adapter,
+        wgpu::Device,
+        wgpu::Queue,
+    ),
+    String,
+> {
+    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
+        backends,
+        ..Default::default()
+    });
     let surface = instance
         .create_surface(window.clone())
-        .expect("create wgpu surface");
-
-    let adapter = instance
-        .request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::HighPerformance,
-            compatible_surface: Some(&surface),
-            force_fallback_adapter: false,
-        })
-        .await
-        .or_else(|| {
-            pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-                power_preference: wgpu::PowerPreference::LowPower,
-                compatible_surface: Some(&surface),
-                force_fallback_adapter: true,
-            }))
-        })
-        .expect("no suitable GPU adapter found");
-
+        .map_err(|e| e.to_string())?;
+    let mut options = wgpu::RequestAdapterOptions {
+        power_preference: wgpu::PowerPreference::HighPerformance,
+        compatible_surface: Some(&surface),
+        force_fallback_adapter: false,
+    };
+    let mut adapter = instance.request_adapter(&options).await;
+    if adapter.is_none() {
+        options.power_preference = wgpu::PowerPreference::LowPower;
+        options.force_fallback_adapter = true;
+        adapter = instance.request_adapter(&options).await;
+    }
+    let adapter = adapter.ok_or("no suitable GPU adapter found")?;
     let (device, queue) = adapter
         .request_device(&wgpu::DeviceDescriptor::default(), None)
         .await
-        .expect("request wgpu device");
+        .map_err(|e| e.to_string())?;
+    Ok((surface, adapter, device, queue))
+}
+
+async fn init_gpu(window: Arc<Window>) -> GpuState {
+    // A broken Vulkan driver must not keep Studio from opening: try the other ways too.
+    let mut errors = Vec::new();
+    let mut opened = None;
+    for backends in [
+        wgpu::Backends::all(),
+        wgpu::Backends::DX12,
+        wgpu::Backends::GL,
+    ] {
+        match open_gpu(&window, backends).await {
+            Ok(gpu) => {
+                opened = Some(gpu);
+                break;
+            }
+            Err(err) => errors.push(err),
+        }
+    }
+    let (surface, adapter, device, queue) =
+        opened.unwrap_or_else(|| panic!("no usable GPU: {}", errors.join("; ")));
 
     let size = window.inner_size();
     let caps = surface.get_capabilities(&adapter);
@@ -1789,6 +1841,13 @@ fn load_world_from_file(path: &Path) -> Result<(World, Option<SystemTime>), Stri
     let world = read_scene_file(path)?;
     let mtime = std::fs::metadata(path).ok().and_then(|m| m.modified().ok());
     Ok((world, mtime))
+}
+
+fn window_icon() -> Option<winit::window::Icon> {
+    const PNG: &[u8] = include_bytes!("../../../packaging/assets/orbit-engine-256.png");
+    let image = image::load_from_memory(PNG).ok()?.into_rgba8();
+    let (w, h) = image.dimensions();
+    winit::window::Icon::from_rgba(image.into_raw(), w, h).ok()
 }
 
 fn demo_world() -> World {

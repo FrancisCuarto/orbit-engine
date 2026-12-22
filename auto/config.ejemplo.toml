@@ -46,7 +46,7 @@ sesiones_suscripcion_por_dia = 4
 max_sin_promocionar = 5
 
 # Repositorio de GitHub en formato dueño/nombre.
-repo = "FrancisCuarto/AIFENGINE"
+repo = "FrancisCuarto/orbit-engine"
 
 # Papeles que deciden (planificador y revisor): siempre Claude.
 # Primero usan la cuota Claude de agy; si baja de su reserva, pasan a tu suscripción de Claude Code.
