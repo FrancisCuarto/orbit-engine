@@ -5,10 +5,11 @@
 use egui::RichText;
 use motor_core::logic::{cmp_op_str, format_event, format_selector, format_target};
 use motor_core::{
-    fmt_f32, validate_slot, CmpOp, Rule, RuleAction, RuleEvent, Selector, Target, World,
-    DEFAULT_SLOT,
+    effective_bindings, fmt_f32, validate_slot, CmpOp, Rule, RuleAction, RuleEvent, Selector,
+    Target, World, DEFAULT_SLOT,
 };
 
+use crate::controls::action_label;
 use crate::edit::EditSession;
 use crate::patches::{rule_remove, var_line, var_remove};
 use crate::widgets::{classify, Change};
@@ -55,6 +56,7 @@ fn event_sentence(e: &RuleEvent) -> String {
         RuleEvent::Goal => "Al tocar la meta".to_string(),
         RuleEvent::Hazard => "Al tocar un peligro".to_string(),
         RuleEvent::Oob => "Al caerse".to_string(),
+        RuleEvent::Press(a) => format!("Al pulsar {}", action_label(a)),
     }
 }
 
@@ -129,12 +131,14 @@ enum EventKind {
     Goal,
     Hazard,
     Oob,
+    Press,
 }
 
-const EVENT_KINDS: [(EventKind, &str); 10] = [
+const EVENT_KINDS: [(EventKind, &str); 11] = [
     (EventKind::Start, "Al empezar"),
     (EventKind::Touch, "Cuando algo toque algo"),
     (EventKind::Interact, "Cuando alguien interactúe (tecla E)"),
+    (EventKind::Press, "Al pulsar un control (saltar, atacar…)"),
     (EventKind::Var, "Cuando una variable llegue a un valor"),
     (EventKind::Timer, "A los … segundos"),
     (EventKind::Every, "Cada … segundos"),
@@ -369,6 +373,8 @@ struct Draft {
     op: CmpOp,
     value: f32,
     seconds: f32,
+    /// The input action of `press(...)`.
+    action: String,
     actions: Vec<ActionDraft>,
 }
 
@@ -387,6 +393,7 @@ impl Draft {
             op: CmpOp::Ge,
             value: 1.0,
             seconds: 1.0,
+            action: "attack".to_string(),
             actions: vec![ActionDraft::new(world)],
         }
     }
@@ -426,6 +433,10 @@ impl Draft {
             RuleEvent::Goal => EventKind::Goal,
             RuleEvent::Hazard => EventKind::Hazard,
             RuleEvent::Oob => EventKind::Oob,
+            RuleEvent::Press(a) => {
+                d.action = a.clone();
+                EventKind::Press
+            }
         };
         d.actions = rule
             .actions
@@ -469,6 +480,7 @@ impl Draft {
             EventKind::Goal => "goal".to_string(),
             EventKind::Hazard => "hazard".to_string(),
             EventKind::Oob => "oob".to_string(),
+            EventKind::Press => format!("press({})", self.action),
         })
     }
 
@@ -614,6 +626,19 @@ fn draft_editor(
                             }
                         });
                     ui.add(egui::DragValue::new(&mut draft.value).speed(0.1));
+                });
+            }
+            EventKind::Press => {
+                ui.horizontal(|ui| {
+                    ui.label("Control");
+                    egui::ComboBox::from_id_salt("rule_press")
+                        .selected_text(action_label(&draft.action))
+                        .show_ui(ui, |ui| {
+                            for (action, _) in effective_bindings(world) {
+                                let label = action_label(&action);
+                                ui.selectable_value(&mut draft.action, action, label);
+                            }
+                        });
                 });
             }
             EventKind::Timer | EventKind::Every => {
@@ -886,6 +911,10 @@ mod tests {
             "Cuando monedas ≥ 5: cambiar puerta (-col)"
         );
         assert_eq!(
+            sentence(&rule("on press(jump) -> add(monedas 1)")),
+            "Al pulsar saltar: sumar 1 a monedas"
+        );
+        assert_eq!(
             sentence(&rule("on dead(heroe1) -> lose")),
             "Cuando heroe1 se quede sin vida: perder"
         );
@@ -996,6 +1025,7 @@ mod tests {
             "on oob -> respawn(self)",
             "on goal -> goto(nivel2)",
             "on interact(:heroe puerta) -> goto(nivel2 at=puerta)",
+            "on press(attack) -> add(monedas 1)",
             "on goal -> save",
             "on start -> save(2), load(auto)",
             "on oob -> load",

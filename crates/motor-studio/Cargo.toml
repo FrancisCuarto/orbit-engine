@@ -22,6 +22,7 @@ image.workspace = true
 rfd.workspace = true
 keyring = "4.2"
 dirs = "7"
+gilrs = "0.11"
 
 [dev-dependencies]
 motor-agent = { workspace = true, features = ["test-support"] }

@@ -4,6 +4,7 @@ use glam::Vec3;
 
 use crate::dsl::{fmt_f32, parse_f32, parse_pos, strip_func, tokenize_line};
 use crate::element::validate_element_name;
+use crate::input::has_action;
 use crate::project::validate_scene_ref;
 use crate::save::{validate_slot, DEFAULT_SLOT};
 use crate::types::{CmpOp, Rule, RuleAction, RuleEvent, Selector, Target, Var, VarCond, World};
@@ -128,11 +129,15 @@ fn parse_event(tok: &str) -> Result<RuleEvent, String> {
                 RuleEvent::Timer(parse_seconds(inner)?)
             } else if let Some(inner) = strip_func(tok, "every") {
                 RuleEvent::Every(parse_seconds(inner)?)
+            } else if let Some(inner) = strip_func(tok, "press") {
+                let action = inner.trim();
+                validate_var_name(action).map_err(|e| e.replace("variable", "action"))?;
+                RuleEvent::Press(action.to_string())
             } else if let Some(inner) = strip_func(tok, "dead") {
                 RuleEvent::Dead(parse_selector(inner.trim())?)
             } else {
                 return Err(format!(
-                    "unknown rule event '{tok}', expected start|touch(a b)|interact(a b)|var(<cond>)|timer(s)|every(s)|dead(a)|goal|hazard|oob"
+                    "unknown rule event '{tok}', expected start|touch(a b)|interact(a b)|var(<cond>)|timer(s)|every(s)|dead(a)|press(action)|goal|hazard|oob"
                 ));
             }
         }
@@ -367,6 +372,7 @@ pub fn format_event(e: &RuleEvent) -> String {
         RuleEvent::Timer(s) => format!("timer({})", fmt_f32(*s)),
         RuleEvent::Every(s) => format!("every({})", fmt_f32(*s)),
         RuleEvent::Dead(a) => format!("dead({})", format_selector(a)),
+        RuleEvent::Press(a) => format!("press({a})"),
     }
 }
 
@@ -448,6 +454,13 @@ pub fn validate_rules(world: &World) -> Result<(), String> {
         for s in selectors {
             if !selector_ok(s) {
                 return fail(&missing_selector(s));
+            }
+        }
+        if let RuleEvent::Press(a) = &rule.event {
+            if !has_action(world, a) {
+                return fail(&format!(
+                    "action '{a}' does not exist: add it with 'input {a}=<key>'"
+                ));
             }
         }
         if let RuleEvent::Var(c) = &rule.event {

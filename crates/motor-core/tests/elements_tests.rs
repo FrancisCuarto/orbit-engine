@@ -226,7 +226,7 @@ fn facing_follows_input_and_patrol_direction() {
         "scene t mode=2d\ne p @rect(1,1) at(0,5) +dyn +ctrl_basic\ne b @rect(1,1) at(0,0) +patrol(0,0,0..1,0,0 v=6)",
     )
     .unwrap();
-    w.input.left = true;
+    w.input.press("left");
     step(&mut w, 1.0 / 60.0);
     assert!(w.get_entity("p").unwrap().facing_left);
     w.input = InputState::default();

@@ -5,6 +5,7 @@ use glam::{Vec2, Vec3};
 use crate::assets::{validate_asset_path, validate_model_path};
 use crate::element::{override_tokens, validate_element_name};
 use crate::error::MotorError;
+use crate::input::{format_input, parse_input_tokens};
 use crate::library::{parse_library, validate_library_name};
 use crate::logic::{
     format_rule, format_var, parse_rule, parse_var_tokens, validate_rules, VarLine,
@@ -76,6 +77,27 @@ pub fn parse_dsl_with(
                 }
                 world.vars.push(var);
             }
+            "input" => {
+                let binding =
+                    parse_input_tokens(&tokens[1..]).map_err(|msg| MotorError::ParseError {
+                        line: line_num,
+                        msg,
+                    })?;
+                let fail = |msg: String| MotorError::ParseError {
+                    line: line_num,
+                    msg,
+                };
+                if binding.keys.is_empty() {
+                    return Err(fail(format!(
+                        "input {} needs at least one key ('{}=' only works in patches)",
+                        binding.action, binding.action
+                    )));
+                }
+                if world.inputs.iter().any(|b| b.action == binding.action) {
+                    return Err(fail(format!("input '{}' declared twice", binding.action)));
+                }
+                world.inputs.push(binding);
+            }
             "use" => {
                 if seen_local {
                     return Err(MotorError::ParseError {
@@ -138,7 +160,7 @@ pub fn parse_dsl_with(
                 return Err(MotorError::ParseError {
                     line: line_num,
                     msg: format!(
-                        "unexpected keyword '{other}', expected 'scene', 'use', 'var', 'def', 'e' or 'on'"
+                        "unexpected keyword '{other}', expected 'scene', 'use', 'var', 'input', 'def', 'e' or 'on'"
                     ),
                 });
             }
@@ -219,6 +241,7 @@ fn serialize(world: &World, filter: Option<&str>, view: bool) -> String {
     }
     if filter.is_none() {
         lines.extend(world.vars.iter().map(format_var));
+        lines.extend(world.inputs.iter().map(format_input));
     }
 
     let entities: Vec<&Entity> = world

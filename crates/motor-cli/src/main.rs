@@ -8,8 +8,8 @@ use motor_core::project::{
     scene_name_for, simulate_game_with_saves, DirSource, MemSource, SceneSource,
 };
 use motor_core::{
-    inspect_world_summary, probe_spatial, read_scene_file, DirSaves, InputScript, MemSaves,
-    SaveStore, PROJECT_FILE,
+    check_script_actions, inspect_world_summary, probe_spatial, read_scene_file, DirSaves,
+    InputScript, MemSaves, SaveStore, PROJECT_FILE,
 };
 
 const DEFAULT_DT: f32 = 1.0 / 60.0;
@@ -112,6 +112,11 @@ fn run_scene(file: &Path, ticks: u32, inputs: Option<&str>, saves_dir: Option<&P
         }
     };
     world.logic.scene = scene_name_for(file);
+
+    if let Err(e) = check_script_actions(&world, &script) {
+        eprintln!("invalid --inputs: {e}");
+        return ExitCode::FAILURE;
+    }
 
     let no_folder = MemSource::default();
     let src: &dyn SceneSource = match &folder {

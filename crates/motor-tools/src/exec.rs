@@ -11,8 +11,9 @@ use motor_core::feedback::{INTENT_IR_FILE, PIN_FEEDBACK_FILE};
 use motor_core::logic::format_action;
 use motor_core::project::{check_project, simulate_game, DirSource, ProjectIssue, SceneSource};
 use motor_core::{
-    fmt_f32, get_entity_state, probe_spatial, serialize_dsl_filtered, simulate_with_inputs,
-    status_str, GameStatus, InputScript, RuleAction, SceneMode, SimEvent, World,
+    check_script_actions, fmt_f32, get_entity_state, probe_spatial, serialize_dsl_filtered,
+    simulate_with_inputs, status_str, GameStatus, InputScript, RuleAction, SceneMode, SimEvent,
+    World,
 };
 use serde_json::Value;
 
@@ -79,7 +80,7 @@ pub fn simulate(
             let input = input
                 .as_str()
                 .ok_or_else(|| format!("'tries' item {n} is not a string"))?;
-            let script = parse_script(input).map_err(|e| format!("try{n}: {e}"))?;
+            let script = parse_script(input, world).map_err(|e| format!("try{n}: {e}"))?;
             let mut copy = copy_with_scene(world, scene);
             let events = play(&mut copy, ticks, dt, &script, src);
             first.get_or_insert(copy.status);
@@ -105,7 +106,7 @@ pub fn simulate(
     }
 
     let script = match args.get("inputs").and_then(Value::as_str) {
-        Some(src) => parse_script(src)?,
+        Some(src) => parse_script(src, world)?,
         None => InputScript::default(),
     };
     let mut copy = copy_with_scene(world, scene);
@@ -199,8 +200,11 @@ fn issue_text(i: &ProjectIssue) -> String {
     }
 }
 
-fn parse_script(src: &str) -> Result<InputScript, String> {
-    InputScript::parse(src).map_err(|e| format!("inputs error: {e}"))
+/// Parses an input script and checks its actions against the scene it starts in.
+fn parse_script(src: &str, world: &World) -> Result<InputScript, String> {
+    let script = InputScript::parse(src).map_err(|e| format!("inputs error: {e}"))?;
+    check_script_actions(world, &script).map_err(|e| format!("inputs error: {e}"))?;
+    Ok(script)
 }
 
 /// `; end: <id> pos=(x,y[,z]) grounded=..` for each player-controlled entity.

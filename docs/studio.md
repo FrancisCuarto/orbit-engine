@@ -66,7 +66,9 @@ recuerda hasta 100 pasos.
 ## Probar el juego
 
 - **▶ Play** arranca el juego. Mueve al jugador con **WASD** o las **flechas**, salta con
-  **Espacio** e interactúa con **E**.
+  **Espacio** e interactúa con **E**. Con un **mando** conectado también puedes jugar: palanca
+  o cruceta para moverte, **A** para saltar. Puedes cambiar todas las teclas en
+  [Controles](#controles).
 - **⏸ Pausa** lo detiene sin perder dónde estaba.
 - **⏭ Paso** avanza un solo instante. Sirve para mirar un choque en detalle.
 - **⟲ Reset** devuelve la escena **exactamente a como estaba antes de Play**, con tus
@@ -104,6 +106,8 @@ borrarla. Todo se puede deshacer con **Ctrl+Z**.
      etiqueta pinchos"). Pasa una vez, cuando empiezan a tocarse.
    - **Cuando alguien interactúe (tecla E)**: el jugador pulsa **E** cerca de algo (a menos
      de 1 unidad), por ejemplo para abrir un cofre o hablar con alguien.
+   - **Al pulsar un control**: el jugador pulsa una acción, por ejemplo **atacar** o una tuya
+     como **correr** (mira [Controles](#controles)). En las acciones, **eso** es el jugador.
    - **Cuando una variable llegue a un valor**, por ejemplo "monedas ≥ 3".
    - **A los … segundos** (una vez) o **Cada … segundos**.
    - **Cuando algo se quede sin vida**.
@@ -142,6 +146,31 @@ Mientras juegas, la barra de abajo muestra las variables y la vida del jugador, 
 
 Hay dos escenas de ejemplo en `examples/logica/`: `monedas.dsl` (2D, con cofre, puerta y
 reloj) y `vista_superior.dsl` (3D visto desde arriba, sin saltos).
+
+## Controles
+
+En **Controles**, en el panel de **Escena**, están las **acciones** del jugador y las teclas,
+botones del ratón y del mando de cada una:
+
+| Acción | De serie |
+| --- | --- |
+| izquierda / derecha | A / D, flechas, cruceta o palanca del mando |
+| adelante / atrás (3D) | W / S, flechas, cruceta o palanca del mando |
+| saltar | Espacio, Mando A |
+| atacar | J, clic izquierdo, Mando X |
+| interactuar | E, Mando Y |
+| pausa | Esc, Mando Start |
+
+- **＋** añade una tecla: pulsa la tecla o el botón del mando que quieras, o haz clic sobre
+  la escena para un botón del ratón. **Cancelar** deja de esperar.
+- Pulsa una tecla con **×** para quitarla (cada acción conserva al menos una).
+- **Restablecer** devuelve una acción de serie a sus teclas de siempre.
+- Escribe un nombre en **nueva acción** (por ejemplo `correr`) y pulsa **Añadir acción**;
+  después pulsa la tecla que quieras. Úsala en una regla **Al pulsar un control**.
+  **Borrar** la quita, si ninguna regla la usa.
+
+Los controles se guardan en la escena y todo se puede deshacer con **Ctrl+Z**. Mientras
+escribes en un campo de texto, las teclas no mueven al jugador.
 
 ## Varias escenas
 
@@ -505,6 +534,7 @@ trabaja sobre el archivo `.dsl` y Studio lo recarga solo.
 | WASD / flechas | Mover al jugador (en Play) |
 | Espacio | Saltar (en Play) |
 | E | Interactuar con lo que tienes cerca (en Play) |
+| Mando | Jugar con palanca o cruceta y A para saltar (en Play) |
 | Arrastrar en la vista | Girar la cámara (3D) o desplazarla (2D) |
 | Rueda del ratón | Acercar / alejar |
 

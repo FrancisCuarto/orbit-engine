@@ -2,13 +2,17 @@
 
 use egui::RichText;
 
-const SHORTCUTS: [(&str, &str); 8] = [
+const SHORTCUTS: [(&str, &str); 9] = [
     ("Ctrl+Z", "Deshacer"),
     ("Ctrl+Shift+Z / Ctrl+Y", "Rehacer"),
     ("Ctrl+S", "Guardar"),
     ("WASD / flechas", "Mover al jugador (en Play)"),
     ("Espacio", "Saltar (en Play)"),
     ("E", "Interactuar con lo que tienes cerca (en Play)"),
+    (
+        "Mando",
+        "Palanca o cruceta para moverte, A para saltar (en Play)",
+    ),
     (
         "Arrastrar en la vista",
         "Girar (3D) o desplazar (2D) la cámara",
@@ -70,6 +74,18 @@ pub fn ui(ui: &mut egui::Ui) {
             "«Usar como inicio» elige la primera escena del juego. «▶ Probar juego» juega desde \
              ahí; Reset vuelve a la escena que editabas.",
             "Estos ajustes se guardan al instante en proyecto.orbit y no se deshacen con Deshacer.",
+        ],
+    );
+    section(
+        ui,
+        "Controles",
+        &[
+            "En Controles (panel de Escena) ves las teclas, el ratón y el mando de cada acción: \
+             moverse, saltar, atacar, interactuar y pausa.",
+            "＋ añade una tecla: pulsa la que quieras, un botón del mando o haz clic sobre la \
+             escena. Una tecla con × se quita; Restablecer vuelve a las de siempre.",
+            "Crea acciones tuyas (correr, disparar…) con «Añadir acción» y úsalas en la regla \
+             «Al pulsar un control».",
         ],
     );
     section(

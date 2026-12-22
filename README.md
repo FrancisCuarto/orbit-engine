@@ -108,7 +108,7 @@ Orbit Engine is organized as a modular 6-crate Cargo workspace (internal crates 
 
 ### Prerequisites
 - **Rust** stable toolchain (`rustup`)
-- **Linux system libraries:** `libxkbcommon-dev`, `libwayland-dev`, `libx11-dev`, `libvulkan-dev` (plus a Vulkan driver or `mesa-vulkan-drivers`)
+- **Linux system libraries:** `libxkbcommon-dev`, `libwayland-dev`, `libx11-dev`, `libvulkan-dev` (plus a Vulkan driver or `mesa-vulkan-drivers`), and `libudev-dev` for gamepads
 
 ### Build, Test & Run
 
@@ -142,6 +142,8 @@ cargo run -p motor-cli -- run examples/modelos/escena.dsl --ticks 600 --inputs "
 # Play a three-scene game from its start scene (proyecto.orbit): coins and health carry over
 cargo run -p motor-cli -- run examples/proyecto/proyecto.orbit --ticks 900 --inputs "0-195:right,196-899:fwd"
 
+# Input actions: the scene's own "turbo" action (Shift / gamepad B) wins twice as fast
+cargo run -p motor-cli -- run examples/controles/escena.dsl --ticks 600 --inputs "0-599:right,5:turbo"
 # Play the save/load & autosave example (in-memory saves by default; --saves <dir> persists .save files between runs)
 cargo run -p motor-cli -- run examples/guardado/proyecto.orbit --ticks 900 --inputs "$(cat examples/guardado/guion.txt)"
 cargo run -p motor-cli -- run examples/guardado/proyecto.orbit --ticks 900 --inputs "$(cat examples/guardado/guion.txt)" --saves /tmp/orbit-saves
@@ -172,7 +174,7 @@ A test without its variables returns early and says so.
 
 **Orbit Engine Studio** is a zero-WebView native editor designed for non-programmers (UI in Spanish):
 
-- **Escena** — Live 2D/3D viewport, entity list, inspector (transform, color, physics, patrol, tags), game rules written as sentences (touch, interact with E, timers, variables, health, go to another scene, save/load), scene variables, the **scenes of the game** (levels, what carries over, autosave, **Probar juego** from the start scene), **Play / Pause / Step / Reset**, and viewport **Pin notes** (`pin_feedback.json`).
+- **Escena** — Live 2D/3D viewport, entity list, inspector (transform, color, physics, patrol, tags), game rules written as sentences (touch, interact with E, timers, variables, health, go to another scene, save/load), scene variables, **Controles** (keys, mouse and gamepad buttons of each input action, plus your own actions for rules), the **scenes of the game** (levels, what carries over, autosave, **Probar juego** from the start scene), **Play / Pause / Step / Reset**, and viewport **Pin notes** (`pin_feedback.json`).
 - **Elementos** — Define reusable game elements once with PNG sprites and horizontal sprite-sheet animations (`assets/`), preview animations live, and place linked copies that preserve per-instance overrides. Elements can be **shared by every scene of a game** (`use elementos.dsl`).
 - **Ideas** — Interactive pan/zoom **Intent Board** to organize entities, rules, and aesthetics as connected cards and export compact `intent.ir.txt` files for AI agents.
 - **Asistente** — A side panel where you ask an AI for changes. It uses the person's own account (Claude, ChatGPT, Gemini, OpenRouter or any OpenAI-compatible service) or a local model (Ollama, LM Studio). It can only touch the open game, and each reply is one undo step.

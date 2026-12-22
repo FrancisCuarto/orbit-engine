@@ -243,7 +243,7 @@ fn simulate_accepts_the_act_key() {
         .unwrap()
         .input_schema
         .to_string();
-    assert!(schema.contains("jump|act"), "{schema}");
+    assert!(schema.contains("act = interact"), "{schema}");
 }
 
 #[test]
@@ -378,6 +378,22 @@ fn project_info_line() {
     );
     assert!(line.contains("warn: a goto(c): no scene"), "{line}");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn simulate_rejects_actions_the_scene_lacks() {
+    let world = parse_dsl("scene t mode=2d\ninput dash=Shift").unwrap();
+    assert!(simulate(&world, &json!({"ticks": 5, "inputs": "1:dash"}), None, None).is_ok());
+    let err = simulate(&world, &json!({"ticks": 5, "inputs": "1:dsah"}), None, None).unwrap_err();
+    assert!(err.contains("unknown action 'dsah'"), "{err}");
+    let err = simulate(
+        &world,
+        &json!({"ticks": 5, "tries": ["1:dash", "1:fly"]}),
+        None,
+        None,
+    )
+    .unwrap_err();
+    assert!(err.starts_with("try2"), "{err}");
 }
 
 #[test]
