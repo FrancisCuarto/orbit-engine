@@ -37,7 +37,7 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(cfg.reserva_agy_claude, 40)
         self.assertEqual(cfg.sesiones_suscripcion_por_dia, 4)
         self.assertEqual(cfg.max_sin_promocionar, 5)
-        self.assertEqual(cfg.repo, "FrancisCuarto/AIFENGINE")
+        self.assertEqual(cfg.repo, "FrancisCuarto/orbit-engine")
 
     def test_partial_file_overrides_only_given_keys(self) -> None:
         toml_text = (

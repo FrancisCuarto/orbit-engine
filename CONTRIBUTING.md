@@ -1,3 +1,20 @@
+# Contributing
+
+Thanks for helping! Fork the repository, branch from `develop` and open the pull request into
+`develop`. Before you do, these must pass:
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+```
+
+`CLAUDE.md` explains the design rules, for people and for AI agents. For a big change, open an issue
+first so we can agree on it. Contributions are accepted under the project's
+[Apache-2.0 licence](LICENSE). The rest of this page is the maintainers' workflow, in Spanish.
+
+---
+
 # Cómo trabajamos: ramas y entregas
 
 ## Ramas permanentes

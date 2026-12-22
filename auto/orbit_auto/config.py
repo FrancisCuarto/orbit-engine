@@ -13,7 +13,7 @@ _DEFAULT_HORARIO = "02:00-07:00"
 _DEFAULT_INFORMES = "~/.local/state/orbit-auto/informes"
 _DEFAULT_CLON = "~/.local/share/orbit-auto/repo"
 _DEFAULT_ESTADO = "~/.local/state/orbit-auto/estado"
-_DEFAULT_REPO = "FrancisCuarto/AIFENGINE"
+_DEFAULT_REPO = "FrancisCuarto/orbit-engine"
 
 _HORARIO_RE = re.compile(r"^(\d{2}):(\d{2})-(\d{2}):(\d{2})$")
 

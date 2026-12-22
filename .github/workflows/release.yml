@@ -1,10 +1,12 @@
 name: Release installers
 
 # A version tag (v0.1.0) builds every installer and leaves them in a draft release: nothing is
-# public until someone presses "Publish release". Run by hand, it only builds.
+# public until someone presses "Publish release". Run by hand or in a PR, it only builds and tests.
 on:
   push:
     tags: ["v*"]
+  pull_request:
+    paths: ["packaging/**", ".github/workflows/release.yml"]
   workflow_dispatch:
 
 jobs:
@@ -52,9 +54,71 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  test-windows:
+    needs: linux-windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: installers-linux-windows
+      - name: Install, use and uninstall
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          Start-Process .\OrbitEngine-Windows-Setup.exe /S -Wait
+          $dir = "$env:LOCALAPPDATA\Programs\Orbit Engine"
+          & "$dir\motor-cli.exe" run "$dir\examples\minigame.dsl" --ticks 600 --inputs "0-500:right,60-70:jump"
+          $studio = Start-Process "$dir\motor-studio.exe" "`"$dir\examples\nova\nivel1.dsl`"" -PassThru
+          Start-Sleep 25
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $image = New-Object System.Drawing.Bitmap $screen.Width, $screen.Height
+          [System.Drawing.Graphics]::FromImage($image).CopyFromScreen(0, 0, 0, 0, $image.Size)
+          $image.Save("$pwd\studio-windows.png")
+          if ($studio.HasExited) { throw "Studio closed with code $($studio.ExitCode)" }
+          Stop-Process $studio
+          $docs = [Environment]::GetFolderPath("MyDocuments")
+          if (-not (Test-Path "$docs\Orbit Engine\Ejemplos\nova\inicio.dsl")) { throw "examples not copied" }
+          Start-Sleep 2
+          Start-Process "$dir\uninstall.exe" /S -Wait
+          Start-Sleep 8
+          if (Test-Path "$dir\motor-studio.exe") { throw "not uninstalled" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-windows
+          path: studio-windows.png
+
+  test-macos:
+    needs: macos
+    runs-on: macos-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: installers-macos
+      - name: Open the app from the .dmg
+        run: |
+          hdiutil attach -nobrowse -mountpoint /tmp/orbit OrbitEngine-macOS.dmg
+          cp -R "/tmp/orbit/Orbit Engine Studio.app" /Applications/
+          app="/Applications/Orbit Engine Studio.app/Contents"
+          lipo -info "$app/MacOS/motor-studio"
+          "$app/MacOS/motor-cli" run "$app/Resources/examples/minigame.dsl" --ticks 600 --inputs "0-500:right,60-70:jump"
+          "$app/MacOS/motor-studio" "$app/Resources/examples/nova/nivel1.dsl" & studio=$!
+          sleep 25
+          screencapture -x studio-macos.png || true
+          kill $studio # fails if Studio is not running any more
+          test -f "$HOME/Documents/Orbit Engine/Ejemplos/nova/inicio.dsl"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-macos
+          path: studio-macos.png
+          if-no-files-found: ignore
+
   draft-release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [linux-windows, macos]
+    needs: [test-windows, test-macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -64,6 +128,7 @@ jobs:
         run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
       - uses: actions/download-artifact@v4
         with:
+          pattern: installers-*
           path: dist
           merge-multiple: true
       - name: Create the draft release

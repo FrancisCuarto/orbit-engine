@@ -46,6 +46,8 @@ LangString Scene ${LANG_SPANISHINTERNATIONAL} "Escena de Orbit Engine"
   Delete "$INSTDIR\motor-studio.exe"
   Delete "$INSTDIR\motor-cli.exe"
   Delete "$INSTDIR\Guia.md"
+  Delete "$INSTDIR\LICENSE.txt"
+  Delete "$INSTDIR\NOTICE.txt"
   Delete "$INSTDIR\THIRD-PARTY-LICENSES.txt"
   RMDir /r "$INSTDIR\examples"
 !macroend

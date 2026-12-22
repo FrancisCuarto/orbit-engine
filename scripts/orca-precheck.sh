@@ -3,13 +3,13 @@
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 git fetch -q origin develop
-n=$(gh pr list --label godot-port-blocked --state open --json number --jq length)
-n=$((n + $(gh issue list --label godot-port-blocked --state open --json number --jq length)))
+n=$(gh pr list --author "@me" --label godot-port-blocked --state open --json number --jq length)
+n=$((n + $(gh issue list --author "@me" --label godot-port-blocked --state open --json number --jq length)))
 [ "$n" -eq 0 ] || { echo "$n port PR(s)/issue(s) waiting for a human"; exit 1; }
-n=$(gh pr list --label godot-port --state open --json number --jq length)
+n=$(gh pr list --author "@me" --label godot-port --state open --json number --jq length)
 [ "$n" -eq 0 ] || { echo "OK: resume the open port PR"; exit 0; }
 # Tasks whose PR a human closed without merging are skipped (same rule as the skill).
-rejected=$(gh pr list --label godot-port --state closed --limit 500 --json headRefName,mergedAt \
+rejected=$(gh pr list --author "@me" --label godot-port --state closed --limit 500 --json headRefName,mergedAt \
   --jq '.[] | select(.mergedAt == null) | .headRefName | ltrimstr("port/")' | tr '\n' ' ')
 # Same rule as the skill: some `[ ]` task whose deps are all `[x]`. Exit 0 ready, 1 none ready, 2 none pending.
 rc=0

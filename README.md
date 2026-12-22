@@ -8,6 +8,7 @@
     <a href="https://wgpu.rs/"><img src="https://img.shields.io/badge/Renderer-wgpu_24_(Vulkan_%2F_DX12)-2171cc?style=flat-square" alt="wgpu 24" /></a>
     <a href="https://modelcontextprotocol.io/"><img src="https://img.shields.io/badge/Protocol-MCP_stdio-1c882d?style=flat-square" alt="MCP Native" /></a>
     <a href=".github/workflows/build.yml"><img src="https://img.shields.io/badge/Platforms-Linux_%7C_Windows_%7C_macOS-3f3f46?style=flat-square" alt="Linux, Windows & macOS" /></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-1c882d?style=flat-square" alt="Apache-2.0 license" /></a>
     <a href="https://ivorbitgames.online"><img src="https://img.shields.io/badge/Studio-IV_Orbit-2171cc?style=flat-square" alt="IV Orbit" /></a>
   </p>
 
@@ -42,14 +43,14 @@
 
 | System | Installer | Notes |
 | :--- | :--- | :--- |
-| **Windows** 10 / 11 | [OrbitEngine-Windows-Setup.exe](https://github.com/FrancisCuarto/AIFENGINE/releases/latest/download/OrbitEngine-Windows-Setup.exe) | No administrator rights needed |
-| **macOS** 11+ | [OrbitEngine-macOS.dmg](https://github.com/FrancisCuarto/AIFENGINE/releases/latest/download/OrbitEngine-macOS.dmg) | Apple Silicon and Intel |
-| **Linux** (any) | [OrbitEngine-Linux.AppImage](https://github.com/FrancisCuarto/AIFENGINE/releases/latest/download/OrbitEngine-Linux.AppImage) | `chmod +x`, then open it |
-| **Ubuntu / Debian** | [OrbitEngine-Linux.deb](https://github.com/FrancisCuarto/AIFENGINE/releases/latest/download/OrbitEngine-Linux.deb) | `sudo apt install ./OrbitEngine-Linux.deb` |
+| **Windows** 10 / 11 | [OrbitEngine-Windows-Setup.exe](https://github.com/FrancisCuarto/orbit-engine/releases/latest/download/OrbitEngine-Windows-Setup.exe) | No administrator rights needed |
+| **macOS** 11+ | [OrbitEngine-macOS.dmg](https://github.com/FrancisCuarto/orbit-engine/releases/latest/download/OrbitEngine-macOS.dmg) | Apple Silicon and Intel |
+| **Linux** (any) | [OrbitEngine-Linux.AppImage](https://github.com/FrancisCuarto/orbit-engine/releases/latest/download/OrbitEngine-Linux.AppImage) | `chmod +x`, then open it |
+| **Ubuntu / Debian** | [OrbitEngine-Linux.deb](https://github.com/FrancisCuarto/orbit-engine/releases/latest/download/OrbitEngine-Linux.deb) | `sudo apt install ./OrbitEngine-Linux.deb` |
 
 Each installer includes Orbit Engine Studio, the `motor-cli` tool for AI agents and the example
 games, which Studio copies to `Documents/Orbit Engine/Ejemplos` the first time it opens. Every
-version, with checksums, is in [Releases](https://github.com/FrancisCuarto/AIFENGINE/releases/latest). The programs are not code-signed yet, so Windows
+version, with checksums, is in [Releases](https://github.com/FrancisCuarto/orbit-engine/releases/latest). The programs are not code-signed yet, so Windows
 and macOS ask for confirmation the first time.
 
 ---
@@ -307,6 +308,16 @@ Or add it to your project's `.mcp.json`:
 
 ---
 
+## License
+
+Orbit Engine is open source under the [Apache License 2.0](LICENSE). The games you make with it are
+entirely yours. Algorithms adapted from other projects keep their notices in [`LICENSES/`](LICENSES).
+
+Found a bug or have an idea? [Open an issue](https://github.com/FrancisCuarto/orbit-engine/issues), in
+English or Spanish. To send code, read [`CONTRIBUTING.md`](CONTRIBUTING.md).
+
+---
+
 <div align="center">
-  <sub>Built with precision by <strong><a href="https://ivorbitgames.online">IV Orbit</a></strong> &middot; AI-First Engineering</sub>
+  <sub>Built with precision by <strong><a href="https://ivorbitgames.online">IV Orbit</a></strong> &middot; AI-First Engineering &middot; <a href="LICENSE">Apache-2.0</a></sub>
 </div>

@@ -8,4 +8,6 @@ mkdir -p "$out"
 cp -r examples "$out/examples"
 rm -rf "$out/examples/nova/herramientas" # the scripts that draw Nova's art
 cp docs/studio.md "$out/Guia.md"
+cp LICENSE "$out/LICENSE.txt"
+cp NOTICE "$out/NOTICE.txt"
 python3 packaging/licenses.py "$target" "$out/THIRD-PARTY-LICENSES.txt"
