@@ -44,7 +44,7 @@ design and plan are coherent with the roadmap and every issue it created is self
 
 ## 3. CI
 Run `git show origin/develop:scripts/orca-next.py | python3 -I - ci <n>` every 60 s, in the
-background, while it prints `pending` (and `missing`, up to 5 min). Then:
+background, while it prints `pending` (and `missing` or an error, up to 5 min). Then:
 - `green` (all three systems passed): step 4. Nothing else may be merged.
 - `infra`: GitHub never gave a job a runner. Don't rerun it, label it or wait: finish and say so.
   Later scheduled runs relaunch it (at least 3 h apart, 6 attempts at most) and resume the PR when
@@ -52,8 +52,8 @@ background, while it prints `pending` (and `missing`, up to 5 min). Then:
 - `billing`: GitHub refuses to start jobs until the owner fixes the account. "Leave for a human";
   don't rerun.
 - `failed`: read `gh run view <run-id> --log-failed`. Known Linux flake: a `motor-render` test process
-  killed by a signal with no failed test. Then rerun once (`gh run rerun <run-id> --failed`) and
-  wait again. A real failure: fix, push, back to step 2 (counts as a fix round).
+  killed by a signal with no failed test. Then wait until the whole run
+  has finished, rerun once (`gh run rerun <run-id> --failed`) and wait again. A real failure: fix, push, back to step 2 (counts as a fix round).
 - `missing` after 5 min: if the PR conflicts with develop, rebase as in step 4; otherwise "Leave for
   a human".
 
