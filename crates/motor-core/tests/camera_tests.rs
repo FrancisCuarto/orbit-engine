@@ -1,7 +1,9 @@
 use glam::{Vec2, Vec3};
+use motor_core::project::{simulate_game, MemSource};
 use motor_core::{
     active_cam, apply_patch, format_cam, inspect_world_summary, parse_dsl, serialize_dsl,
-    serialize_dsl_filtered, Cam, CamAim, CamFollow, CamLook,
+    serialize_dsl_filtered, simulate_with_inputs, step, Cam, CamAim, CamFollow, CamLook,
+    InputScript, SimEvent,
 };
 
 #[test]
@@ -269,4 +271,174 @@ fn active_cam_defaults_to_first() {
 
     w.logic.camera = Some("nadie".to_string());
     assert_eq!(active_cam(&w).map(|c| c.id.as_str()), Some("a"));
+}
+
+#[test]
+fn camera_actions_roundtrip() {
+    let src = "\
+scene s mode=3d bg=#121218
+cam a follow=h
+cam b at(5,5,5) look=h
+e h @box(1,1,1) at(0,0,0)
+on start -> camera(b 2), shake(0.3)
+on goal -> camera(b)";
+
+    let world = parse_dsl(src).unwrap();
+    let out = serialize_dsl(&world);
+    assert_eq!(out, src);
+    assert_eq!(parse_dsl(&out).unwrap(), world);
+
+    for bad in [
+        "on start -> camera()",
+        "on start -> camera(b 0)",
+        "on start -> camera(b x)",
+        "on start -> shake(0)",
+        "on start -> shake()",
+    ] {
+        let dsl = format!(
+            "scene s mode=3d\ncam a follow=h\ncam b at(5,5,5) look=h\ne h @box(1,1,1) at(0,0,0)\n{bad}"
+        );
+        assert!(parse_dsl(&dsl).is_err(), "{bad} should fail");
+    }
+
+    let missing = parse_dsl(
+        "scene s mode=3d\ncam a follow=h\ne h @box(1,1,1) at(0,0,0)\non start -> camera(zz)",
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(missing.contains("camera 'zz' does not exist"), "{missing}");
+}
+
+#[test]
+fn camera_action_switches_and_emits() {
+    let mut w = parse_dsl(
+        "scene s mode=3d\n\
+         cam a follow=h\n\
+         cam b at(5,5,5) look=h\n\
+         e h @box(1,1,1) at(0,0,0)\n\
+         on start -> camera(b 2), shake(0.3)\n\
+         on every(0.1) -> camera(b)",
+    )
+    .unwrap();
+
+    step(&mut w, 1.0 / 60.0);
+    assert_eq!(active_cam(&w).map(|c| c.id.as_str()), Some("b"));
+    assert_eq!(w.logic.camera.as_deref(), Some("b"));
+    assert!(
+        w.events.contains(&SimEvent::CameraChanged {
+            camera: "b".to_string(),
+            seconds: 2.0,
+        }),
+        "{:?}",
+        w.events
+    );
+    assert!(
+        w.events.contains(&SimEvent::Shake { seconds: 0.3 }),
+        "{:?}",
+        w.events
+    );
+
+    // Repeating camera(b) when `b` is already active emits nothing.
+    for _ in 0..10 {
+        step(&mut w, 1.0 / 60.0);
+        assert!(
+            !w.events
+                .iter()
+                .any(|e| matches!(e, SimEvent::CameraChanged { .. })),
+            "unexpected camera event: {:?}",
+            w.events
+        );
+    }
+
+    // `camera(b), camera(a 1)` in one tick ends on `a` with `logic.camera == None`.
+    let mut w2 = parse_dsl(
+        "scene s mode=3d\n\
+         cam a follow=h\n\
+         cam b at(5,5,5) look=h\n\
+         e h @box(1,1,1) at(0,0,0)\n\
+         on start -> camera(b), camera(a 1)",
+    )
+    .unwrap();
+    step(&mut w2, 1.0 / 60.0);
+    assert_eq!(active_cam(&w2).map(|c| c.id.as_str()), Some("a"));
+    assert_eq!(w2.logic.camera, None);
+    assert!(w2.events.contains(&SimEvent::CameraChanged {
+        camera: "a".to_string(),
+        seconds: 1.0,
+    }));
+}
+
+#[test]
+fn removing_a_used_camera_fails() {
+    let mut w = parse_dsl(
+        "scene s mode=3d\n\
+         cam a follow=h\n\
+         cam b at(5,5,5) look=h\n\
+         e h @box(1,1,1) at(0,0,0)\n\
+         on start -> camera(b)",
+    )
+    .unwrap();
+    let before = w.clone();
+    let err = apply_patch(&mut w, "cam b none").unwrap_err().to_string();
+    assert!(err.contains("camera 'b' does not exist"), "{err}");
+    assert_eq!(w, before);
+}
+
+#[test]
+fn goto_starts_with_the_first_camera() {
+    let src = MemSource {
+        scenes: vec![
+            (
+                "s1".into(),
+                "scene s1 mode=3d\n\
+                 cam a follow=h\n\
+                 cam b at(5,5,5) look=h\n\
+                 e h @box(1,1,1) at(0,0,0)\n\
+                 on start -> camera(b)\n\
+                 on timer(0.1) -> goto(s2)"
+                    .into(),
+            ),
+            (
+                "s2".into(),
+                "scene s2 mode=3d\n\
+                 cam x follow=h\n\
+                 cam y at(5,5,5) look=h\n\
+                 e h @box(1,1,1) at(0,0,0)"
+                    .into(),
+            ),
+        ],
+        keep: vec![],
+        autosave: false,
+    };
+
+    let mut w = parse_dsl(&src.scenes[0].1).unwrap();
+    let empty = InputScript::default();
+    simulate_game(&mut w, 1, 1.0 / 60.0, &empty, &src);
+    assert_eq!(w.logic.camera.as_deref(), Some("b"));
+
+    simulate_game(&mut w, 15, 1.0 / 60.0, &empty, &src);
+    assert_eq!(w.config.name, "s2");
+    assert_eq!(w.logic.camera, None);
+    assert_eq!(active_cam(&w).map(|c| c.id.as_str()), Some("x"));
+}
+
+#[test]
+fn camera_runs_are_deterministic() {
+    let dsl = "\
+scene s mode=3d
+cam a follow=h
+cam b at(5,5,5) look=h
+e floor @box(20,1,20) at(0,-0.5,0) +static +col
+e h @box(1,1,1) at(0,1,0) +dyn +col +ctrl_basic
+on start -> camera(b 2), shake(0.3)
+on timer(1) -> camera(a 0.5)
+on timer(2) -> camera(b), shake(0.5)";
+
+    let script = InputScript::parse("0-150:right,40-50:jump,151-299:left").unwrap();
+    let mut w1 = parse_dsl(dsl).unwrap();
+    let mut w2 = parse_dsl(dsl).unwrap();
+    let e1 = simulate_with_inputs(&mut w1, 300, 1.0 / 60.0, &script);
+    let e2 = simulate_with_inputs(&mut w2, 300, 1.0 / 60.0, &script);
+    assert_eq!(w1, w2);
+    assert_eq!(e1, e2);
 }

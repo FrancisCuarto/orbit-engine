@@ -346,6 +346,8 @@ fn summarize_events(events: &[SimEvent], overlaps: bool) -> String {
                 scene,
                 skipped,
             } => format!("loaded({slot} {scene} skipped={skipped})"),
+            SimEvent::CameraChanged { camera, .. } => format!("camera({camera})"),
+            SimEvent::Shake { seconds } => format!("shake({})", fmt_f32(*seconds)),
         };
         *counts.entry(key).or_insert(0) += 1;
     }
