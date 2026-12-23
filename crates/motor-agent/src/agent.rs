@@ -60,6 +60,8 @@ pub enum AgentEvent {
         wait: Duration,
         error: AgentError,
     },
+    /// The program keeps the conversation under this name; the next reply can go on with it.
+    Session(String),
 }
 
 #[derive(Debug, Clone)]
@@ -179,7 +181,7 @@ pub fn run_turn(
     }
 }
 
-fn error_outcome(text: &str) -> ToolOutcome {
+pub(crate) fn error_outcome(text: &str) -> ToolOutcome {
     ToolOutcome {
         text: text.to_string(),
         image_png: None,

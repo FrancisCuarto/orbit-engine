@@ -3,6 +3,7 @@
 
 mod defs;
 mod exec;
+pub mod mcp;
 mod model;
 
 pub use defs::{tool_defs, ToolDef, ToolSet};
