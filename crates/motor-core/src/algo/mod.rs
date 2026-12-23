@@ -6,6 +6,7 @@ pub mod curve;
 pub mod easing;
 pub mod funcs;
 pub mod geometry2d;
+pub mod gradient;
 pub mod interp;
 pub mod rng;
 pub mod triangulate;

@@ -1618,3 +1618,157 @@ mod curve {
         }
     }
 }
+
+// Ported from tests/scene/test_gradient.cpp.
+mod gradient {
+    use super::*;
+    use glam::{vec4, Vec4};
+    use motor_core::algo::gradient::*;
+
+    fn rgb(r: f32, g: f32, b: f32) -> Vec4 {
+        vec4(r, g, b, 1.0)
+    }
+
+    fn gradient(points: &[(f32, Vec4)]) -> Gradient {
+        Gradient::new(
+            points
+                .iter()
+                .map(|&(offset, color)| Point { offset, color }),
+        )
+    }
+
+    #[track_caller]
+    fn samples(gradient: &Gradient, expected: &[(f32, Vec4)]) {
+        for &(offset, color) in expected {
+            let got = gradient.sample(offset);
+            assert!(
+                (0..4).all(|i| approx(got[i], color[i])),
+                "at {offset}: {got}, expected {color}"
+            );
+        }
+    }
+
+    #[test]
+    fn default_gradient() {
+        let gradient = Gradient::default();
+        assert_eq!(gradient.points().len(), 2);
+        samples(
+            &gradient,
+            &[
+                (0.0, rgb(0.0, 0.0, 0.0)),
+                (0.4, rgb(0.4, 0.4, 0.4)),
+                (0.8, rgb(0.8, 0.8, 0.8)),
+                (1.0, rgb(1.0, 1.0, 1.0)),
+                // Out of bounds.
+                (-1.0, rgb(0.0, 0.0, 0.0)),
+                (1234.0, rgb(1.0, 1.0, 1.0)),
+            ],
+        );
+    }
+
+    #[test]
+    fn points_in_order() {
+        // Red-yellow-green, with overbright green.
+        let mut gradient = gradient(&[
+            (0.0, rgb(1.0, 0.0, 0.0)),
+            (0.5, rgb(1.0, 1.0, 0.0)),
+            (1.0, rgb(0.0, 2.0, 0.0)),
+        ]);
+        assert_eq!(gradient.points().len(), 3);
+        samples(
+            &gradient,
+            &[
+                (0.0, rgb(1.0, 0.0, 0.0)),
+                (0.25, rgb(1.0, 0.5, 0.0)),
+                (0.5, rgb(1.0, 1.0, 0.0)),
+                (0.75, rgb(0.5, 1.5, 0.0)),
+                (1.0, rgb(0.0, 2.0, 0.0)),
+            ],
+        );
+        gradient.remove_point(1);
+        assert_eq!(gradient.points().len(), 2);
+        samples(&gradient, &[(0.5, rgb(0.5, 1.0, 0.0))]);
+    }
+
+    #[test]
+    fn points_out_of_order() {
+        let mut gradient = gradient(&[
+            (0.2, rgb(1.0, 0.0, 0.0)),
+            (0.0, rgb(1.0, 1.0, 0.0)),
+            (0.8, rgb(0.0, 1.0, 0.0)),
+            (0.4, rgb(0.0, 1.0, 1.0)),
+            (1.0, rgb(0.0, 0.0, 1.0)),
+            (0.6, rgb(1.0, 0.0, 1.0)),
+        ]);
+        assert_eq!(gradient.points().len(), 6);
+        samples(
+            &gradient,
+            &[
+                (0.0, rgb(1.0, 1.0, 0.0)),
+                (0.3, rgb(0.5, 0.5, 0.5)),
+                (0.6, rgb(1.0, 0.0, 1.0)),
+                (1.0, rgb(0.0, 0.0, 1.0)),
+            ],
+        );
+        gradient.remove_point(0);
+        assert_eq!(gradient.points().len(), 5);
+        // Flat before the first point, which is now at 0.2.
+        samples(&gradient, &[(0.1, rgb(1.0, 0.0, 0.0))]);
+    }
+
+    // Not in Godot's tests.
+    #[test]
+    fn constant_and_cubic() {
+        let mut gradient = gradient(&[
+            (0.0, vec4(0.0, 0.0, 0.0, 0.0)),
+            (0.5, vec4(1.0, 0.0, 0.0, 1.0)),
+            (1.0, vec4(0.0, 0.0, 0.0, 1.0)),
+        ]);
+        gradient.interpolation = Interpolation::Constant;
+        samples(
+            &gradient,
+            &[
+                (0.49, vec4(0.0, 0.0, 0.0, 0.0)),
+                (0.5, vec4(1.0, 0.0, 0.0, 1.0)),
+                (0.99, vec4(1.0, 0.0, 0.0, 1.0)),
+                (1.0, vec4(0.0, 0.0, 0.0, 1.0)),
+            ],
+        );
+        gradient.interpolation = Interpolation::Cubic;
+        samples(
+            &gradient,
+            &[
+                (0.0, vec4(0.0, 0.0, 0.0, 0.0)),
+                (0.25, vec4(0.5625, 0.0, 0.0, 0.5)),
+                (0.5, vec4(1.0, 0.0, 0.0, 1.0)),
+                (0.75, vec4(0.5625, 0.0, 0.0, 1.0625)),
+                (1.0, vec4(0.0, 0.0, 0.0, 1.0)),
+            ],
+        );
+    }
+
+    // Not in Godot's tests.
+    #[test]
+    fn edge_cases() {
+        let mut gradient = gradient(&[]);
+        samples(&gradient, &[(0.5, rgb(0.0, 0.0, 0.0))]);
+        assert_eq!(gradient.remove_point(0), None);
+
+        let (red, green, blue) = (rgb(1.0, 0.0, 0.0), rgb(0.0, 1.0, 0.0), rgb(0.0, 0.0, 1.0));
+        let mut add = |offset, color| gradient.add_point(Point { offset, color });
+        // Two points at one offset make a hard edge, in the order they were added.
+        assert_eq!(add(0.5, red), 0);
+        assert_eq!(add(0.5, blue), 1);
+        assert_eq!(add(0.0, green), 0);
+        for interpolation in [
+            Interpolation::Linear,
+            Interpolation::Constant,
+            Interpolation::Cubic,
+        ] {
+            gradient.interpolation = interpolation;
+            samples(&gradient, &[(0.0, green), (0.5, blue), (0.6, blue)]);
+        }
+        gradient.interpolation = Interpolation::Linear;
+        samples(&gradient, &[(0.25, rgb(0.5, 0.5, 0.0))]);
+    }
+}
