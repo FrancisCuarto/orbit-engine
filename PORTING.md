@@ -33,7 +33,7 @@ servers (crates, F12/F2); Clipper-based polygon ops in `geometry_2d.cpp` (Boost 
 - [ ] curve.curve2d — scene/resources/curve.h, scene/resources/curve.cpp — deps: curve.curve — `Curve2D` Bézier path: bake, sample_baked, closest offset/point; tests: tests/scene/test_curve_2d.cpp; feeds F10/F16
 
 ## Camera
-- [ ] camera.camera2d — scene/2d/camera_2d.h, scene/2d/camera_2d.cpp — deps: math.funcs — pure `update(state, target, dt) -> state`: position smoothing, limits (+ limit smoothing), drag margins, zoom; cosmetic, outside the sim; tests: tests/scene/test_camera_2d.cpp; feeds F6
+- [x] camera.camera2d — scene/2d/camera_2d.h, scene/2d/camera_2d.cpp — deps: math.funcs — pure `update(state, target, dt) -> state`: position smoothing, limits (+ limit smoothing), drag margins, zoom; cosmetic, outside the sim; tests: tests/scene/test_camera_2d.cpp; feeds F6
 
 ## Input
 - [ ] input.axis — core/input/input.cpp, core/input/input_map.cpp — deps: — — action strength with deadzone, get_axis, get_vector (circular deadzone, clamp to unit length); feeds F7

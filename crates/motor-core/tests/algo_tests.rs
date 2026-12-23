@@ -1772,3 +1772,131 @@ mod gradient {
         samples(&gradient, &[(0.25, rgb(0.5, 0.5, 0.0))]);
     }
 }
+
+mod camera2d {
+    use glam::{vec2, Vec2};
+    use motor_core::algo::camera2d::{Camera2d, State};
+
+    const DT: f32 = 1.0 / 60.0;
+
+    /// The 400×200 viewport of Godot's tests.
+    fn camera() -> Camera2d {
+        Camera2d::new(vec2(400.0, 200.0))
+    }
+
+    #[track_caller]
+    fn near(actual: Vec2, expected: Vec2) {
+        assert!(
+            actual.abs_diff_eq(expected, 1e-3),
+            "{actual} is not {expected}"
+        );
+    }
+
+    // "Camera positioning": anchor mode (drag center) and limits.
+    #[test]
+    fn limits() {
+        let mut camera = camera();
+        let state = camera.snap(Vec2::ZERO);
+        near(camera.center(&state), Vec2::ZERO);
+
+        camera.limits.0 = vec2(100.0, 50.0);
+        near(camera.center(&state), vec2(300.0, 150.0));
+        near(state.pos, Vec2::ZERO);
+
+        camera.limits.0 = Vec2::ZERO;
+        near(camera.center(&state), vec2(200.0, 100.0));
+        near(state.pos, Vec2::ZERO);
+    }
+
+    // "Camera positioning": drag. Godot's left and top are the min side, right and bottom the max.
+    #[test]
+    fn drag_margins() {
+        let mut camera = camera();
+        let mut state = camera.snap(Vec2::ZERO);
+        let mut go = |camera: &Camera2d, target, expected| {
+            state = camera.update(state, target, DT);
+            near(state.pos, expected);
+            near(camera.center(&state), expected);
+        };
+
+        camera.drag_min.x = 0.2;
+        camera.drag_max.x = 0.5;
+        go(&camera, vec2(100.0, 100.0), vec2(0.0, 100.0));
+        go(&camera, vec2(101.0, 101.0), vec2(1.0, 101.0));
+
+        // Godot's `align`.
+        near(camera.snap(Vec2::ZERO).pos, Vec2::ZERO);
+        go(&camera, vec2(-39.0, 0.0), vec2(1.0, 0.0));
+
+        camera.drag_min = vec2(0.0, 0.3);
+        camera.drag_max = vec2(0.0, 0.2);
+        go(&camera, vec2(200.0, -20.0), vec2(200.0, 0.0));
+        go(&camera, vec2(250.0, -55.0), vec2(250.0, -25.0));
+    }
+
+    // "Transforms": zoom, seen here through the size of the view and of the drag margins.
+    #[test]
+    fn zoom() {
+        let mut camera = camera();
+        camera.limits.0 = Vec2::ZERO;
+        for (zoom, half_view) in [
+            (vec2(0.5, 2.0), vec2(400.0, 50.0)),
+            (vec2(10.0, 10.0), vec2(20.0, 10.0)),
+            (vec2(1.0, 1.0), vec2(200.0, 100.0)),
+        ] {
+            camera.zoom = zoom;
+            near(camera.center(&camera.snap(Vec2::ZERO)), half_view);
+
+            camera.drag_max = Vec2::splat(0.5);
+            let state = camera.update(camera.snap(Vec2::ZERO), half_view, DT);
+            near(state.pos, half_view * 0.5);
+        }
+    }
+
+    // The rest is not in Godot's tests.
+    #[test]
+    fn far_limits_and_a_level_smaller_than_the_view() {
+        let mut camera = camera();
+        camera.limits = (Vec2::ZERO, vec2(1000.0, 150.0));
+        let center = |target| camera.center(&camera.snap(target));
+        near(center(vec2(5000.0, 0.0)), vec2(800.0, 75.0));
+        near(center(vec2(500.0, 900.0)), vec2(500.0, 75.0));
+    }
+
+    #[test]
+    fn position_smoothing() {
+        let mut camera = camera();
+        camera.smoothing_speed = Some(5.0);
+        let target = vec2(100.0, 0.0);
+        let state = camera.update(camera.snap(Vec2::ZERO), target, 0.1);
+        near(state.pos, target);
+        near(camera.center(&state), vec2(50.0, 0.0));
+        let state = camera.update(state, target, 0.1);
+        near(camera.center(&state), vec2(75.0, 0.0));
+        // A long frame arrives, it doesn't overshoot.
+        near(camera.center(&camera.update(state, target, 10.0)), target);
+    }
+
+    #[test]
+    fn limit_smoothing() {
+        let mut camera = camera();
+        camera.smoothing_speed = Some(5.0);
+        camera.limits.1.x = 300.0;
+        let start = State {
+            pos: Vec2::ZERO,
+            smoothed: Vec2::ZERO,
+        };
+        let target = vec2(400.0, 0.0);
+        // Without it the view goes at full speed and stops dead at the limit.
+        near(
+            camera.center(&camera.update(start, target, 0.1)),
+            vec2(100.0, 0.0),
+        );
+        // With it the limit is what the view glides to.
+        camera.limit_smoothing = true;
+        let state = camera.update(start, target, 0.1);
+        near(state.pos, vec2(100.0, 0.0));
+        near(camera.center(&state), vec2(50.0, 0.0));
+        near(camera.center(&camera.snap(target)), vec2(100.0, 0.0));
+    }
+}
