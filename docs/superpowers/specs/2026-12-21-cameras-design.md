@@ -26,7 +26,7 @@ cualquier género.
 - Acciones de regla `camera(<id> [segundos])` y `shake(<segundos>)`.
 - En 3D, con una cámara del juego, el jugador se mueve respecto a lo que ve: `fwd` es "hacia el
   fondo de la pantalla".
-- `orbit`: en Play, el jugador gira la cámara de seguimiento con el ratón.
+- `orbit`: en Play, el jugador gira la cámara de seguimiento arrastrando con el botón derecho.
 - `capture_frame` acepta `camera=<id>`.
 - Studio: sección **Cámaras** en Escena, con **Ver desde esta cámara**, sin escribir DSL.
 
@@ -81,7 +81,7 @@ orden, y los valores por defecto no se escriben.
 | `smooth=` | `follow` | 2D y 3D | 0.15 | 0 a 10 | segundos que tarda en alcanzar (0 = pegada) |
 | `bounds(x1,y1..x2,y2)` | `follow` | 2D | los bordes del nivel, como hoy | mín < máx | lo que puede enseñar, por los cuatro lados |
 | `deadzone(w,h)` | `follow` | 2D | 0,0 | ≥ 0 | caja en la que el objetivo se mueve sin mover la cámara |
-| `orbit` | `follow` | 3D | no | — | el jugador la gira con el ratón (Tarea 5) |
+| `orbit` | `follow` | 3D | no | — | el jugador la gira con el botón derecho del ratón (Tarea 5) |
 | `look=<entidad>` o `look(x,y,z)` | `at` | 3D | 0,0,0 | — | a qué mira |
 | `fov=` | ambos | 3D | 45 | 10 a 120 | ángulo de visión vertical |
 | `zoom=` | ambos | 2D | 1 | 0.05 a 100 | 1 = 10 unidades de alto; 2 = el doble de cerca |
@@ -134,7 +134,8 @@ va el jugador. Sale solo de datos deterministas:
   de seguimiento siempre tiene fondo, el de su `yaw`, sea cual sea la inclinación.
 - Durante una transición manda ya la cámara nueva. `facing_left` sigue saliendo de la tecla, así
   que el dibujo mira a la izquierda de la pantalla.
-- **`orbit`:** el giro del ratón es entrada del jugador. `InputState` gana `look: i32` (grados
+- **`orbit`:** el giro del ratón (arrastrar con el botón derecho: el izquierdo es `attack` por
+  defecto) es entrada del jugador. `InputState` gana `look: i32` (grados
   enteros, 0 a 359), que se suma al `yaw` de la cámara activa si tiene `orbit`. En un guion:
   `0-200:fwd+look(90)`; si coinciden varios tramos, manda el último que tenga `look`. La inclinación con el ratón solo cambia la vista y no entra.
 
@@ -179,7 +180,7 @@ manda sobre la vista (`false`: 3D sin `cam`, o 2D sin `cam` ni jugador).
   Botones: **Ver desde esta cámara**, **Usar la vista actual** (solo fijas), **Usar al empezar**
   y **Borrar**. Cada cambio es un parche y se deshace.
 - **Reglas:** "cambiar a la cámara faro en 2 s" y "temblar la cámara 0.3 s".
-- `docs/studio.md` y Ayuda lo explican en español, en tú.
+- La guía (`docs/studio.md` y `docs/studio.en.md`) y Ayuda lo explican en los dos idiomas.
 
 ### Ejemplo
 
@@ -195,7 +196,8 @@ tocar una placa, y temblor) y `lateral.dsl` (2D: `bounds`, `deadzone` y `zoom`).
 - Determinismo: dos partidas iguales con `cam`, `camera(...)` y `look(...)` dan el mismo `World`;
   sin `cam`, los tests de siempre pasan sin tocarlos.
 - Guardar y cargar conserva la cámara activa.
-- Studio: inspector de cámara y **Ver desde esta cámara**.
+- Studio: inspector de cámara y **Ver desde esta cámara**. Girar la vista después de ver desde una
+  cámara vertical no la deja torcida. Todos los textos, en inglés y en español.
 - fmt, clippy y tests pasan en los tres sistemas.
 
 ## Queda para el constructor
