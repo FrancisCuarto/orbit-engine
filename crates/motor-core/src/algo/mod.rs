@@ -2,6 +2,7 @@
 
 pub mod astar;
 pub mod astar_grid;
+pub mod camera2d;
 pub mod curve;
 pub mod easing;
 pub mod funcs;
