@@ -276,6 +276,10 @@ fn parse_action(s: &str) -> Result<RuleAction, String> {
                 RuleAction::Save(validate_slot(inner.trim())?)
             } else if let Some(inner) = strip_func(s, "load") {
                 RuleAction::Load(validate_slot(inner.trim())?)
+            } else if let Some(inner) = strip_func(s, "camera") {
+                parse_camera(inner)?
+            } else if let Some(inner) = strip_func(s, "shake") {
+                RuleAction::Shake(parse_seconds(inner)?)
             } else if let Some(inner) = strip_func(s, "p") {
                 let mut tokens = tokenize_line(inner.trim())?;
                 if tokens.len() < 2 {
@@ -287,11 +291,21 @@ fn parse_action(s: &str) -> Result<RuleAction, String> {
                 RuleAction::Patch { target, tokens }
             } else {
                 return Err(format!(
-                    "unknown rule action '{s}', expected win|lose|respawn|set|add|destroy|spawn|p|hurt|heal|goto|save|load"
+                    "unknown rule action '{s}', expected win|lose|respawn|set|add|destroy|spawn|p|hurt|heal|goto|save|load|camera|shake"
                 ));
             }
         }
     })
+}
+
+fn parse_camera(inner: &str) -> Result<RuleAction, String> {
+    let parts: Vec<&str> = inner.split_whitespace().collect();
+    let (id, seconds) = match parts[..] {
+        [id] => (plain_id(id)?, 0.0),
+        [id, s] => (plain_id(id)?, parse_seconds(s)?),
+        _ => return Err("camera(...) needs '<id> [seconds]'".to_string()),
+    };
+    Ok(RuleAction::Camera { id, seconds })
 }
 
 fn parse_goto(inner: &str) -> Result<RuleAction, String> {
@@ -420,6 +434,9 @@ pub fn format_action(a: &RuleAction) -> String {
         RuleAction::Save(slot) => format!("save({slot})"),
         RuleAction::Load(slot) if slot == DEFAULT_SLOT => "load".to_string(),
         RuleAction::Load(slot) => format!("load({slot})"),
+        RuleAction::Camera { id, seconds } if *seconds <= 0.0 => format!("camera({id})"),
+        RuleAction::Camera { id, seconds } => format!("camera({id} {})", fmt_f32(*seconds)),
+        RuleAction::Shake(s) => format!("shake({})", fmt_f32(*s)),
     }
 }
 
@@ -475,6 +492,9 @@ pub fn validate_rules(world: &World) -> Result<(), String> {
                 }
                 RuleAction::Spawn { element, .. } if !element_ok(element) => {
                     return fail(&format!("element '{element}' does not exist"));
+                }
+                RuleAction::Camera { id, .. } if world.cam(id).is_none() => {
+                    return fail(&format!("camera '{id}' does not exist"));
                 }
                 RuleAction::Respawn(Some(t))
                 | RuleAction::Destroy(t)

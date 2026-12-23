@@ -514,6 +514,13 @@ pub enum RuleAction {
     Save(String),
     /// `load` (slot `"1"`) or `load(<slot>)`: after this tick, load the game from `<slot>`.
     Load(String),
+    /// `camera(<id>[ <seconds>])`: switch the active camera (`seconds == 0` is a cut).
+    Camera {
+        id: String,
+        seconds: f32,
+    },
+    /// `shake(<seconds>)`: shake the camera for `<seconds>` seconds.
+    Shake(f32),
 }
 
 /// `on <event> -> <action>, <action>…`. At most one rule per event.
@@ -595,6 +602,15 @@ pub enum SimEvent {
         slot: String,
         scene: String,
         skipped: u32,
+    },
+    /// The active camera changed (`camera(<id>[ <seconds>])`).
+    CameraChanged {
+        camera: String,
+        seconds: f32,
+    },
+    /// The camera was shaken (`shake(<seconds>)`).
+    Shake {
+        seconds: f32,
     },
     /// A rule action could not run (the rule is named by its event or action).
     ActionFailed {
