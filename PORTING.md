@@ -28,7 +28,7 @@ servers (crates, F12/F2); Clipper-based polygon ops in `geometry_2d.cpp` (Boost 
 - [x] nav.astar — core/math/a_star.h, core/math/a_star.cpp — deps: — — AStar2D/3D point graph (ids, weights, enable/disable); tests: tests/core/math/test_astar.cpp; feeds F16
 
 ## Curves and colours
-- [ ] curve.curve — scene/resources/curve.h, scene/resources/curve.cpp — deps: math.interp — `Curve` only (points, tangents, sample, bake/sample_baked); tests: tests/scene/test_curve.cpp; feeds F10/F14
+- [x] curve.curve — scene/resources/curve.h, scene/resources/curve.cpp — deps: math.interp — `Curve` only (points, tangents, sample, bake/sample_baked); tests: tests/scene/test_curve.cpp; feeds F10/F14
 - [ ] curve.gradient — scene/resources/gradient.h, scene/resources/gradient.cpp — deps: math.interp — offsets + colours, linear/constant/cubic sample; tests: tests/scene/test_gradient.cpp; feeds F14
 - [ ] curve.curve2d — scene/resources/curve.h, scene/resources/curve.cpp — deps: curve.curve — `Curve2D` Bézier path: bake, sample_baked, closest offset/point; tests: tests/scene/test_curve_2d.cpp; feeds F10/F16
 

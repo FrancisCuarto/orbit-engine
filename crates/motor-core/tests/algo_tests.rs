@@ -1407,3 +1407,214 @@ mod astar {
         }
     }
 }
+
+// Ported from tests/scene/test_curve.cpp, plus tests for what it doesn't cover.
+mod curve {
+    use super::*;
+    use glam::{vec2, Vec2};
+    use motor_core::algo::curve::{Curve, Point, Tangent, DEFAULT_BAKE_RESOLUTION};
+
+    fn point(x: f32, y: f32, mode: Tangent) -> Point {
+        Point {
+            position: vec2(x, y),
+            left_mode: mode,
+            right_mode: mode,
+            ..Default::default()
+        }
+    }
+
+    /// "Sawtooth" curve with an open ending towards the end of the domain.
+    fn sawtooth(domain: [f32; 2], mode: Tangent) -> Curve {
+        let mut curve = Curve::default();
+        curve.set_domain(domain[0], domain[1]);
+        for (i, (t, y)) in [(0.0, 0.0), (0.25, 1.0), (0.5, 0.0), (0.75, 1.0)]
+            .into_iter()
+            .enumerate()
+        {
+            let x = domain[0] + t * (domain[1] - domain[0]);
+            assert_eq!(curve.add_point(point(x, y, mode)), i);
+        }
+        curve
+    }
+
+    /// Checks `sample` and the baked curve at offsets given as fractions of the domain.
+    fn check_samples(curve: &Curve, resolution: usize, expected: &[(f32, f32)]) {
+        let [min, max] = curve.domain();
+        let baked = curve.bake(resolution);
+        for &(t, y) in expected {
+            let x = t * (max - min) + min;
+            check!(curve.sample(x), y);
+            check!(baked.sample(x), y);
+        }
+    }
+
+    fn positions(curve: &Curve) -> Vec<Vec2> {
+        curve.points().iter().map(|p| p.position).collect()
+    }
+
+    #[test]
+    fn default_curve_is_empty_and_zero() {
+        let curve = Curve::default();
+        assert!(curve.points().is_empty());
+        check_samples(
+            &curve,
+            DEFAULT_BAKE_RESOLUTION,
+            &[(0.0, 0.0), (0.5, 0.0), (1.0, 0.0)],
+        );
+    }
+
+    #[test]
+    fn free_tangents() {
+        for domain in [[0.0, 1.0], [-100.0, 100.0]] {
+            let mut curve = sawtooth(domain, Tangent::Free);
+            let first = curve.points()[0];
+            assert_eq!((first.left_tangent, first.right_tangent), (0.0, 0.0));
+            assert_eq!(first.left_mode, Tangent::Free);
+            assert_eq!(first.right_mode, Tangent::Free);
+            assert_eq!(curve.points().len(), 4);
+            check_samples(
+                &curve,
+                11,
+                &[
+                    (-0.5, 0.0),
+                    (-0.1, 0.0),
+                    (0.1, 0.352),
+                    (0.4, 0.352),
+                    (0.7, 0.896),
+                    (1.0, 1.0),
+                    (2.0, 1.0),
+                ],
+            );
+
+            assert!(curve.remove_point(1).is_some());
+            check_samples(&curve, 11, &[(0.1, 0.0)]);
+
+            while curve.remove_point(0).is_some() {}
+            check_samples(&curve, 11, &[(0.6, 0.0)]);
+        }
+    }
+
+    #[test]
+    fn linear_tangents() {
+        for (domain, slope) in [([0.0, 1.0], 4.0), ([-100.0, 100.0], 1.0 / 50.0)] {
+            let mut curve = sawtooth(domain, Tangent::Linear);
+            let last = curve.points()[3];
+            check!(last.left_tangent, slope);
+            assert_eq!(last.right_tangent, 0.0);
+            assert_eq!(last.left_mode, Tangent::Linear);
+            assert_eq!(last.right_mode, Tangent::Linear);
+            assert_eq!(curve.points().len(), 4);
+            let expected = [
+                (-0.1, 0.0),
+                (0.1, 0.4),
+                (0.4, 0.4),
+                (0.7, 0.8),
+                (1.0, 1.0),
+                (2.0, 1.0),
+            ];
+            check_samples(&curve, DEFAULT_BAKE_RESOLUTION, &expected);
+
+            // Invalid indices change nothing.
+            assert!(curve.remove_point(10).is_none());
+            assert!(curve.set_point(300, Point::default()).is_none());
+            check_samples(&curve, DEFAULT_BAKE_RESOLUTION, &expected);
+        }
+    }
+
+    #[test]
+    fn straight_line_baked_end_differs_from_just_before_it() {
+        let mut curve = Curve::default();
+        curve.add_point(point(0.0, 0.0, Tangent::Free));
+        curve.add_point(point(1.0, 1.0, Tangent::Free));
+        let baked = curve.bake(DEFAULT_BAKE_RESOLUTION);
+        let before = 1.0 - 0.5 / DEFAULT_BAKE_RESOLUTION as f32;
+        assert_ne!(baked.sample(before), baked.sample(1.0));
+    }
+
+    #[test]
+    fn points_stay_sorted_and_inside_the_limits() {
+        let mut curve = Curve::default();
+        assert_eq!(curve.add_point(point(2.0, -3.0, Tangent::Free)), 0);
+        assert_eq!(curve.add_point(point(-1.0, 5.0, Tangent::Free)), 0);
+        assert_eq!(curve.add_point(point(0.5, 0.5, Tangent::Free)), 1);
+        let expected = [vec2(0.0, 1.0), vec2(0.5, 0.5), vec2(1.0, 0.0)];
+        assert_eq!(positions(&curve), expected);
+    }
+
+    #[test]
+    fn limits_never_leave_points_out_nor_collapse() {
+        let mut curve = sawtooth([0.0, 1.0], Tangent::Free);
+        curve.set_domain(0.4, 0.5);
+        curve.set_value_range(0.4, 0.5);
+        assert_eq!(curve.domain(), [0.0, 0.75]);
+        assert_eq!(curve.value_range(), [0.0, 1.0]);
+
+        let mut curve = Curve::default();
+        curve.set_domain(3.0, 2.0);
+        curve.set_value_range(3.0, 3.0);
+        assert_eq!(curve.domain(), [3.0, 3.01]);
+        assert_eq!(curve.value_range(), [3.0, 3.01]);
+    }
+
+    #[test]
+    fn linear_tangents_follow_edits() {
+        let straight = |curve: &Curve| {
+            for pair in curve.points().windows(2) {
+                let middle = (pair[0].position + pair[1].position) / 2.0;
+                check!(curve.sample(middle.x), middle.y);
+            }
+        };
+        let mut curve = sawtooth([0.0, 1.0], Tangent::Linear);
+        // Moved without passing another point: same index.
+        assert_eq!(
+            curve.set_point(1, point(0.3, 0.6, Tangent::Linear)),
+            Some(1)
+        );
+        straight(&curve);
+        // Moved past the others, in both directions.
+        assert_eq!(
+            curve.set_point(1, point(0.9, 0.2, Tangent::Linear)),
+            Some(3)
+        );
+        straight(&curve);
+        assert_eq!(
+            curve.set_point(3, point(0.1, 0.7, Tangent::Linear)),
+            Some(1)
+        );
+        straight(&curve);
+        curve.remove_point(1);
+        straight(&curve);
+    }
+
+    #[test]
+    fn two_points_at_one_offset_make_a_step() {
+        let mut curve = Curve::default();
+        for (x, y) in [(0.0, 0.2), (0.5, 0.2), (0.5, 0.8), (1.0, 0.8)] {
+            curve.add_point(point(x, y, Tangent::Linear));
+        }
+        for (x, y) in [(0.0, 0.2), (0.49, 0.2), (0.5, 0.8), (0.51, 0.8), (1.0, 0.8)] {
+            check!(curve.sample(x), y);
+        }
+        // Editing one side of the step keeps the order.
+        assert_eq!(
+            curve.set_point(1, point(0.5, 0.4, Tangent::Linear)),
+            Some(1)
+        );
+        check!(curve.sample(0.25), 0.3);
+        check!(curve.sample(0.75), 0.8);
+    }
+
+    #[test]
+    fn baked_edge_cases() {
+        let curve = sawtooth([0.0, 1.0], Tangent::Free);
+        // A single baked value is the last one.
+        check!(curve.bake(1).sample(0.0), 1.0);
+        assert_eq!(curve.bake(0), curve.bake(1));
+        let baked = curve.bake(11);
+        check!(baked.sample(f32::MAX), 1.0);
+        check!(baked.sample(f32::MIN), 0.0);
+        for offset in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            assert_eq!(baked.sample(offset), 0.0);
+        }
+    }
+}
