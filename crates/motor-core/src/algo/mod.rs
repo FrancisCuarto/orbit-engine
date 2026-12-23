@@ -4,6 +4,7 @@ pub mod astar;
 pub mod astar_grid;
 pub mod camera2d;
 pub mod curve;
+pub mod curve2d;
 pub mod easing;
 pub mod funcs;
 pub mod geometry2d;
