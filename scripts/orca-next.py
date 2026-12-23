@@ -42,13 +42,14 @@ def names(item):
 def ci(sha):
     """State of the latest CI runs of a commit, and the runs with jobs that never started."""
     latest = {}
-    for r in gh("run", "list", "-R", REPO, "--commit", sha, "--event", "pull_request", "--json",
-                "databaseId,workflowName,status,conclusion,attempt,updatedAt"):
-        latest.setdefault(r["workflowName"], r)  # gh lists the newest first
+    runs = gh("api", f"repos/{REPO}/actions/runs?head_sha={sha}&event=pull_request&per_page=100")
+    for r in runs["workflow_runs"]:  # newest first
+        if (r["head_repository"] or {}).get("full_name") == REPO:  # a fork can hold the same commit
+            latest.setdefault(r["workflow_id"], r)
     states, passed, unstarted = set(), set(), []
     for r in latest.values():
         found = set()
-        for job in gh("api", f"repos/{REPO}/actions/runs/{r['databaseId']}/jobs?per_page=100")["jobs"]:
+        for job in gh("api", f"repos/{REPO}/actions/runs/{r['id']}/jobs?per_page=100")["jobs"]:
             if job["status"] != "completed" or job["conclusion"] == "skipped":
                 continue
             if job["conclusion"] == "success":
@@ -84,14 +85,18 @@ def leave_for_human(pr, label, why):
 
 
 def retry(pr, runs, label):
-    if any(r["attempt"] >= MAX_ATTEMPTS for r in runs):
+    if any(r["run_attempt"] >= MAX_ATTEMPTS for r in runs):
         leave_for_human(pr, label, f"GitHub gave no runner in {MAX_ATTEMPTS} attempts. Wait until it has runners.")
         return
     for r in runs:
-        if datetime.now(timezone.utc) - datetime.fromisoformat(r["updatedAt"].replace("Z", "+00:00")) < RETRY_AFTER:
+        if datetime.now(timezone.utc) - datetime.fromisoformat(r["updated_at"].replace("Z", "+00:00")) < RETRY_AFTER:
             continue
-        run("gh", "run", "rerun", str(r["databaseId"]), "--failed", "-R", REPO)
-        print(f"PR #{pr}: relaunched CI, GitHub had given no runner (attempt {r['attempt'] + 1} of {MAX_ATTEMPTS})")
+        try:
+            run("gh", "run", "rerun", str(r["id"]), "--failed", "-R", REPO)
+        except subprocess.CalledProcessError:
+            leave_for_human(pr, label, "GitHub gave no runner and refuses to relaunch the job.")
+            return
+        print(f"PR #{pr}: relaunched CI, GitHub had given no runner (attempt {r['run_attempt'] + 1} of {MAX_ATTEMPTS})")
 
 
 def port_task(prs):
@@ -110,12 +115,20 @@ def port_task(prs):
     return None
 
 
+def issues_of(prs):
+    """Numbers of the issues that these PRs implement."""
+    return {n for p in prs for n in re.findall(r"^feature/auto-(\d+)-", p["headRefName"])
+            + re.findall(r"Closes #(\d+)", p["body"])}
+
+
 def dev_task(prs):
     """Oldest open issue with its deps closed that shares no file with an open PR."""
-    issues = sorted(listing("issue", "number,labels,body", "--state", "open"), key=lambda i: i["number"])
+    # Merging into develop doesn't close the issue: one with a merged PR is done even if still open.
+    done = issues_of(listing("pr", "headRefName,body", "--label", "auto", "--state", "merged"))
+    issues = sorted((i for i in listing("issue", "number,labels,body", "--state", "open")
+                     if str(i["number"]) not in done), key=lambda i: i["number"])
     still_open = {str(i["number"]) for i in issues} | {str(p["number"]) for p in prs}
-    taken = {n for p in prs for n in re.findall(r"^feature/auto-(\d+)-", p["headRefName"])
-             + re.findall(r"Closes #(\d+)", p["body"])}
+    taken = issues_of(prs)
     touched = {PurePosixPath(f["path"]).name for p in prs for f in p["files"]}
     issues = [i for i in issues if "auto" in names(i) and "necesita-humano" not in names(i)]
     if not issues and not prs:

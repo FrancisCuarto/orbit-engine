@@ -68,6 +68,7 @@ background, while it prints `pending` (and `missing`, up to 5 min). Then:
 - Reply with the PR link and "merged".
 
 ## Leave for a human
-`gh pr edit <n> --add-label godot-port-blocked` (`necesita-humano` for a PR labelled `auto`), comment why (gate, last verdict or CI error),
+`gh pr edit <n> --add-label godot-port-blocked` (`necesita-humano` for a PR labelled `auto`), comment why, starting
+with `Left for a human:` (gate, last verdict or CI error),
 don't merge. The automation goes on with work that doesn't depend on this PR, and pauses when 3 of
 its PRs are waiting.

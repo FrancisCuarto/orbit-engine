@@ -34,15 +34,15 @@ if args[:2] in (["pr", "list"], ["issue", "list"]):
            and wanted <= {label["name"] for label in x["labels"]}]
 elif args[:2] == ["pr", "view"]:
     out = next(x for x in db["pr"] if str(x["number"]) == args[2])
-elif args[:2] == ["run", "list"]:
-    out = [r for r in db["run"] if r["sha"] == opt("--commit")[0]]
+elif args[0] == "api" and "/actions/runs?" in args[1]:
+    out = {"workflow_runs": [r for r in db["run"] if f"head_sha={r['sha']}&" in args[1]]}
 elif args[0] == "api" and "/jobs" in args[1]:
-    out = {"jobs": next(r for r in db["run"] if f"/runs/{r['databaseId']}/" in args[1])["jobs"]}
+    out = {"jobs": next(r for r in db["run"] if f"/runs/{r['id']}/" in args[1])["jobs"]}
 elif args[0] == "api" and args[1].endswith("/annotations"):
     out = [{"message": m} for m in db["notes"].get(args[1].split("/")[-2], [])]
 else:
     open(os.environ["GH_DB"] + ".log", "a").write(" ".join(args) + "\n")
-    sys.exit()
+    sys.exit(args[:2] == ["run", "rerun"] and db.get("rerun_fails", 0))
 out = json.dumps(out)
 if opt("--jq"):
     out = subprocess.run(["jq", "-r", opt("--jq")[0]], input=out, text=True, check=True, capture_output=True).stdout
@@ -108,9 +108,9 @@ class OrcaNextTests(unittest.TestCase):
                 for i, system in enumerate(SYSTEMS)]
         self.db["notes"][str(pr * 10 + 2)] = [note] if note else []
         self.db["run"].append({
-            "databaseId": pr * 100, "workflowName": "Build", "sha": f"sha{pr}", "jobs": jobs,
+            "id": pr * 100, "workflow_id": 1, "head_repository": {"full_name": "FrancisCuarto/orbit-engine"}, "sha": f"sha{pr}", "jobs": jobs,
             "status": "completed", "conclusion": "success" if mac == "success" else "failure",
-            "attempt": attempt, "updatedAt": updated or ago(hours=4)})
+            "run_attempt": attempt, "updated_at": updated or ago(hours=4)})
 
     def run_script(self, *cmd: str) -> tuple[int, str]:
         db = self.root / "db.json"
@@ -215,6 +215,18 @@ class OrcaNextTests(unittest.TestCase):
         self.ci(1, "cancelled", NO_RUNNER)
         self.port(0, "TASK ui.box")
 
+    def test_a_refused_relaunch_goes_to_a_human_and_other_work_goes_on(self) -> None:
+        self.pr(1, "port/curve.a", "godot-port")
+        self.ci(1, "cancelled", NO_RUNNER)
+        self.db["rerun_fails"] = 1
+        self.port(0, "TASK ui.box", "run rerun 100", "pr edit 1", "pr comment 1")
+
+    def test_ci_of_a_fork_with_the_same_commit_is_ignored(self) -> None:
+        self.pr(1, "port/curve.a", "godot-port")
+        self.ci(1)
+        self.db["run"][0]["head_repository"] = {"full_name": "someone/orbit-engine"}
+        self.assertEqual(self.run_script(sys.executable, "scripts/orca-next.py", "ci", "1"), (0, "missing\n"))
+
     def test_ci_states(self) -> None:
         for n, (mac, note, want) in enumerate([
             ("success", None, "green"), ("failure", None, "failed"), ("cancelled", None, "failed"),
@@ -261,6 +273,12 @@ class OrcaNextTests(unittest.TestCase):
     def test_dev_does_not_plan_while_a_pr_waits(self) -> None:
         self.pr(1, "docs/auto-plan-x", "auto", "necesita-humano")
         self.dev(1, "waiting pull request (#1)")
+
+    def test_dev_merged_issue_still_open_is_done(self) -> None:
+        self.pr(1, "feature/auto-11-x", "auto", state="merged")
+        self.issue(11)
+        self.issue(12, "Depende de: #11")
+        self.dev(0, "ISSUE 12")
 
     def test_dev_pile_up_limit(self) -> None:
         for n in (1, 2, 3):
