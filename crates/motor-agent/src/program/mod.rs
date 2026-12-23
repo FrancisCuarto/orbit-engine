@@ -258,10 +258,13 @@ pub fn check_at(program: Program, exe: &Path) -> ProgramState {
                 // Not a plan. Ask again the way a reply runs, without its settings files.
                 ProgramState::Ready { plan: None } => {
                     match ask(&["--restricted", "auth", "status"], STATUS_LIMIT) {
-                        Ok(done) if matches!(claude::state(&done), ProgramState::SignedOut) => {
-                            ProgramState::OnlyInItsSettings
-                        }
-                        _ => ProgramState::Ready { plan: None },
+                        Ok(done) => match claude::state(&done) {
+                            ProgramState::SignedOut => ProgramState::OnlyInItsSettings,
+                            ProgramState::Failed(_) => ProgramState::Ready { plan: None },
+                            // What replies will really use, which may be a plan.
+                            state => state,
+                        },
+                        Err(_) => ProgramState::Ready { plan: None },
                     }
                 }
                 state => state,

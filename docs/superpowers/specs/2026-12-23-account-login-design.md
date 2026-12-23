@@ -44,8 +44,9 @@ on the open `EditSession`, exactly like the assistant with a key: unsaved change
   256-bit token. The token goes in the program's environment, not in its arguments or in a file.
 - **Nothing left running.** Every program is in a process group (on Windows, its process tree) and
   in a list; Stop, errors, a long silence and closing Studio kill the group. A sign-in ends only the
-  program itself, because the browser it opened may be in the group. Known limit: on Windows, what
-  a program had started when it crashed by itself is not found.
+  program itself, because the browser it opened may be in the group. Known limits on Windows: what
+  a program had started when it crashed by itself is not found, and a program installed as a `.cmd`
+  is ended with all it started, even in a sign-in.
 - **The UI thread never waits**: checking, signing in and replies run on their own threads.
 
 ## Provider rules (read on 2026-12-23)

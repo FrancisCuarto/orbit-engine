@@ -125,7 +125,10 @@ fn end(running: &mut Running) {
     #[cfg(windows)]
     {
         let mut tree = command(Path::new("taskkill"));
-        tree.args(["/T", "/F", "/PID", &running.child.id().to_string()]);
+        tree.args(["/F", "/PID", &running.child.id().to_string()]);
+        if running.reach == Reach::Everything {
+            tree.arg("/T");
+        }
         let _ = tree.stdout(Stdio::null()).stderr(Stdio::null()).status();
     }
     let _ = running.child.kill();
@@ -156,6 +159,9 @@ impl Proc {
         reach: Reach,
         mut on_line: impl FnMut(Option<String>) + Send + 'static,
     ) -> io::Result<Self> {
+        // A `.cmd` only starts the real program: ending it alone would leave that one running.
+        let shim = Path::new(cmd.get_program()).extension() == Some("cmd".as_ref());
+        let reach = if shim { Reach::Everything } else { reach };
         cmd.stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());

@@ -163,6 +163,22 @@ fn each_state_has_its_own_answer() {
         .script("restricted", "out {\"loggedIn\":false}\nexit 1");
     let own = check_at(ClaudeCode, &own.exe());
     assert!(matches!(own, ProgramState::OnlyInItsSettings), "{own:?}");
+    // Signed in with the account as well: replies use the plan, whatever the settings say.
+    let both = FakeProgram::new("state-both")
+        .script("version", new)
+        .script(
+            "status",
+            r#"out {"loggedIn":true,"authMethod":"api_key_helper"}"#,
+        )
+        .script(
+            "restricted",
+            r#"out {"loggedIn":true,"subscriptionType":"pro"}"#,
+        );
+    let both = check_at(ClaudeCode, &both.exe());
+    assert!(
+        matches!(&both, ProgramState::Ready { plan: Some(p) } if p == "pro"),
+        "{both:?}"
+    );
     let out = states(ClaudeCode, new, "out {\"loggedIn\":false}\nexit 1");
     assert!(matches!(out, ProgramState::SignedOut));
     let old = states(ClaudeCode, "out 2.1.100 (Claude Code)", "");
@@ -213,7 +229,6 @@ fn signing_in_is_the_programs_own_work_and_can_be_cancelled() {
     assert!(matches!(state, ProgramState::SignedOut), "{state:?}");
     assert!(started.elapsed() < Duration::from_secs(40));
     // What a sign-in opened may be the person's browser: it is not ours to close.
-    #[cfg(unix)]
     assert!(fake.left_something_running());
 
     // Nor does a finished sign-in wait for it.
