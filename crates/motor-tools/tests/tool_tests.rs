@@ -255,6 +255,7 @@ fn apply_patch_description_mentions_logic() {
         .description;
     for want in [
         "var <name>=",
+        "cam <id>",
         "+hp(",
         "touch(",
         "every(",
@@ -266,7 +267,7 @@ fn apply_patch_description_mentions_logic() {
         assert!(desc.contains(want), "missing {want}");
     }
     assert!(
-        desc.len() < 2600,
+        desc.len() < 3000,
         "description grew to {} chars",
         desc.len()
     );
