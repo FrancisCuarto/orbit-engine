@@ -12,10 +12,14 @@ use std::path::{Path, PathBuf};
 use motor_agent::{Endpoint, ProviderKind};
 use serde::{Deserialize, Serialize};
 
+use crate::i18n::{t, Tr};
+
 /// Keychain service name; the account is the connection id.
 const KEYRING_SERVICE: &str = "OrbitEngine";
-const NO_KEYCHAIN_NOTICE: &str =
-    "Tu sistema no tiene un llavero seguro: la clave se usará solo mientras Studio esté abierto.";
+const NO_KEYCHAIN_NOTICE: Tr = Tr(
+    "Your system has no secure keychain: the key will only be kept while Studio is open.",
+    "Tu sistema no tiene un llavero seguro: la clave se usará solo mientras Studio esté abierto.",
+);
 
 /// The kinds of connection the person can add.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -47,9 +51,12 @@ impl Preset {
             Preset::ChatGpt => "ChatGPT (OpenAI)",
             Preset::Gemini => "Gemini (Google)",
             Preset::OpenRouter => "OpenRouter",
-            Preset::Ollama => "Ollama (en tu computadora)",
-            Preset::LmStudio => "LM Studio (en tu computadora)",
-            Preset::Custom => "Otro compatible con OpenAI",
+            Preset::Ollama => t("Ollama (on your computer)", "Ollama (en tu computadora)"),
+            Preset::LmStudio => t(
+                "LM Studio (on your computer)",
+                "LM Studio (en tu computadora)",
+            ),
+            Preset::Custom => t("Other, OpenAI-compatible", "Otro compatible con OpenAI"),
         }
     }
 
@@ -62,7 +69,7 @@ impl Preset {
             Preset::OpenRouter => "OpenRouter",
             Preset::Ollama => "Ollama",
             Preset::LmStudio => "LM Studio",
-            Preset::Custom => "tu servicio",
+            Preset::Custom => t("your service", "tu servicio"),
         }
     }
 
@@ -312,7 +319,7 @@ impl KeyStore for SystemKeys {
 
     fn set(&mut self, id: &str, key: &str) -> Result<(), String> {
         if self.notice.is_none() && self.backend.set(id, key).is_err() {
-            self.notice = Some(NO_KEYCHAIN_NOTICE);
+            self.notice = Some(NO_KEYCHAIN_NOTICE.get());
         }
         self.cache.set(id, key)
     }

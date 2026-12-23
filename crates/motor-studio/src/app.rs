@@ -7,6 +7,7 @@ use glam::{Vec2, Vec3};
 use motor_core::feedback::{assets_dir, feedback_dir, INTENT_IR_FILE, PIN_FEEDBACK_FILE};
 use motor_core::project::{after_tick, game_key, scene_name_for, DirSource, SceneSource};
 
+use crate::i18n::{self, lang, t, tf, Lang, Tr};
 use crate::project_panel::{FolderView, ProjectAction};
 use motor_core::{
     effective_bindings, parse_dsl, read_scene_file, saves_dir_in, step, write_scene_file, DirSaves,
@@ -35,8 +36,20 @@ use crate::theme;
 
 const FIXED_DT: f32 = 1.0 / 60.0;
 const HOT_RELOAD_INTERVAL: Duration = Duration::from_millis(250);
-const DEFAULT_SAVE_NAME: &str = "escena.dsl";
-const ASSISTANT_BUSY: &str = "Espera a que el asistente termine (o pulsa Detener).";
+const DEFAULT_SAVE_NAME: Tr = Tr("scene.dsl", "escena.dsl");
+
+/// Where "Guardar como" suggests saving a new scene.
+fn default_save_path() -> String {
+    crate::workdir::work_dir()
+        .unwrap_or_default()
+        .join(DEFAULT_SAVE_NAME.get())
+        .display()
+        .to_string()
+}
+const ASSISTANT_BUSY: Tr = Tr(
+    "Wait for the assistant to finish (or press Stop).",
+    "Espera a que el asistente termine (o pulsa Detener).",
+);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Tab {
@@ -58,11 +71,11 @@ impl Tab {
 
     fn label(self) -> &'static str {
         match self {
-            Tab::Escena => "Escena",
-            Tab::Elementos => "Elementos",
+            Tab::Escena => t("Scene", "Escena"),
+            Tab::Elementos => t("Elements", "Elementos"),
             Tab::Ideas => "Ideas",
-            Tab::Agentes => "Agentes",
-            Tab::Ayuda => "Ayuda",
+            Tab::Agentes => t("Agents", "Agentes"),
+            Tab::Ayuda => t("Help", "Ayuda"),
         }
     }
 }
@@ -205,14 +218,18 @@ impl StudioApp {
 
         let mut world = demo_world();
         let mut last_mtime = None;
-        let mut scene_status = "Escena de demostración (sin archivo)".to_string();
+        let mut scene_status = t(
+            "Demo scene (no file)",
+            "Escena de demostración (sin archivo)",
+        )
+        .to_string();
 
         if let Some(path) = &resolved_path {
             match load_world_from_file(path) {
                 Ok((loaded, mtime)) => {
                     world = loaded;
                     last_mtime = mtime;
-                    scene_status = format!("Cargado: {}", path.display());
+                    scene_status = tf!("Loaded: {}", "Cargado: {}", path.display());
                 }
                 Err(err) => {
                     scene_status = format!("Error ({}): {err}", path.display());
@@ -452,7 +469,7 @@ impl StudioState {
     fn blocked_by_assistant(&mut self) -> bool {
         let busy = self.assistant.is_busy();
         if busy {
-            self.scene_status = ASSISTANT_BUSY.to_string();
+            self.scene_status = ASSISTANT_BUSY.get().to_string();
         }
         busy
     }
@@ -460,7 +477,10 @@ impl StudioState {
     fn save_ai_settings(&mut self) {
         if let Some(path) = &self.ai_settings_path {
             if let Err(err) = self.ai_settings.save(path) {
-                self.scene_status = format!("No se pudo guardar la configuración de IA: {err}");
+                self.scene_status = tf!(
+                    "Could not save the AI settings: {err}",
+                    "No se pudo guardar la configuración de IA: {err}"
+                );
             }
         }
     }
@@ -513,7 +533,7 @@ impl StudioState {
             return;
         }
         if self.session.undo() {
-            self.scene_status = "Deshecho".to_string();
+            self.scene_status = t("Undone", "Deshecho").to_string();
         }
     }
 
@@ -522,7 +542,7 @@ impl StudioState {
             return;
         }
         if self.session.redo() {
-            self.scene_status = "Rehecho".to_string();
+            self.scene_status = t("Redone", "Rehecho").to_string();
         }
     }
 
@@ -609,12 +629,20 @@ impl StudioState {
             let load = logic.load.take();
             let goto = logic.goto.take();
             if save.is_some() {
-                self.scene_status = "Guarda la escena para poder guardar la partida".to_string();
+                self.scene_status = t(
+                    "Save the scene first so the game can be saved",
+                    "Guarda la escena para poder guardar la partida",
+                )
+                .to_string();
             } else if load.is_some() {
-                self.scene_status = "Guarda la escena para poder cargar la partida".to_string();
+                self.scene_status = t(
+                    "Save the scene first so a game can be loaded",
+                    "Guarda la escena para poder cargar la partida",
+                )
+                .to_string();
             } else if let Some(g) = goto {
-                self.scene_status = format!(
-                    "Guarda la escena para poder ir a la escena {} (las escenas de un juego van en la misma carpeta)",
+                self.scene_status = tf!(
+                    "Save the scene first to go to scene {} (a game's scenes live in the same folder)", "Guarda la escena para poder ir a la escena {} (las escenas de un juego van en la misma carpeta)",
                     g.scene
                 );
             }
@@ -642,7 +670,10 @@ impl StudioState {
         for ev in events {
             match ev {
                 SimEvent::GameSaved { slot } => {
-                    messages.push(format!("Partida guardada (ranura {slot})"));
+                    messages.push(tf!(
+                        "Game saved (slot {slot})",
+                        "Partida guardada (ranura {slot})"
+                    ));
                     saves_changed = true;
                     used_disk_scene = true;
                 }
@@ -652,12 +683,12 @@ impl StudioState {
                     skipped,
                 } => {
                     let msg = match skipped {
-                        0 => format!("Partida cargada (ranura {slot}, escena {scene})"),
-                        1 => format!(
-                            "Partida cargada (ranura {slot}, escena {scene}; se omitió 1 dato que ya no está en la escena)"
+                        0 => tf!("Game loaded (slot {slot}, scene {scene})", "Partida cargada (ranura {slot}, escena {scene})"),
+                        1 => tf!(
+                            "Game loaded (slot {slot}, scene {scene}; skipped 1 item that is no longer in the scene)", "Partida cargada (ranura {slot}, escena {scene}; se omitió 1 dato que ya no está en la escena)"
                         ),
-                        n => format!(
-                            "Partida cargada (ranura {slot}, escena {scene}; se omitieron {n} datos que ya no están en la escena)"
+                        n => tf!(
+                            "Game loaded (slot {slot}, scene {scene}; skipped {n} items that are no longer in the scene)", "Partida cargada (ranura {slot}, escena {scene}; se omitieron {n} datos que ya no están en la escena)"
                         ),
                     };
                     messages.push(msg);
@@ -665,7 +696,7 @@ impl StudioState {
                     used_disk_scene = true;
                 }
                 SimEvent::SceneChanged { scene } => {
-                    messages.push(format!("Ahora en la escena {scene}"));
+                    messages.push(tf!("Now in scene {scene}", "Ahora en la escena {scene}"));
                     camera_changed = true;
                 }
                 SimEvent::ActionFailed { rule, msg } => {
@@ -690,9 +721,10 @@ impl StudioState {
         if !messages.is_empty() {
             let mut text = messages.join(" · ");
             if dirty && used_disk_scene {
-                text.push_str(
+                text.push_str(t(
+                    " (using the scene saved on disk: save to include your latest changes)",
                     " (con la escena guardada en disco: guarda para incluir tus últimos cambios)",
-                );
+                ));
             }
             self.scene_status = text;
         }
@@ -725,10 +757,16 @@ impl StudioState {
                 self.accumulator = 0.0;
                 self.playing = true;
                 self.match_camera_to_scene();
-                self.scene_status = format!("Probando el juego desde la escena {start}");
+                self.scene_status = tf!(
+                    "Playing the game from scene {start}",
+                    "Probando el juego desde la escena {start}"
+                );
             }
             Err(e) => {
-                self.scene_status = format!("No se pudo abrir la escena de inicio {start}: {e}");
+                self.scene_status = tf!(
+                    "Could not open the start scene {start}: {e}",
+                    "No se pudo abrir la escena de inicio {start}: {e}"
+                );
             }
         }
     }
@@ -747,20 +785,26 @@ impl StudioState {
             return;
         };
         let mut choice = None;
-        egui::Window::new("Cambios sin guardar")
+        egui::Window::new(t("Unsaved changes", "Cambios sin guardar"))
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
-                ui.label("Tienes cambios sin guardar en esta escena.");
+                ui.label(t(
+                    "This scene has unsaved changes.",
+                    "Tienes cambios sin guardar en esta escena.",
+                ));
                 ui.horizontal(|ui| {
-                    if ui.button("Guardar y abrir").clicked() {
+                    if ui.button(t("Save and open", "Guardar y abrir")).clicked() {
                         choice = Some(true);
                     }
-                    if ui.button("Abrir sin guardar").clicked() {
+                    if ui
+                        .button(t("Open without saving", "Abrir sin guardar"))
+                        .clicked()
+                    {
                         choice = Some(false);
                     }
-                    if ui.button("Cancelar").clicked() {
+                    if ui.button(t("Cancel", "Cancelar")).clicked() {
                         self.pending_open = None;
                     }
                 });
@@ -787,7 +831,10 @@ impl StudioState {
         self.folder = match self.scene_path.as_deref().map(DirSource::for_scene) {
             Some(Ok(folder)) => Some(FolderView::read(folder)),
             Some(Err(e)) => {
-                self.scene_status = format!("El archivo {PROJECT_FILE} tiene un error: {e}");
+                self.scene_status = tf!(
+                    "The file {PROJECT_FILE} has an error: {e}",
+                    "El archivo {PROJECT_FILE} tiene un error: {e}"
+                );
                 None
             }
             None => None,
@@ -801,11 +848,25 @@ impl StudioState {
             return;
         }
         match self.saves.clear() {
-            Ok(0) => self.scene_status = "No había partidas guardadas".to_string(),
-            Ok(1) => self.scene_status = "Se borró 1 partida guardada".to_string(),
-            Ok(n) => self.scene_status = format!("Se borraron {n} partidas guardadas"),
+            Ok(0) => {
+                self.scene_status =
+                    t("There were no saved games", "No había partidas guardadas").to_string()
+            }
+            Ok(1) => {
+                self.scene_status =
+                    t("Deleted 1 saved game", "Se borró 1 partida guardada").to_string()
+            }
+            Ok(n) => {
+                self.scene_status = tf!(
+                    "Deleted {n} saved games",
+                    "Se borraron {n} partidas guardadas"
+                )
+            }
             Err(e) => {
-                self.scene_status = format!("No se pudieron borrar las partidas guardadas: {e}");
+                self.scene_status = tf!(
+                    "Could not delete the saved games: {e}",
+                    "No se pudieron borrar las partidas guardadas: {e}"
+                );
             }
         }
         self.saved_slots = self.saves.slots();
@@ -822,14 +883,18 @@ impl StudioState {
             self.camera = cam;
         }
         self.match_camera_to_scene();
-        self.scene_status = "Escena restaurada a como estaba antes de Play".to_string();
+        self.scene_status = t(
+            "Scene restored to how it was before Play",
+            "Escena restaurada a como estaba antes de Play",
+        )
+        .to_string();
     }
 
     /// Ctrl+S: writes to the open file, or asks for a path.
     fn save(&mut self) {
         match self.scene_path.clone() {
             Some(path) => self.save_to(path),
-            None => self.save_dialog = Some(DEFAULT_SAVE_NAME.to_string()),
+            None => self.save_dialog = Some(default_save_path()),
         }
     }
 
@@ -839,7 +904,7 @@ impl StudioState {
                 self.session.mark_saved();
                 // Our own write must not look like an external change.
                 self.last_mtime = file_mtime(&path);
-                self.scene_status = format!("Guardado: {}", path.display());
+                self.scene_status = tf!("Saved: {}", "Guardado: {}", path.display());
                 self.assets.set_dir(scene_assets_dir(Some(&path)));
                 self.scene_path = Some(path);
                 self.refresh_folder();
@@ -867,14 +932,18 @@ impl StudioState {
                 self.elements_tab = ElementsTab::default();
                 self.missing_assets.clear();
                 self.assets.set_dir(scene_assets_dir(Some(&path)));
-                self.scene_status = format!("Cargado: {}", path.display());
+                self.scene_status = tf!("Loaded: {}", "Cargado: {}", path.display());
                 self.scene_path = Some(path);
                 self.refresh_folder();
                 self.assistant.new_conversation(&mut self.session);
                 true
             }
             Err(err) => {
-                self.scene_status = format!("No se pudo abrir {}: {err}", path.display());
+                self.scene_status = tf!(
+                    "Could not open {}: {err}",
+                    "No se pudo abrir {}: {err}",
+                    path.display()
+                );
                 false
             }
         }
@@ -898,11 +967,11 @@ impl StudioState {
                 if mode_changed {
                     self.camera = Camera::for_mode(self.session.world().config.mode);
                 }
-                self.scene_status = format!("Recargado: {}", path.display());
+                self.scene_status = tf!("Reloaded: {}", "Recargado: {}", path.display());
                 self.assistant.new_conversation(&mut self.session);
             }
             Err(err) => {
-                self.scene_status = format!("Error en el archivo: {err}");
+                self.scene_status = tf!("Error in the file: {err}", "Error en el archivo: {err}");
             }
         }
     }
@@ -1056,7 +1125,7 @@ impl StudioState {
                         self.selected = Some(select);
                     }
                     ElementsAction::AskSaveFirst => {
-                        self.save_dialog = Some(DEFAULT_SAVE_NAME.to_string());
+                        self.save_dialog = Some(default_save_path());
                     }
                 }
             }
@@ -1130,7 +1199,7 @@ impl StudioState {
         if !dropped.is_empty()
             && !import_into_library(&dropped, &mut self.assets, &mut self.scene_status)
         {
-            self.save_dialog = Some(DEFAULT_SAVE_NAME.to_string());
+            self.save_dialog = Some(default_save_path());
         }
     }
 
@@ -1146,22 +1215,22 @@ impl StudioState {
                 ui.separator();
 
                 let play_label = if self.playing {
-                    "⏸ Pausa"
+                    t("⏸ Pause", "⏸ Pausa")
                 } else {
                     "▶ Play"
                 };
                 if ui
                     .add_enabled(idle, egui::Button::new(play_label))
-                    .on_hover_text("Probar el juego")
-                    .on_disabled_hover_text(ASSISTANT_BUSY)
+                    .on_hover_text(t("Try the game", "Probar el juego"))
+                    .on_disabled_hover_text(ASSISTANT_BUSY.get())
                     .clicked()
                 {
                     self.play_pause();
                 }
                 if ui
-                    .add_enabled(idle, egui::Button::new("⏭ Paso"))
-                    .on_hover_text("Avanzar un instante")
-                    .on_disabled_hover_text(ASSISTANT_BUSY)
+                    .add_enabled(idle, egui::Button::new(t("⏭ Step", "⏭ Paso")))
+                    .on_hover_text(t("Advance one instant", "Avanzar un instante"))
+                    .on_disabled_hover_text(ASSISTANT_BUSY.get())
                     .clicked()
                 {
                     self.step_once();
@@ -1171,7 +1240,10 @@ impl StudioState {
                         idle && self.session.is_play_session(),
                         egui::Button::new("⟲ Reset"),
                     )
-                    .on_hover_text("Volver a la escena de antes de Play")
+                    .on_hover_text(t(
+                        "Go back to the scene as it was before Play",
+                        "Volver a la escena de antes de Play",
+                    ))
                     .clicked()
                 {
                     self.reset();
@@ -1181,9 +1253,12 @@ impl StudioState {
                     .as_ref()
                     .is_some_and(|f| f.source.project().is_some())
                     && ui
-                        .add_enabled(idle, egui::Button::new("▶ Probar juego"))
-                        .on_hover_text("Jugar desde la escena de inicio del juego")
-                        .on_disabled_hover_text(ASSISTANT_BUSY)
+                        .add_enabled(idle, egui::Button::new(t("▶ Play game", "▶ Probar juego")))
+                        .on_hover_text(t(
+                            "Play from the game's start scene",
+                            "Jugar desde la escena de inicio del juego",
+                        ))
+                        .on_disabled_hover_text(ASSISTANT_BUSY.get())
                         .clicked()
                 {
                     self.play_game();
@@ -1193,9 +1268,9 @@ impl StudioState {
                 if ui
                     .add_enabled(
                         idle && self.session.can_undo(),
-                        egui::Button::new("↩ Deshacer"),
+                        egui::Button::new(t("↩ Undo", "↩ Deshacer")),
                     )
-                    .on_hover_text("Deshacer (Ctrl+Z)")
+                    .on_hover_text(t("Undo (Ctrl+Z)", "Deshacer (Ctrl+Z)"))
                     .clicked()
                 {
                     self.undo();
@@ -1203,29 +1278,29 @@ impl StudioState {
                 if ui
                     .add_enabled(
                         idle && self.session.can_redo(),
-                        egui::Button::new("↪ Rehacer"),
+                        egui::Button::new(t("↪ Redo", "↪ Rehacer")),
                     )
-                    .on_hover_text("Rehacer (Ctrl+Shift+Z)")
+                    .on_hover_text(t("Redo (Ctrl+Shift+Z)", "Rehacer (Ctrl+Shift+Z)"))
                     .clicked()
                 {
                     self.redo();
                 }
                 if ui
-                    .add_enabled(idle, egui::Button::new("📂 Abrir…"))
-                    .on_hover_text("Abrir otra escena (.dsl)")
-                    .on_disabled_hover_text(ASSISTANT_BUSY)
+                    .add_enabled(idle, egui::Button::new(t("📂 Open…", "📂 Abrir…")))
+                    .on_hover_text(t("Open another scene (.dsl)", "Abrir otra escena (.dsl)"))
+                    .on_disabled_hover_text(ASSISTANT_BUSY.get())
                     .clicked()
                 {
                     self.show_open_dialog();
                 }
                 let save_label = if self.session.is_dirty() {
-                    "💾 Guardar*"
+                    t("💾 Save*", "💾 Guardar*")
                 } else {
-                    "💾 Guardar"
+                    t("💾 Save", "💾 Guardar")
                 };
                 if ui
                     .button(save_label)
-                    .on_hover_text("Guardar (Ctrl+S)")
+                    .on_hover_text(t("Save (Ctrl+S)", "Guardar (Ctrl+S)"))
                     .clicked()
                 {
                     self.save();
@@ -1233,23 +1308,23 @@ impl StudioState {
                 ui.separator();
 
                 let mode_label = match self.session.world().config.mode {
-                    SceneMode::D2 => "Vista: 2D",
-                    SceneMode::D3 => "Vista: 3D",
+                    SceneMode::D2 => t("View: 2D", "Vista: 2D"),
+                    SceneMode::D3 => t("View: 3D", "Vista: 3D"),
                 };
                 if ui
                     .add_enabled(
                         idle && self.session.can_edit(),
                         egui::Button::new(mode_label),
                     )
-                    .on_hover_text("Cambiar entre 2D y 3D")
+                    .on_hover_text(t("Switch between 2D and 3D", "Cambiar entre 2D y 3D"))
                     .clicked()
                 {
                     self.toggle_mode();
                 }
 
                 if ui
-                    .selectable_label(self.assistant_open, "Asistente")
-                    .on_hover_text("Pedirle cambios a una IA")
+                    .selectable_label(self.assistant_open, t("Assistant", "Asistente"))
+                    .on_hover_text(t("Ask an AI for changes", "Pedirle cambios a una IA"))
                     .clicked()
                 {
                     // From another tab the button always shows the panel.
@@ -1257,17 +1332,48 @@ impl StudioState {
                     self.tab = Tab::Escena;
                 }
 
+                self.language_menu(ui);
+
                 match self.session.world().status {
                     GameStatus::Playing => {}
                     GameStatus::Won => {
-                        ui.colored_label(theme::SUCCESS, "¡Ganaste! (Reset)");
+                        ui.colored_label(
+                            theme::SUCCESS,
+                            t("You won! (Reset)", "¡Ganaste! (Reset)"),
+                        );
                     }
                     GameStatus::Lost => {
-                        ui.colored_label(theme::DANGER, "Perdiste (Reset)");
+                        ui.colored_label(theme::DANGER, t("You lost (Reset)", "Perdiste (Reset)"));
                     }
                 }
             });
         });
+    }
+
+    /// Each language is listed under its own name, so anyone can find theirs.
+    fn language_menu(&mut self, ui: &mut egui::Ui) {
+        let name = |lang| match lang {
+            Lang::En => "English",
+            Lang::Es => "Español",
+        };
+        let mut chosen = lang();
+        egui::ComboBox::from_id_salt("language")
+            .selected_text(name(chosen))
+            .width(80.0)
+            .show_ui(ui, |ui| {
+                for option in [Lang::En, Lang::Es] {
+                    ui.selectable_value(&mut chosen, option, name(option));
+                }
+            });
+        if chosen != lang() {
+            self.scene_status = match i18n::choose(chosen) {
+                Ok(()) => t("Studio is now in English", "Studio ahora está en español").to_string(),
+                Err(err) => tf!(
+                    "Could not remember the language: {err}",
+                    "No se pudo recordar el idioma: {err}"
+                ),
+            };
+        }
     }
 
     fn reload_banner(&mut self, ctx: &egui::Context) {
@@ -1275,16 +1381,22 @@ impl StudioState {
             ui.horizontal(|ui| {
                 ui.colored_label(
                     theme::WARNING,
-                    "⚠ El archivo cambió en disco y tienes cambios sin guardar.",
+                    t(
+                        "⚠ The file changed on disk and you have unsaved changes.",
+                        "⚠ El archivo cambió en disco y tienes cambios sin guardar.",
+                    ),
                 );
                 if ui
-                    .button("Recargar")
-                    .on_hover_text("Descarta tus cambios")
+                    .button(t("Reload", "Recargar"))
+                    .on_hover_text(t("Discards your changes", "Descarta tus cambios"))
                     .clicked()
                 {
                     self.reload_scene_from_disk();
                 }
-                if ui.button("Mantener mis cambios").clicked() {
+                if ui
+                    .button(t("Keep my changes", "Mantener mis cambios"))
+                    .clicked()
+                {
                     self.keep_local_changes();
                 }
             });
@@ -1296,26 +1408,31 @@ impl StudioState {
             ui.horizontal(|ui| {
                 let world = self.session.world();
                 let mode = if self.session.is_play_session() {
-                    "Jugando"
+                    t("Playing", "Jugando")
                 } else {
-                    "Editando"
+                    t("Editing", "Editando")
                 };
                 ui.label(mode);
                 ui.separator();
                 ui.label(format!("tick {}", world.tick));
                 ui.separator();
-                ui.label(format!("{} entidades", world.entities.len()));
+                ui.label(tf!("{} entities", "{} entidades", world.entities.len()));
                 ui.separator();
                 let game = crate::rules_panel::play_status(world);
                 if !game.is_empty() {
                     ui.label(egui::RichText::new(game).strong());
                     ui.separator();
                 }
-                ui.small("WASD/flechas + Espacio para jugar, E para interactuar");
+                ui.small(t(
+                    "WASD/arrows + Space to play, E to interact",
+                    "WASD/flechas + Espacio para jugar, E para interactuar",
+                ));
                 ui.separator();
                 if let Some(warning) = missing_assets_label(&self.missing_assets) {
-                    ui.colored_label(theme::WARNING, warning)
-                        .on_hover_text("Esas entidades se ven con su figura y color");
+                    ui.colored_label(theme::WARNING, warning).on_hover_text(t(
+                        "Those entities are drawn with their shape and color",
+                        "Esas entidades se ven con su figura y color",
+                    ));
                     ui.separator();
                 }
                 ui.label(&self.scene_status);
@@ -1390,19 +1507,22 @@ impl StudioState {
         };
         let mut save = false;
         let mut cancel = false;
-        egui::Window::new("Guardar como")
+        egui::Window::new(t("Save as", "Guardar como"))
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
-                ui.label("Ruta del archivo de escena (.dsl):");
+                ui.label(t(
+                    "Path of the scene file (.dsl):",
+                    "Ruta del archivo de escena (.dsl):",
+                ));
                 let resp = ui.add(egui::TextEdit::singleline(path_text).desired_width(320.0));
                 if resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
                     save = true;
                 }
                 ui.horizontal(|ui| {
-                    save |= ui.button("Guardar").clicked();
-                    cancel = ui.button("Cancelar").clicked();
+                    save |= ui.button(t("Save", "Guardar")).clicked();
+                    cancel = ui.button(t("Cancel", "Cancelar")).clicked();
                 });
             });
         if cancel {
@@ -1410,7 +1530,8 @@ impl StudioState {
         } else if save {
             let text = path_text.trim().to_string();
             if text.is_empty() {
-                self.scene_status = "Escribe una ruta para guardar".to_string();
+                self.scene_status =
+                    t("Type a path to save to", "Escribe una ruta para guardar").to_string();
             } else {
                 self.save_dialog = None;
                 self.save_to(PathBuf::from(text));
@@ -1430,6 +1551,8 @@ impl StudioState {
             .as_deref()
             .and_then(Path::parent)
             .filter(|dir| !dir.as_os_str().is_empty())
+            .map(Path::to_path_buf)
+            .or_else(crate::workdir::work_dir)
             .map(|dir| format!("{}{}", dir.display(), std::path::MAIN_SEPARATOR))
             .unwrap_or_default();
         self.open_dialog = Some(OpenDialog {
@@ -1443,7 +1566,8 @@ impl StudioState {
         let start_dir = self.scene_path.as_deref().and_then(Path::parent);
         let start_dir = start_dir
             .filter(|dir| !dir.as_os_str().is_empty())
-            .map(Path::to_path_buf);
+            .map(Path::to_path_buf)
+            .or_else(crate::workdir::work_dir);
         let Some(dialog) = &mut self.open_dialog else {
             return;
         };
@@ -1456,12 +1580,12 @@ impl StudioState {
                 open = !dirty;
             }
         }
-        egui::Window::new("Abrir escena")
+        egui::Window::new(t("Open scene", "Abrir escena"))
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
-                ui.label("Archivo de escena (.dsl):");
+                ui.label(t("Scene file (.dsl):", "Archivo de escena (.dsl):"));
                 ui.horizontal(|ui| {
                     let resp =
                         ui.add(egui::TextEdit::singleline(&mut dialog.path).desired_width(320.0));
@@ -1469,7 +1593,7 @@ impl StudioState {
                         open = true;
                     }
                     if ui
-                        .add_enabled(!dialog.picker.is_open(), egui::Button::new("Buscar…"))
+                        .add_enabled(!dialog.picker.is_open(), egui::Button::new(t("Browse…", "Buscar…")))
                         .clicked()
                     {
                         dialog.picker.open_scene_file(start_dir.clone());
@@ -1478,13 +1602,13 @@ impl StudioState {
                 if dirty {
                     ui.colored_label(
                         theme::WARNING,
-                        "Tienes cambios sin guardar: se perderán si abres otra escena.",
+                        t("You have unsaved changes: they will be lost if you open another scene.", "Tienes cambios sin guardar: se perderán si abres otra escena."),
                     );
                 }
                 ui.horizontal(|ui| {
-                    let label = if dirty { "Abrir sin guardar" } else { "Abrir" };
+                    let label = if dirty { t("Open without saving", "Abrir sin guardar") } else { t("Open", "Abrir") };
                     open |= ui.button(label).clicked();
-                    cancel = ui.button("Cancelar").clicked();
+                    cancel = ui.button(t("Cancel", "Cancelar")).clicked();
                 });
             });
         if cancel {
@@ -1492,7 +1616,11 @@ impl StudioState {
         } else if open {
             let text = dialog.path.trim().to_string();
             if text.is_empty() {
-                self.scene_status = "Escribe la ruta de la escena o pulsa Buscar…".to_string();
+                self.scene_status = t(
+                    "Type the scene's path or press Browse…",
+                    "Escribe la ruta de la escena o pulsa Buscar…",
+                )
+                .to_string();
             } else if self.open_scene(PathBuf::from(text)) {
                 self.open_dialog = None;
             }
@@ -1503,24 +1631,30 @@ impl StudioState {
         if !self.confirm_exit {
             return;
         }
-        egui::Window::new("Cambios sin guardar")
+        egui::Window::new(t("Unsaved changes", "Cambios sin guardar"))
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
-                ui.label("Tienes cambios sin guardar. ¿Qué quieres hacer?");
+                ui.label(t(
+                    "You have unsaved changes. What do you want to do?",
+                    "Tienes cambios sin guardar. ¿Qué quieres hacer?",
+                ));
                 ui.horizontal(|ui| {
-                    if ui.button("Guardar y salir").clicked() {
+                    if ui.button(t("Save and quit", "Guardar y salir")).clicked() {
                         self.confirm_exit = false;
                         self.save();
                         // Exit only if the save went through (no dialog pending, nothing dirty).
                         self.exit_requested =
                             self.save_dialog.is_none() && !self.session.is_dirty();
                     }
-                    if ui.button("Salir sin guardar").clicked() {
+                    if ui
+                        .button(t("Quit without saving", "Salir sin guardar"))
+                        .clicked()
+                    {
                         self.exit_requested = true;
                     }
-                    if ui.button("Cancelar").clicked() {
+                    if ui.button(t("Cancel", "Cancelar")).clicked() {
                         self.confirm_exit = false;
                     }
                 });
@@ -1536,7 +1670,15 @@ impl ApplicationHandler for StudioApp {
 
         let attrs = Window::default_attributes()
             .with_title("Orbit Engine Studio")
+            .with_window_icon(window_icon())
             .with_inner_size(LogicalSize::new(1280.0, 760.0));
+        // The desktop matches the window with `orbit-engine.desktop` by this name.
+        #[cfg(target_os = "linux")]
+        let attrs = {
+            use winit::platform::{wayland, x11};
+            let attrs = wayland::WindowAttributesExtWayland::with_name(attrs, "orbit-engine", "");
+            x11::WindowAttributesExtX11::with_name(attrs, "orbit-engine", "orbit-engine")
+        };
         let window = Arc::new(event_loop.create_window(attrs).expect("create window"));
 
         let gpu = pollster::block_on(init_gpu(window));
@@ -1596,32 +1738,64 @@ impl ApplicationHandler for StudioApp {
     }
 }
 
-async fn init_gpu(window: Arc<Window>) -> GpuState {
-    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+/// Opens the graphics card through one of `backends`.
+async fn open_gpu(
+    window: &Arc<Window>,
+    backends: wgpu::Backends,
+) -> Result<
+    (
+        wgpu::Surface<'static>,
+        wgpu::Adapter,
+        wgpu::Device,
+        wgpu::Queue,
+    ),
+    String,
+> {
+    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
+        backends,
+        ..Default::default()
+    });
     let surface = instance
         .create_surface(window.clone())
-        .expect("create wgpu surface");
-
-    let adapter = instance
-        .request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::HighPerformance,
-            compatible_surface: Some(&surface),
-            force_fallback_adapter: false,
-        })
-        .await
-        .or_else(|| {
-            pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-                power_preference: wgpu::PowerPreference::LowPower,
-                compatible_surface: Some(&surface),
-                force_fallback_adapter: true,
-            }))
-        })
-        .expect("no suitable GPU adapter found");
-
+        .map_err(|e| e.to_string())?;
+    let mut options = wgpu::RequestAdapterOptions {
+        power_preference: wgpu::PowerPreference::HighPerformance,
+        compatible_surface: Some(&surface),
+        force_fallback_adapter: false,
+    };
+    let mut adapter = instance.request_adapter(&options).await;
+    if adapter.is_none() {
+        options.power_preference = wgpu::PowerPreference::LowPower;
+        options.force_fallback_adapter = true;
+        adapter = instance.request_adapter(&options).await;
+    }
+    let adapter = adapter.ok_or("no suitable GPU adapter found")?;
     let (device, queue) = adapter
         .request_device(&wgpu::DeviceDescriptor::default(), None)
         .await
-        .expect("request wgpu device");
+        .map_err(|e| e.to_string())?;
+    Ok((surface, adapter, device, queue))
+}
+
+async fn init_gpu(window: Arc<Window>) -> GpuState {
+    // A broken Vulkan driver must not keep Studio from opening: try the other ways too.
+    let mut errors = Vec::new();
+    let mut opened = None;
+    for backends in [
+        wgpu::Backends::all(),
+        wgpu::Backends::DX12,
+        wgpu::Backends::GL,
+    ] {
+        match open_gpu(&window, backends).await {
+            Ok(gpu) => {
+                opened = Some(gpu);
+                break;
+            }
+            Err(err) => errors.push(err),
+        }
+    }
+    let (surface, adapter, device, queue) =
+        opened.unwrap_or_else(|| panic!("no usable GPU: {}", errors.join("; ")));
 
     let size = window.inner_size();
     let caps = surface.get_capabilities(&adapter);
@@ -1731,25 +1905,42 @@ fn format_play_failure(rule: &str, msg: &str, wanted_goto: Option<&str>, has_fil
     if rule == "save" || rule.starts_with("save(") {
         // A saved scene has no game scene name only when its file name is not a valid one.
         if msg.contains("save the scene first") && has_file {
-            "Cambia el nombre del archivo de la escena (solo letras sin acentos, números, _ o -) para poder guardar la partida".to_string()
+            t("Rename the scene file (only unaccented letters, numbers, _ or -) so the game can be saved", "Cambia el nombre del archivo de la escena (solo letras sin acentos, números, _ o -) para poder guardar la partida").to_string()
         } else if msg.contains("save the scene first") {
-            "Guarda la escena para poder guardar la partida".to_string()
+            t(
+                "Save the scene first so the game can be saved",
+                "Guarda la escena para poder guardar la partida",
+            )
+            .to_string()
         } else {
-            format!("No se pudo guardar la partida: {msg}")
+            tf!(
+                "Could not save the game: {msg}",
+                "No se pudo guardar la partida: {msg}"
+            )
         }
     } else if rule == "load" || rule.starts_with("load(") {
         if let Some(slot) = msg.strip_prefix("no saved game in slot ") {
-            format!("No hay ninguna partida guardada en la ranura {slot}")
+            tf!(
+                "There is no saved game in slot {slot}",
+                "No hay ninguna partida guardada en la ranura {slot}"
+            )
         } else {
-            format!("No se pudo cargar la partida: {msg}")
+            tf!(
+                "Could not load the game: {msg}",
+                "No se pudo cargar la partida: {msg}"
+            )
         }
     } else if rule.starts_with("goto(") {
-        format!(
+        tf!(
+            "Could not go to scene {}: {msg}",
             "No se pudo ir a la escena {}: {msg}",
             wanted_goto.unwrap_or_default()
         )
     } else {
-        format!("No se pudo ejecutar {rule}: {msg}")
+        tf!(
+            "Could not run {rule}: {msg}",
+            "No se pudo ejecutar {rule}: {msg}"
+        )
     }
 }
 
@@ -1757,8 +1948,9 @@ fn format_play_failure(rule: &str, msg: &str, wanted_goto: Option<&str>, has_fil
 fn missing_assets_label(missing: &[String]) -> Option<String> {
     match missing {
         [] => None,
-        [one] => Some(format!("⚠ Falta assets/{one}")),
-        [first, ..] => Some(format!(
+        [one] => Some(tf!("⚠ Missing assets/{one}", "⚠ Falta assets/{one}")),
+        [first, ..] => Some(tf!(
+            "⚠ Missing {} images (assets/{first}, …)",
             "⚠ Faltan {} imágenes (assets/{first}, …)",
             missing.len()
         )),
@@ -1773,12 +1965,15 @@ fn save_error_text(path: &Path, err: &str) -> String {
         .and_then(|rest| rest.split('\'').next())
         .filter(|_| err.contains("is already in"))
     {
-        return format!(
-            "No se pudo guardar: ya hay un elemento compartido «{name}». En Elementos, \
-             compártelo para reemplazar al compartido o cámbiale el nombre."
+        return tf!(
+            "Could not save: there is already a shared element called “{name}”. In Elements, share yours to replace it, or rename it.", "No se pudo guardar: ya hay un elemento compartido «{name}». En Elementos, compártelo para reemplazar al compartido o cámbiale el nombre."
         );
     }
-    format!("No se pudo guardar {}: {err}", path.display())
+    tf!(
+        "Could not save {}: {err}",
+        "No se pudo guardar {}: {err}",
+        path.display()
+    )
 }
 
 fn file_mtime(path: &Path) -> Option<SystemTime> {
@@ -1789,6 +1984,13 @@ fn load_world_from_file(path: &Path) -> Result<(World, Option<SystemTime>), Stri
     let world = read_scene_file(path)?;
     let mtime = std::fs::metadata(path).ok().and_then(|m| m.modified().ok());
     Ok((world, mtime))
+}
+
+fn window_icon() -> Option<winit::window::Icon> {
+    const PNG: &[u8] = include_bytes!("../../../packaging/assets/orbit-engine-256.png");
+    let image = image::load_from_memory(PNG).ok()?.into_rgba8();
+    let (w, h) = image.dimensions();
+    winit::window::Icon::from_rgba(image.into_raw(), w, h).ok()
 }
 
 fn demo_world() -> World {
@@ -2414,6 +2616,98 @@ mod tests {
                     crate::help_tab::ui(ui);
                 });
             });
+        }
+    }
+
+    /// Every text of one frame.
+    fn texts(shape: &egui::Shape, out: &mut Vec<String>) {
+        match shape {
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| texts(s, out)),
+            egui::Shape::Text(text) => out.push(text.galley.text().to_string()),
+            _ => {}
+        }
+    }
+
+    fn looks_spanish(text: &str) -> bool {
+        const WORDS: [&str; 24] = [
+            "de", "la", "el", "los", "las", "para", "con", "sin", "que", "un", "una", "al", "del",
+            "en", "se", "por", "tu", "es", "guardar", "borrar", "escena", "cancelar", "jugador",
+            "regla",
+        ];
+        text.contains(['á', 'é', 'í', 'ó', 'ú', 'ñ', '¿', '¡', '«'])
+            || text
+                .split(|c: char| !c.is_alphanumeric())
+                .any(|w| WORDS.contains(&w.to_lowercase().as_str()))
+    }
+
+    #[test]
+    fn every_tab_is_fully_in_english() {
+        let dir = scene_dir("english");
+        let a = dir.join("a.dsl");
+        std::fs::write(
+            &a,
+            "scene a mode=2d\nvar coins=0 max=3\ndef coin @circle(0.3)\n\
+             e hero @rect(1,1) at(0,0) +dyn +col +ctrl_basic +hp(3)\ne c1 :coin at(1,0)\n\
+             on start -> save, load, goto(b at=door)\non touch(hero :coin) -> destroy(other), add(coins 1)\n\
+             on interact(hero +npc) -> hurt(self), heal(self 2), respawn\n\
+             on var(coins>=3) -> win\non timer(5) -> lose\non every(2) -> spawn(:coin at(1,1))\n\
+             on dead(hero) -> set(coins 0), p(hero -col)\non goal -> win\non hazard -> respawn(hero)\n\
+             on oob -> respawn\non press(jump) -> add(coins -1)\n",
+        )
+        .unwrap();
+        std::fs::write(dir.join("b.dsl"), "scene b mode=2d\n").unwrap();
+        std::fs::write(
+            dir.join(PROJECT_FILE),
+            "game J start=a autosave\nkeep coins hp\n",
+        )
+        .unwrap();
+
+        crate::i18n::set_lang(Lang::En);
+        let mut state = StudioApp::new(Some(a)).state;
+        assert_eq!(
+            state.session.world().rules.len(),
+            11,
+            "{}",
+            state.scene_status
+        );
+        state.selected = Some("c1".to_string());
+        state.elements_tab.selected = Some("coin".to_string());
+        state.assistant_open = true;
+        let ctx = egui::Context::default();
+        // Closed sections open too.
+        ctx.memory_mut(|m| m.set_everything_is_visible(true));
+        for tab in Tab::ALL {
+            state.tab = tab;
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1600.0, 4000.0),
+                )),
+                ..Default::default()
+            };
+            let mut found = Vec::new();
+            // The first frame only measures.
+            for _ in 0..2 {
+                let frame = ctx.run(input.clone(), |ctx| {
+                    state.build_ui(ctx, egui::TextureId::default())
+                });
+                found.clear();
+                frame
+                    .shapes
+                    .iter()
+                    .for_each(|s| texts(&s.shape, &mut found));
+            }
+            assert!(found.len() > 15, "{tab:?}: {found:?}");
+            for text in found {
+                // The language menu names each language in itself.
+                assert!(
+                    text == "Español" || !looks_spanish(&text),
+                    "{tab:?}: {text:?}"
+                );
+                if std::env::var_os("SHOW_TEXTS").is_some() {
+                    println!("{text}");
+                }
+            }
         }
     }
 }

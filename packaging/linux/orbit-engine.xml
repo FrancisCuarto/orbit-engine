@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="text/x-orbit-scene">
+    <comment>Orbit Engine scene</comment>
+    <comment xml:lang="es">Escena de Orbit Engine</comment>
+    <sub-class-of type="text/plain"/>
+    <glob pattern="*.dsl"/>
+  </mime-type>
+</mime-info>

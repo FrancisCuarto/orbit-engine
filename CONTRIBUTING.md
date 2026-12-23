@@ -1,3 +1,20 @@
+# Contributing
+
+Thanks for helping! Fork the repository, branch from `develop` and open the pull request into
+`develop`. Before you do, these must pass:
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+```
+
+`CLAUDE.md` explains the design rules, for people and for AI agents. For a big change, open an issue
+first so we can agree on it. Contributions are accepted under the project's
+[Apache-2.0 licence](LICENSE). The rest of this page is the maintainers' workflow, in Spanish.
+
+---
+
 # Cómo trabajamos: ramas y entregas
 
 ## Ramas permanentes
@@ -44,7 +61,8 @@ feature/* ──PR──▶ develop ──PR──▶ stage ──PR──▶ ma
 - **develop → stage**: cuando un conjunto de features está listo para probarse junto.
   Se prueba Studio a mano con `docs/studio.md` como guía.
 - **stage → main**: cuando la versión en `stage` está aprobada. Se etiqueta la versión
-  (`git tag v0.2.0`).
+  (`git tag v0.2.0`) y la CI prepara los instaladores en un borrador de Release
+  (ver [`packaging/README.md`](packaging/README.md)).
 - Un arreglo urgente sobre `main` va en `fix/<nombre>` desde `main`, con PR a `main` y
   luego a `develop` para no perderlo.
 
@@ -55,7 +73,7 @@ los binarios para Linux y Windows en cada push y Pull Request a `main`, `stage` 
 
 ## Documentación
 
-- Guía de usuario de Studio: [`docs/studio.md`](docs/studio.md)
+- Guía de usuario de Studio: [`docs/studio.md`](docs/studio.md) y, en inglés, [`docs/studio.en.md`](docs/studio.en.md)
 - Lenguaje de escenas (DSL): [`docs/dsl-spec.md`](docs/dsl-spec.md)
 - Benchmark de tokens: [`docs/token-benchmark.md`](docs/token-benchmark.md)
 - Diseños y planes de cada proyecto: [`docs/superpowers/`](docs/superpowers/)

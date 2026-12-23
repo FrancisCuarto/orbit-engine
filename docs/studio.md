@@ -1,15 +1,37 @@
 # Guía de Orbit Engine Studio
 
+*[In English](studio.en.md)*
+
 Orbit Engine Studio es la aplicación de escritorio para crear y probar juegos con Orbit Engine.
 Puedes armar una escena con el ratón, probarla al instante y pedirle cambios a una
 IA para que los haga por ti. No hace falta saber programar.
 
-```bash
-cargo run -p motor-studio -- examples/minigame.dsl
-```
+## Instalar
 
-Si no indicas un archivo, Studio abre `scene.dsl` de la carpeta actual o, si no existe,
-una escena de demostración.
+Descarga el instalador de tu sistema desde
+[la página de Orbit Engine](https://ivorbitgames.online/herramientas/orbit-engine):
+
+- **Windows:** abre `OrbitEngine-Windows-Setup.exe`. No pide permisos de administrador. Si
+  Windows avisa de que no conoce el programa, pulsa **Más información** y **Ejecutar de todas
+  formas**.
+- **macOS:** abre `OrbitEngine-macOS.dmg` y arrastra **Orbit Engine Studio** a Aplicaciones. Si
+  macOS no lo deja abrir la primera vez, ve a **Ajustes del Sistema → Privacidad y seguridad** y
+  pulsa **Abrir igualmente**.
+- **Linux:** en Ubuntu o Debian, instala `OrbitEngine-Linux.deb`. En otras distribuciones, da
+  permiso de ejecución a `OrbitEngine-Linux.AppImage` y ábrelo.
+
+La primera vez, Studio crea la carpeta **Orbit Engine** en tus documentos: ahí te propone guardar
+tus juegos y ahí tienes los **Ejemplos**, que puedes cambiar sin miedo. Para jugar a la demo, pulsa
+**Abrir…** y elige `Ejemplos/nova-es/inicio.dsl`. Desinstalar Orbit Engine no borra esa carpeta.
+
+Si compilas el código, abre Studio con `cargo run -p motor-studio -- examples/minigame.dsl`. Si no
+indicas un archivo, Studio abre `scene.dsl` de la carpeta actual o, si no existe, una escena de
+demostración.
+
+### Idioma
+
+Studio está en español e inglés. La primera vez usa el idioma de tu computadora; cámbialo cuando
+quieras con el menú de la barra de arriba.
 
 ## Las pestañas
 
@@ -208,10 +230,10 @@ El jugador aparece ahí, y si se cae vuelve ahí.
 Hay un ejemplo de tres escenas en `examples/proyecto/`: un nivel 2D, un nivel 3D visto desde
 arriba al que entras por una puerta, y una pantalla final.
 
-**Nova** (`examples/nova/`) es el juego de demostración completo: un plataformas 2D con
+**Nova** (`examples/nova-es/`) es el juego de demostración completo: un plataformas 2D con
 pixel art, pantalla de título, un nivel largo y un final. Ábrelo con
-`cargo run -p motor-studio -- examples/nova/inicio.dsl` y pulsa **Probar juego**. Ver
-`examples/nova/LEEME.md`.
+`cargo run -p motor-studio -- examples/nova-es/inicio.dsl` y pulsa **Probar juego**. Ver
+`examples/nova-es/LEEME.md`.
 
 ## Guardar y cargar partida
 

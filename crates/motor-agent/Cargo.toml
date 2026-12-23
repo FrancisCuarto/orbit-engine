@@ -2,6 +2,8 @@
 name = "motor-agent"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
+repository.workspace = true
 description = "Orbit Engine assistant: AI providers, streaming, retries and the tool loop (no GPU, no UI)"
 
 [features]

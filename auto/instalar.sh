@@ -2,7 +2,7 @@
 # Instala el desarrollo automático de Orbit Engine en este PC. Se puede ejecutar varias veces.
 set -euo pipefail
 
-REPO_URL="https://github.com/FrancisCuarto/AIFENGINE.git"
+REPO_URL="https://github.com/FrancisCuarto/orbit-engine.git"
 CLON="$HOME/.local/share/orbit-auto/repo"
 CONFIG_DIR="$HOME/.config/orbit-auto"
 STATE_DIR="$HOME/.local/state/orbit-auto"

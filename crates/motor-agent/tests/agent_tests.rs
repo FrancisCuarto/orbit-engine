@@ -386,7 +386,7 @@ fn stops_after_forty_tool_calls() {
     assert_eq!(last["is_error"], true);
     assert_eq!(
         last["content"][0]["text"],
-        "Paré: demasiados pasos seguidos"
+        "Stopped: too many steps in a row"
     );
 }
 
@@ -560,7 +560,7 @@ fn cancel_while_running_tools_answers_every_call() {
     let results = &rounds[0][1]["content"];
     assert_eq!(results[0]["is_error"], false);
     assert_eq!(results[1]["is_error"], true);
-    assert_eq!(results[1]["content"][0]["text"], "cancelado por la persona");
+    assert_eq!(results[1]["content"][0]["text"], "cancelled by the person");
 }
 
 #[test]

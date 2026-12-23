@@ -1,7 +1,8 @@
 # Orbit Engine — notes for AI agents
 
 Orbit Engine is a native Rust 2D/3D game engine built for AI agents (compact scene DSL, MCP
-server) and for people who don't program (Orbit Engine Studio, a desktop editor in Spanish).
+server) and for people who don't program (Orbit Engine Studio, a desktop editor in
+English and Spanish).
 
 - The engine is called **Orbit Engine** everywhere: code, UI, docs, commits, PRs. The crates keep
   their `motor-*` names; don't rename them.
@@ -68,8 +69,12 @@ really ran when you touch rendering.
 
 ## Language and copy
 
-- Studio UI text, `docs/studio.md` and the Ayuda tab: Spanish, `tú` form ("Guarda la escena
-  primero"). README, `docs/dsl-spec.md`, code and comments: English.
+- Every Studio UI text is written in both languages where it is used: `t("Save", "Guardar")`,
+  `tf!("Saved: {}", "Guardado: {}", path)`, `Tr(en, es)` for constants (`src/i18n.rs`). Never add
+  a text in one language only. Spanish uses the `tú` form ("Guarda la escena primero"). A test
+  draws every tab in English and fails on Spanish.
+- The user guide has two versions to keep in step: `docs/studio.md` (Spanish) and
+  `docs/studio.en.md` (English). README, `docs/dsl-spec.md`, code and comments: English.
 - The users are non-programmers: UI messages say what happened and what to do next, without
   jargon.
 - egui's default font lacks some symbols (🧩 and ✕ don't render). Check that a new glyph
