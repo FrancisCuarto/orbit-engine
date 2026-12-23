@@ -94,7 +94,7 @@ really ran when you touch rendering.
   `develop` made by `auto/` (see `auto/README.md`) and by the skill `review-merge-pr`
   (Godot ports, the weekly audit and the hourly Orca automation "Desarrollo continuo de Orbit
   Engine", skill `develop-orbit-feature`, which only runs while `scripts/orca-quota.sh` reports
-  more than 50% left and no `pausa` issue is open); `stage` and `main` always need it.
+  at least 25% left and no `pausa` issue is open); `stage` and `main` always need it.
 - Conventional commit subjects: `feat(studio): …`, `fix(core): …`, `docs: …`.
 - Designs and implementation plans go in `docs/superpowers/specs/` and `docs/superpowers/plans/`.
 - What the scheduled runs do next, CI retries included, is decided by `scripts/orca-next.py`

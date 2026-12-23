@@ -13,4 +13,4 @@ busy=$(gh pr list -R $repo --author "@me" --label auto --state open --json updat
     and ([.labels[].name] | index(\"necesita-humano\") | not))] | length")
 [ "$busy" -eq 0 ] || { echo "A run is still working on its PR"; exit 1; }
 git show origin/develop:scripts/orca-next.py | python3 -I - dev 2>&1
-git show origin/develop:scripts/orca-quota.sh | bash -s -- 50
+git show origin/develop:scripts/orca-quota.sh | bash -s -- 25
