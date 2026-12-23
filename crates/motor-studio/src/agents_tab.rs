@@ -6,6 +6,7 @@ use std::thread;
 
 use motor_agent::{check_url, http_agent, AgentError, ErrorKind, ProviderKind};
 
+use crate::accounts::Accounts;
 use crate::assistant::settings::{clean_key, AssistantSettings, Connection, KeyStore, Preset};
 use crate::i18n::{lang, t, Tr};
 use crate::theme;
@@ -113,6 +114,7 @@ impl Form {
 
 #[derive(Default)]
 pub struct AgentsTab {
+    pub accounts: Accounts,
     /// Model lists fetched this session, by connection id.
     pub models: HashMap<String, Vec<String>>,
     states: HashMap<String, TestState>,
@@ -281,10 +283,7 @@ impl AgentsTab {
 
     fn remove(&mut self, id: &str, settings: &mut AssistantSettings, keys: &mut dyn KeyStore) {
         let _ = keys.delete(id);
-        settings.connections.retain(|c| c.id != id);
-        if settings.active_connection().is_none() {
-            settings.active = settings.connections.first().map(|c| c.id.clone());
-        }
+        settings.remove(id);
         self.states.remove(id);
         self.models.remove(id);
         self.tests.retain(|(other, _)| other != id);
@@ -298,6 +297,7 @@ impl AgentsTab {
 
     /// Call every frame. Returns true when the settings changed.
     pub fn poll(&mut self, settings: &mut AssistantSettings, keys: &mut dyn KeyStore) -> bool {
+        self.accounts.poll();
         let mut finished = Vec::new();
         self.tests.retain(|(id, rx)| match received(rx) {
             Some(result) => {
@@ -395,8 +395,10 @@ impl AgentsTab {
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
             .show(ui, |ui| {
+                changed |= self.accounts.ui(ui, settings);
+                ui.add_space(12.0);
                 ui.horizontal(|ui| {
-                    ui.heading(t("AI connections", "Conexiones de IA"));
+                    ui.heading(t("Other ways: a key or a local model", "Otras formas: una clave o un modelo local"));
                     if ui.button(t("Add connection", "Agregar conexión")).clicked() {
                         self.open_add(Preset::Claude);
                     }
@@ -404,7 +406,7 @@ impl AgentsTab {
                 if let Some(notice) = notice {
                     ui.colored_label(theme::WARNING, notice);
                 }
-                if settings.connections.is_empty() {
+                if settings.all().next().is_none() {
                     ui.label(t("You have not connected an AI yet.", "Todavía no conectaste ninguna IA."));
                 }
                 changed |= self.rows(ui, settings, keys);

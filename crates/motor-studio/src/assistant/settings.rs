@@ -9,7 +9,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use motor_agent::{Endpoint, ProviderKind};
+use motor_agent::{Endpoint, Program, ProviderKind};
 use serde::{Deserialize, Serialize};
 
 use crate::i18n::{t, Tr};
@@ -21,6 +21,9 @@ const NO_KEYCHAIN_NOTICE: Tr = Tr(
     "Tu sistema no tiene un llavero seguro: la clave se usará solo mientras Studio esté abierto.",
 );
 
+/// The model of an account connection when the program chooses it.
+pub const AUTOMATIC: &str = "default";
+
 /// The kinds of connection the person can add.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Preset {
@@ -31,9 +34,14 @@ pub enum Preset {
     Ollama,
     LmStudio,
     Custom,
+    /// The person's own Claude Code, signed in with their account.
+    ClaudeCode,
+    /// The person's own Codex, signed in with their account.
+    Codex,
 }
 
 impl Preset {
+    /// The services in the form for keys and local models.
     pub const ALL: [Preset; 7] = [
         Preset::Claude,
         Preset::ChatGpt,
@@ -57,6 +65,8 @@ impl Preset {
                 "LM Studio (en tu computadora)",
             ),
             Preset::Custom => t("Other, OpenAI-compatible", "Otro compatible con OpenAI"),
+            Preset::ClaudeCode => Program::ClaudeCode.name(),
+            Preset::Codex => Program::Codex.name(),
         }
     }
 
@@ -70,6 +80,25 @@ impl Preset {
             Preset::Ollama => "Ollama",
             Preset::LmStudio => "LM Studio",
             Preset::Custom => t("your service", "tu servicio"),
+            Preset::ClaudeCode | Preset::Codex => self.label(),
+        }
+    }
+
+    /// The program behind an account connection; `None` when Studio talks to a service itself.
+    pub fn program(self) -> Option<Program> {
+        match self {
+            Preset::ClaudeCode => Some(Program::ClaudeCode),
+            Preset::Codex => Some(Program::Codex),
+            _ => None,
+        }
+    }
+
+    /// The models to choose from in an account connection, by the program's own names.
+    pub fn account_models(self) -> &'static [&'static str] {
+        match self {
+            Preset::ClaudeCode => &[AUTOMATIC, "fable", "opus", "sonnet", "haiku"],
+            Preset::Codex => &[AUTOMATIC],
+            _ => &[],
         }
     }
 
@@ -89,7 +118,7 @@ impl Preset {
             Preset::OpenRouter => "https://openrouter.ai/api/v1",
             Preset::Ollama => "http://localhost:11434/v1",
             Preset::LmStudio => "http://localhost:1234/v1",
-            Preset::Custom => "",
+            Preset::Custom | Preset::ClaudeCode | Preset::Codex => "",
         }
     }
 
@@ -100,7 +129,7 @@ impl Preset {
             Preset::ChatGpt => Some("https://platform.openai.com/api-keys"),
             Preset::Gemini => Some("https://aistudio.google.com/apikey"),
             Preset::OpenRouter => Some("https://openrouter.ai/settings/keys"),
-            Preset::Ollama | Preset::LmStudio | Preset::Custom => None,
+            _ => None,
         }
     }
 
@@ -132,6 +161,8 @@ pub struct Connection {
     pub preset: Preset,
     /// The person's name for it; also the name used in messages.
     pub label: String,
+    /// Of the service. In an account connection it is empty, or where the program is when Studio
+    /// cannot find it by itself.
     pub base_url: String,
     pub model: String,
     /// The AI may look at captures of the view.
@@ -139,6 +170,30 @@ pub struct Connection {
 }
 
 impl Connection {
+    /// The connection that uses `program` with the person's account.
+    pub fn account(program: Program) -> Self {
+        let (id, preset) = match program {
+            Program::ClaudeCode => ("account-claude-code", Preset::ClaudeCode),
+            Program::Codex => ("account-codex", Preset::Codex),
+        };
+        Self {
+            id: id.to_string(),
+            preset,
+            label: preset.short_name().to_string(),
+            base_url: String::new(),
+            model: AUTOMATIC.to_string(),
+            images: true,
+        }
+    }
+
+    /// The model as the person reads it.
+    pub fn model_label(&self, model: &str) -> String {
+        match model {
+            AUTOMATIC if self.preset.program().is_some() => t("Automatic", "Automático").into(),
+            _ => model.to_string(),
+        }
+    }
+
     /// Where the assistant sends requests, with the key fetched from the key store.
     pub fn endpoint(&self, key: Option<String>) -> Endpoint {
         Endpoint {
@@ -155,6 +210,9 @@ impl Connection {
 #[serde(default)]
 pub struct AssistantSettings {
     pub connections: Vec<Connection>,
+    /// Connections through the person's own programs. Apart from the others so that a Studio
+    /// from before they existed can still read those.
+    pub accounts: Vec<Connection>,
     /// Id of the connection the assistant uses.
     pub active: Option<String>,
 }
@@ -188,9 +246,37 @@ impl AssistantSettings {
         })
     }
 
+    /// Every connection, accounts first.
+    pub fn all(&self) -> impl Iterator<Item = &Connection> {
+        self.accounts.iter().chain(&self.connections)
+    }
+
+    pub fn find_mut(&mut self, id: &str) -> Option<&mut Connection> {
+        let all = self.accounts.iter_mut().chain(&mut self.connections);
+        all.into_iter().find(|c| c.id == id)
+    }
+
     pub fn active_connection(&self) -> Option<&Connection> {
         let id = self.active.as_deref()?;
-        self.connections.iter().find(|c| c.id == id)
+        self.all().find(|c| c.id == id)
+    }
+
+    /// Uses `program` with the person's account from now on.
+    pub fn use_account(&mut self, program: Program) {
+        let account = Connection::account(program);
+        self.active = Some(account.id.clone());
+        if self.all().all(|c| c.id != account.id) {
+            self.accounts.push(account);
+        }
+    }
+
+    pub fn remove(&mut self, id: &str) {
+        self.accounts.retain(|c| c.id != id);
+        self.connections.retain(|c| c.id != id);
+        if self.active_connection().is_none() {
+            let next = self.all().next().map(|c| c.id.clone());
+            self.active = next;
+        }
     }
 
     /// An id no saved connection uses yet, like `ollama-2`.
@@ -384,6 +470,7 @@ mod tests {
         keys.set("claude-1", "sk-secreta-123").unwrap();
         let settings = AssistantSettings {
             connections: vec![claude()],
+            accounts: vec![Connection::account(Program::ClaudeCode)],
             active: Some("claude-1".into()),
         };
         settings.save(&path).unwrap();
@@ -416,6 +503,28 @@ mod tests {
         assert_eq!(AssistantSettings::load(&bad), AssistantSettings::default());
         std::fs::write(&bad, [0xff, 0xfe, 0x00]).unwrap();
         assert_eq!(AssistantSettings::load(&bad), AssistantSettings::default());
+    }
+
+    #[test]
+    fn an_older_studio_still_reads_the_other_connections() {
+        let mut settings = AssistantSettings {
+            connections: vec![claude()],
+            ..Default::default()
+        };
+        settings.use_account(Program::Codex);
+        settings.use_account(Program::ClaudeCode);
+        settings.use_account(Program::ClaudeCode);
+        assert_eq!(settings.accounts.len(), 2);
+        assert_eq!(
+            settings.active_connection().unwrap().preset,
+            Preset::ClaudeCode
+        );
+        let saved = serde_json::to_value(&settings).unwrap();
+        assert_eq!(saved["connections"].as_array().unwrap().len(), 1);
+        assert_eq!(saved["connections"][0]["preset"], "Claude");
+
+        settings.remove("account-claude-code");
+        assert_eq!(settings.active.as_deref(), Some("account-codex"));
     }
 
     #[test]

@@ -2,14 +2,15 @@
 //! asks for on the open scene (one undo group per reply) and keeps the conversation.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::sync::Arc;
 use std::thread;
 
 use motor_agent::{
-    run_turn, AgentError, AgentEvent, ErrorKind, Profile, ProviderKind, RetryPolicy, ToolHost,
-    ToolOutcome, Turn, TurnEnd, CANCELLED_TEXT,
+    run_program_turn, run_turn, AgentError, AgentEvent, ErrorKind, Profile, Program, ProgramTurn,
+    ProviderKind, RetryPolicy, ToolHost, ToolOutcome, Turn, TurnEnd, CANCELLED_TEXT,
 };
 use motor_core::World;
 use motor_tools::{tool_defs, ToolSet};
@@ -18,7 +19,7 @@ use serde_json::Value;
 use super::host::{execute_tool, StudioTools};
 use super::lines::{action_line, ActionLine};
 use super::prompt::{system_prompt, SCENE_CHANGED_NOTE};
-use super::settings::Connection;
+use super::settings::{Connection, AUTOMATIC};
 use crate::edit::{EditSession, StepTag};
 use crate::i18n::{lang, tf, Tr};
 
@@ -58,6 +59,8 @@ pub struct AssistantReply {
     pub notice: Option<String>,
     /// Technical details for "Copiar detalles" (never the key).
     pub details: Option<String>,
+    /// The next step is in the Agents tab.
+    pub fix_in_agents: bool,
     pub done: bool,
 }
 
@@ -112,6 +115,8 @@ struct Running {
     new_progress: bool,
     /// Whether this connection takes images; tool images are dropped when it doesn't.
     images: bool,
+    /// Set when the reply runs through the person's own program.
+    program: Option<Program>,
 }
 
 /// The assistant's state for one Studio window.
@@ -129,6 +134,20 @@ pub struct Assistant {
     status: Option<String>,
     next_tag: StepTag,
     system: String,
+    /// The name of this conversation in the person's program, once it has one.
+    session: Option<String>,
+    /// Where the person's programs run: a folder of Studio's own, with nothing of theirs.
+    program_dir: PathBuf,
+    /// A program that stopped working for a reason the Agents tab can fix.
+    account_problem: Option<(Program, ErrorKind)>,
+}
+
+fn default_program_dir() -> PathBuf {
+    // Tests never touch the person's real folders.
+    let base = dirs::data_local_dir().filter(|_| !cfg!(test));
+    base.unwrap_or_else(std::env::temp_dir)
+        .join("OrbitEngine")
+        .join("assistant")
 }
 
 impl Default for Assistant {
@@ -149,7 +168,15 @@ impl Assistant {
             status: None,
             next_tag: 1,
             system: system_prompt(),
+            session: None,
+            program_dir: default_program_dir(),
+            account_problem: None,
         }
+    }
+
+    /// What went wrong with an account since the last call, for the Agents tab.
+    pub fn take_account_problem(&mut self) -> Option<(Program, ErrorKind)> {
+        self.account_problem.take()
     }
 
     pub fn chat(&self) -> &[ChatItem] {
@@ -227,6 +254,10 @@ impl Assistant {
         let tools = tool_defs(ToolSet::Assistant {
             images: conn.images,
         });
+        let program = conn.preset.program();
+        let exe = Some(PathBuf::from(conn.base_url.trim())).filter(|p| p.is_absolute());
+        let session_name = self.session.clone();
+        let program_dir = self.program_dir.clone();
         let system = self.system.clone();
         let history = self.history.clone();
         let profile = self
@@ -239,6 +270,26 @@ impl Assistant {
             .name("orbit-engine-assistant".into())
             .spawn(move || {
                 let mut host = ChannelHost { tx: tx.clone() };
+                let events = tx.clone();
+                let mut on_event = |e| {
+                    let _ = events.send(Msg::Event(e));
+                };
+                if let Some(program) = program {
+                    let model = endpoint.model.as_str();
+                    let turn = ProgramTurn {
+                        program,
+                        exe,
+                        model: if model == AUTOMATIC { "" } else { model },
+                        system: &system,
+                        tools: &tools,
+                        history: &history,
+                        session: session_name,
+                        dir: &program_dir,
+                    };
+                    let end = run_program_turn(turn, &mut host, &mut on_event, &flag);
+                    let _ = tx.send(Msg::End(end, profile));
+                    return;
+                }
                 let turn = Turn {
                     endpoint: &endpoint,
                     system: &system,
@@ -247,15 +298,7 @@ impl Assistant {
                     profile,
                     retry: RetryPolicy::default(),
                 };
-                let events = tx.clone();
-                let (end, profile) = run_turn(
-                    turn,
-                    &mut host,
-                    &mut |e| {
-                        let _ = events.send(Msg::Event(e));
-                    },
-                    &flag,
-                );
+                let (end, profile) = run_turn(turn, &mut host, &mut on_event, &flag);
                 let _ = tx.send(Msg::End(end, profile));
             });
         self.running = Some(Running {
@@ -269,6 +312,7 @@ impl Assistant {
             needs_break: false,
             new_progress: true,
             images: conn.images,
+            program,
         });
         self.status = Some(THINKING.get().to_string());
         if spawned.is_err() {
@@ -321,7 +365,7 @@ impl Assistant {
             if let Msg::Event(event) = msg {
                 if matches!(
                     event,
-                    AgentEvent::Committed(_) | AgentEvent::ToolUsed { .. }
+                    AgentEvent::Committed(_) | AgentEvent::ToolUsed { .. } | AgentEvent::Session(_)
                 ) {
                     self.on_event(event, session);
                 }
@@ -335,6 +379,7 @@ impl Assistant {
         self.stop(session);
         self.chat.clear();
         self.history.clear();
+        self.session = None;
         self.last_seen = None;
         self.status = None;
     }
@@ -414,6 +459,7 @@ impl Assistant {
                 running.new_progress = true;
                 self.last_seen = Some(session.world().clone());
             }
+            AgentEvent::Session(name) => self.session = Some(name),
             AgentEvent::Retrying { wait, error } => {
                 self.status = Some(retry_status(&error, wait));
             }
@@ -453,11 +499,25 @@ impl Assistant {
             self.last_seen = Some(session.world().clone());
         }
         self.status = None;
+        let fix_in_agents = match (&end, running.program) {
+            (TurnEnd::Failed(err), Some(program)) => {
+                let fixable = matches!(
+                    err.kind,
+                    ErrorKind::ProgramMissing | ErrorKind::SignedOut | ErrorKind::ProgramTooOld
+                );
+                if fixable {
+                    self.account_problem = Some((program, err.kind));
+                }
+                fixable
+            }
+            _ => false,
+        };
         if let Some(reply) = self.reply_mut() {
             reply.done = true;
             reply.changed_scene = changed;
             reply.notice = notice;
             reply.details = details;
+            reply.fix_in_agents = fix_in_agents;
         }
     }
 }
@@ -489,7 +549,7 @@ mod tests {
     use crate::assistant::prompt::{system_prompt, SCENE_CHANGED_NOTE};
     use crate::assistant::settings::{Connection, Preset};
     use crate::edit::EditSession;
-    use motor_agent::testing::{FakeResponse, FakeServer};
+    use motor_agent::testing::{FakeProgram, FakeResponse, FakeServer};
     use motor_agent::ToolOutcome;
     use motor_core::feedback::PIN_FEEDBACK_FILE;
     use motor_core::{parse_dsl, serialize_dsl};
@@ -979,6 +1039,145 @@ mod tests {
         wait_idle(&mut a, &mut s, &mut tools);
         let messages = request_messages(&server, 1);
         assert_eq!(messages.last().unwrap()["content"], "Otra cosa");
+    }
+
+    // --- Through the person's own program -----------------------------------------------------
+
+    const INIT: &str = r#"out {"type":"system","subtype":"init","tools":["mcp__orbit__apply_patch"],"mcp_servers":[{"name":"orbit"}]}"#;
+
+    fn says(words: &str) -> String {
+        let event = json!({"type": "stream_event", "session_id": "s1", "event":
+            {"type": "content_block_delta", "delta": {"type": "text_delta", "text": words}}});
+        format!("out {event}")
+    }
+
+    fn patches(id: u32, patch: &str) -> String {
+        let call = json!({"jsonrpc": "2.0", "id": id, "method": "tools/call",
+            "params": {"name": "apply_patch", "arguments": {"patch_str": patch}}});
+        format!("rpc ok {call}")
+    }
+
+    fn done() -> String {
+        r#"out {"type":"result","is_error":false,"session_id":"s1","result":""}"#.into()
+    }
+
+    fn account(fake: &FakeProgram) -> (Assistant, Connection) {
+        let mut conn = Connection::account(Program::ClaudeCode);
+        conn.base_url = fake.exe().display().to_string();
+        let mut a = Assistant::new();
+        a.program_dir = fake.work_dir();
+        (a, conn)
+    }
+
+    #[test]
+    fn an_account_reply_edits_the_open_scene_as_one_undo_step() {
+        let script = [
+            "stdin",
+            INIT,
+            &patches(1, "e enemy @rect(1,1) at(3,0)"),
+            &patches(2, "p enemy at(4,0)"),
+            &says("Listo."),
+            &done(),
+        ]
+        .join("\n");
+        let fake = FakeProgram::new("studio-reply")
+            .script("turn", &script)
+            .script("turn2", &["stdin", INIT, &says("Sí."), &done()].join("\n"));
+        let (mut a, conn) = account(&fake);
+        let mut s = session();
+        let mut tools = FakeTools::new("account-reply");
+        // Not saved anywhere: the program works on what is open.
+        s.apply("e box @rect(1,1) at(6,0)").unwrap();
+        a.send("Agrega un enemigo", &conn, None, &mut s).unwrap();
+        assert!(s.is_grouping());
+        wait_idle(&mut a, &mut s, &mut tools);
+
+        let r = last_reply(&a).clone();
+        assert!(r.done && r.changed_scene && r.notice.is_none(), "{r:?}");
+        assert_eq!(r.text, "Listo.");
+        assert_eq!(r.actions.len(), 2);
+        assert_eq!(r.actions[0].text, "Cambió la escena: enemy");
+        assert!(has(&s, "enemy") && has(&s, "box"));
+
+        // Same conversation, by its name in the program, with the note about manual edits.
+        assert!(a.undo_reply(r.tag, &mut s));
+        assert!(!has(&s, "enemy") && has(&s, "box"));
+        a.send("¿Sigues?", &conn, None, &mut s).unwrap();
+        wait_idle(&mut a, &mut s, &mut tools);
+        let log = fake.log();
+        let second = log.split("args: ").nth(2).unwrap();
+        assert!(second.contains("--resume|s1"), "{second}");
+        assert!(second.contains(SCENE_CHANGED_NOTE), "{second}");
+        assert!(!second.contains("Agrega un enemigo"), "{second}");
+
+        a.new_conversation(&mut s);
+        a.send("Hola", &conn, None, &mut s).unwrap();
+        wait_idle(&mut a, &mut s, &mut tools);
+        let log = fake.log();
+        let third = log.split("args: ").nth(3).unwrap();
+        assert!(!third.contains("--resume"), "{third}");
+    }
+
+    #[test]
+    fn stopping_an_account_reply_keeps_what_it_did_and_leaves_nothing_running() {
+        let script = [
+            "stdin",
+            "linger",
+            INIT,
+            &patches(1, "e enemy @rect(1,1) at(3,0)"),
+            &says("Sigo"),
+            "sleep 60000",
+        ]
+        .join("\n");
+        let fake = FakeProgram::new("studio-stop").script("turn", &script);
+        let (mut a, conn) = account(&fake);
+        let mut s = session();
+        let mut tools = FakeTools::new("account-stop");
+        a.send("Agrega un enemigo", &conn, None, &mut s).unwrap();
+        let start = Instant::now();
+        while !matches!(a.chat().last(), Some(ChatItem::Assistant(r)) if !r.text.is_empty()) {
+            assert!(start.elapsed() < Duration::from_secs(10), "no words");
+            a.pump(&mut s, &mut tools);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let stopping = Instant::now();
+        a.stop(&mut s);
+        assert!(
+            stopping.elapsed() < Duration::from_millis(100),
+            "Studio never waits"
+        );
+        assert!(!a.is_busy() && !s.is_grouping());
+        assert!(has(&s, "enemy"));
+        std::thread::sleep(Duration::from_millis(400));
+        assert!(!fake.left_something_running());
+        assert!(s.undo());
+        assert!(!has(&s, "enemy"));
+    }
+
+    #[test]
+    fn a_signed_out_account_says_where_to_fix_it() {
+        let script = [
+            "stdin",
+            INIT,
+            r#"out {"type":"assistant","error":"authentication_failed","message":{"content":[{"type":"text","text":"Login expired"}]}}"#,
+            r#"out {"type":"result","is_error":true,"result":"Login expired"}"#,
+        ]
+        .join("\n");
+        let fake = FakeProgram::new("studio-signed-out").script("turn", &script);
+        let (mut a, conn) = account(&fake);
+        let mut s = session();
+        let mut tools = FakeTools::new("account-signed-out");
+        a.send("Hola", &conn, None, &mut s).unwrap();
+        wait_idle(&mut a, &mut s, &mut tools);
+        let r = last_reply(&a);
+        assert_eq!(
+            r.notice.as_deref(),
+            Some("Tu sesión de Claude Code terminó. Abre Agentes e inicia sesión otra vez.")
+        );
+        assert!(r.fix_in_agents);
+        let problem = Some((Program::ClaudeCode, ErrorKind::SignedOut));
+        assert_eq!(a.take_account_problem(), problem);
+        assert_eq!(a.take_account_problem(), None);
     }
 
     #[test]

@@ -1035,6 +1035,9 @@ impl StudioState {
         if self.agents_tab.poll(&mut self.ai_settings, &mut self.keys) {
             self.save_ai_settings();
         }
+        if let Some((program, kind)) = self.assistant.take_account_problem() {
+            self.agents_tab.accounts.problem(program, kind);
+        }
 
         self.toolbar(ctx);
         if self.reload_prompt && !self.assistant.is_busy() {
@@ -1725,6 +1728,10 @@ impl ApplicationHandler for StudioApp {
             }
             _ => {}
         }
+    }
+
+    fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
+        motor_agent::stop_all_programs();
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {

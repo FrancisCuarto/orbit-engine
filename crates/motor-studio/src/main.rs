@@ -1,6 +1,7 @@
 // No console window behind Studio on Windows.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod accounts;
 mod agents_tab;
 mod app;
 mod asset_library;

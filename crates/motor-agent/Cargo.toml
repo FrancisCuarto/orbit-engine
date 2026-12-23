@@ -17,6 +17,10 @@ thiserror.workspace = true
 ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "platform-verifier", "gzip"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 
+[target.'cfg(unix)'.dependencies]
+# Ends a program together with everything it started.
+libc = "0.2"
+
 [dev-dependencies]
 # Turns on `test-support` for this crate's own integration tests.
 motor-agent = { path = ".", features = ["test-support"] }

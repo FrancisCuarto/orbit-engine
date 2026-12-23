@@ -63,7 +63,7 @@ impl PanelState {
         let Some((id, model)) = self.pending_switch.take() else {
             return false;
         };
-        let Some(conn) = settings.connections.iter_mut().find(|c| c.id == id) else {
+        let Some(conn) = settings.find_mut(&id) else {
             return false;
         };
         conn.model = model;
@@ -115,7 +115,7 @@ impl PanelState {
 /// system without a keychain can still use them.
 fn saved_key(conn: &Connection, keys: &dyn KeyStore) -> Result<Option<String>, String> {
     match conn.preset {
-        Preset::Ollama | Preset::LmStudio => Ok(None),
+        Preset::Ollama | Preset::LmStudio | Preset::ClaudeCode | Preset::Codex => Ok(None),
         Preset::Custom => Ok(keys.get(&conn.id).unwrap_or_default()),
         _ => keys.get(&conn.id).map_err(|_| {
             t(
@@ -138,7 +138,7 @@ pub fn ui_panel(
 ) -> PanelAction {
     let Some(conn) = settings
         .active_connection()
-        .or_else(|| settings.connections.first())
+        .or_else(|| settings.all().next())
         .cloned()
     else {
         ui.label(t(
@@ -161,7 +161,7 @@ pub fn ui_panel(
                 egui::ComboBox::from_id_salt("assistant_ai")
                     .selected_text(conn.label.as_str())
                     .show_ui(ui, |ui| {
-                        for other in &settings.connections {
+                        for other in settings.all() {
                             if ui
                                 .selectable_label(other.id == conn.id, other.label.as_str())
                                 .clicked()
@@ -175,18 +175,20 @@ pub fn ui_panel(
             ui.horizontal(|ui| {
                 ui.label(t("Model:", "Modelo:"));
                 egui::ComboBox::from_id_salt("assistant_model")
-                    .selected_text(conn.model.as_str())
+                    .selected_text(conn.model_label(&conn.model))
                     .show_ui(ui, |ui| {
-                        for model in models.get(&conn.id).into_iter().flatten() {
+                        let known = models.get(&conn.id).into_iter().flatten();
+                        let account = conn.preset.account_models();
+                        for model in account.iter().copied().chain(known.map(String::as_str)) {
                             if ui
-                                .selectable_label(*model == conn.model, model.as_str())
+                                .selectable_label(model == conn.model, conn.model_label(model))
                                 .clicked()
-                                && *model != conn.model
+                                && model != conn.model
                             {
-                                wanted = Some((conn.id.clone(), model.clone()));
+                                wanted = Some((conn.id.clone(), model.to_string()));
                             }
                         }
-                        if !models.contains_key(&conn.id) {
+                        if account.is_empty() && !models.contains_key(&conn.id) {
                             ui.weak(t(
                                 "Press Test in Agents to see the list.",
                                 "Pulsa Probar en Agentes para ver la lista.",
@@ -283,6 +285,11 @@ pub fn ui_panel(
                             if reply_ui(ui, reply, latest == Some(reply.tag)) {
                                 undo = Some(reply.tag);
                             }
+                            if reply.fix_in_agents
+                                && ui.button(t("Open Agents", "Abrir Agentes")).clicked()
+                            {
+                                action = PanelAction::OpenAgents;
+                            }
                         }
                     }
                     ui.add_space(8.0);
@@ -377,6 +384,7 @@ pub(crate) mod tests {
             session: EditSession::new(World::default()),
             settings: AssistantSettings {
                 connections: vec![a, b],
+                accounts: vec![],
                 active: Some("a".to_string()),
             },
             keys: MemoryKeys::default(),

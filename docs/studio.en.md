@@ -433,12 +433,41 @@ patrol", "can this level be won?". The AI **can only touch your game**: the open
 images (look at them, not make them), testing the level and looking at the view. It cannot open or save
 files, or use your computer. **Saving is always up to you.**
 
-### Connect an AI
+### Use your account, without keys
+
+If you already pay for a Claude or ChatGPT plan, you can use it in Studio without copying any key. Studio
+works with each one's official program, installed on your computer:
+
+| Account | Program |
+| --- | --- |
+| Claude | **Claude Code**, by Anthropic |
+| ChatGPT | **Codex**, by OpenAI (preview) |
+
+Open the **Agents** tab. Under **Use your account**, each program tells you how it stands and what is missing:
+
+| What you see | What to do |
+| --- | --- |
+| "… is not installed on this computer." | Copy the line shown, paste it in a terminal and press **Check again**. Studio installs nothing by itself. |
+| "It is installed. You only have to sign in…" | Press **Sign in**: the maker's page opens in your browser. Finish there and come back to Studio. |
+| "Ready" | Press **Use …**. You can now open the **Assistant**. |
+| "Your session ended." | Press **Sign in again**. |
+| "Your … is too old for Studio." | Copy the line shown, paste it in a terminal and press **Check again**. |
+
+What you ask for counts towards your plan's limits. If your program is set up with a key or with a company
+service, it is charged there, and Studio tells you.
+
+Studio never sees your password or your session: the program keeps them. **Stop using it** removes it from
+the assistant but does not sign you out of the program.
+
+While it works for Studio, the program **only gets Orbit Engine's tools**: it cannot use the terminal, your
+files or the internet, and it does not load your other settings, plugins or MCP servers.
+
+### Connect an AI with a key or a local model
 
 Studio uses **your own account** with the service you choose. The service charges for its use at its own
 prices (Studio charges nothing on top); models that run on your computer cost nothing.
 
-1. Open the **Agents** tab and press **Add connection**.
+1. Open the **Agents** tab and, under **Other ways**, press **Add connection**.
 2. Choose the **service**:
 
    | Service | What you need |
@@ -465,8 +494,9 @@ Studio tells you and the key only lasts while it is open.
 
 ### What is sent
 
-Your messages, the scene's text and captures of the view go to the provider you choose. Nothing else leaves
-your computer. With Ollama or LM Studio on your computer, nothing leaves it at all.
+Your messages, the scene's text and captures of the view go to the provider you choose. Nothing else
+from your game leaves your computer. Claude Code and Codex also send what they always send, such as your
+account's details. Claude Code keeps its conversations on your computer, including those with Studio. With Ollama or LM Studio on your computer, nothing leaves it at all.
 
 ### Ask for changes
 
@@ -505,6 +535,10 @@ when you ask ("read my notes") and does not delete them.
 | "That model is not available for your key." | Choose another model. |
 | "That model cannot edit the scene." | Choose another model: that one cannot use tools. |
 | "The conversation is too long." | Press **New conversation**. |
+| "You reached your plan's limit…" | Wait the time shown, or choose another AI. |
+| "Your … session ended…" | Press **Open Agents** and sign in again. |
+| "… is not installed…" or "Your … is too old…" | Press **Open Agents** and follow the step shown. |
+| "… closed before finishing." | Ask again. What it already changed stays, and you can undo it. |
 | "The AI did not want to do this." | Ask in another way. |
 | "I took many steps in a row and stopped…" | Check what it did and tell it to go on. |
 
