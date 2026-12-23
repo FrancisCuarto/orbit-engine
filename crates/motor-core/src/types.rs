@@ -329,6 +329,85 @@ pub struct InputBinding {
     pub keys: Vec<String>,
 }
 
+/// A `cam` line: one of the game's cameras. The first one is active when the scene starts.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Cam {
+    pub id: String,
+    pub aim: CamAim,
+    /// Vertical field of view in degrees (3D).
+    pub fov: f32,
+    /// 2D zoom: 1 shows 10 units of height.
+    pub zoom: f32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum CamAim {
+    Follow(CamFollow),
+    Fixed { at: Vec3, look: CamLook },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CamFollow {
+    pub target: String,
+    pub dist: f32,
+    pub height: f32,
+    pub yaw: i32,
+    pub pitch: i32,
+    pub smooth: f32,
+    pub bounds: Option<(Vec2, Vec2)>,
+    pub deadzone: Vec2,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum CamLook {
+    Point(Vec3),
+    Entity(String),
+}
+
+impl CamFollow {
+    pub const DEFAULT_DIST: f32 = 8.0;
+    pub const DEFAULT_HEIGHT: f32 = 1.0;
+    pub const DEFAULT_YAW: i32 = 0;
+    pub const DEFAULT_PITCH: i32 = -20;
+    pub const DEFAULT_SMOOTH: f32 = 0.15;
+
+    pub fn new(target: &str) -> Self {
+        Self {
+            target: target.to_string(),
+            dist: Self::DEFAULT_DIST,
+            height: Self::DEFAULT_HEIGHT,
+            yaw: Self::DEFAULT_YAW,
+            pitch: Self::DEFAULT_PITCH,
+            smooth: Self::DEFAULT_SMOOTH,
+            bounds: None,
+            deadzone: Vec2::ZERO,
+        }
+    }
+}
+
+impl Cam {
+    pub const DEFAULT_FOV: f32 = 45.0;
+    pub const DEFAULT_ZOOM: f32 = 1.0;
+
+    pub fn follow(id: &str, target: &str) -> Self {
+        Self {
+            id: id.to_string(),
+            aim: CamAim::Follow(CamFollow::new(target)),
+            fov: Self::DEFAULT_FOV,
+            zoom: Self::DEFAULT_ZOOM,
+        }
+    }
+
+    pub fn fixed(id: &str, at: Vec3, look: CamLook) -> Self {
+        Self {
+            id: id.to_string(),
+            aim: CamAim::Fixed { at, look },
+            fov: Self::DEFAULT_FOV,
+            zoom: Self::DEFAULT_ZOOM,
+        }
+    }
+}
+
 /// Player input sampled once per tick: the input actions held down (`left`, `jump`, `dash`…).
 /// Not part of the DSL; set by Studio or `simulate`. Ordered, so runs replay the same.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -554,6 +633,9 @@ pub struct LogicState {
     /// Save slot requested by a `load` action this tick (the last one wins).
     #[serde(default)]
     pub load: Option<String>,
+    /// Active camera id (`None` = the scene's first camera).
+    #[serde(default)]
+    pub camera: Option<String>,
 }
 
 /// A pending `goto(<scene>[ at=<id>])`.
@@ -579,6 +661,9 @@ pub struct World {
     /// their default keys.
     #[serde(default)]
     pub inputs: Vec<InputBinding>,
+    /// `cam` lines (the game's cameras), in declaration order. The first is active at start.
+    #[serde(default)]
+    pub cams: Vec<Cam>,
     pub entities: Vec<Entity>,
     pub tick: u64,
     pub events: Vec<SimEvent>,
@@ -618,6 +703,10 @@ impl World {
 
     pub fn var(&self, name: &str) -> Option<&Var> {
         self.vars.iter().find(|v| v.name == name)
+    }
+
+    pub fn cam(&self, id: &str) -> Option<&Cam> {
+        self.cams.iter().find(|c| c.id == id)
     }
 
     pub fn element(&self, name: &str) -> Option<&ElementDef> {

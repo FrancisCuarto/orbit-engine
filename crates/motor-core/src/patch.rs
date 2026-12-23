@@ -1,3 +1,4 @@
+use crate::camera::{apply_cam, parse_cam_tokens, validate_cams};
 use crate::dsl::{
     apply_look_token, parse_def_tokens, parse_entity_tokens, parse_f32, parse_hex_color, parse_pos,
     parse_scene_tokens, parse_vec3, strip_func, tokenize_line,
@@ -22,6 +23,7 @@ use crate::types::{ElementDef, Library, Rule, World};
 /// - `var <name>=<n> [max=<n>]` / `var <name> none` (set or remove a scene variable)
 /// - `input <action>=<key>,<key>…` / `input <action>=` (set an action's keys; with no keys,
 ///   remove a custom action or reset a built-in one)
+/// - `cam <id> ...` / `cam <id> none` (set or remove a game camera)
 /// - `scene <name> [mode=2d|3d] [bg=#rrggbb]` (update scene config)
 /// - `on <event> -> <action>[, <action>…]` / `on <event> -> none` (set/remove a rule)
 pub fn apply_patch(world: &mut World, patch: &str) -> Result<String, MotorError> {
@@ -40,6 +42,7 @@ fn apply_patch_in_place(world: &mut World, patch: &str) -> Result<String, MotorE
     let mut defs: usize = 0;
     let mut vars: usize = 0;
     let mut inputs: usize = 0;
+    let mut cams: usize = 0;
 
     for (idx, raw_line) in patch.lines().enumerate() {
         let line_num = idx + 1;
@@ -105,6 +108,18 @@ fn apply_patch_in_place(world: &mut World, patch: &str) -> Result<String, MotorE
                     msg,
                 })?;
                 inputs += 1;
+            }
+            "cam" => {
+                let line =
+                    parse_cam_tokens(&tokens[1..]).map_err(|msg| MotorError::InvalidPatch {
+                        line: line_num,
+                        msg,
+                    })?;
+                apply_cam(world, line).map_err(|msg| MotorError::InvalidPatch {
+                    line: line_num,
+                    msg,
+                })?;
+                cams += 1;
             }
             "def" => {
                 let def =
@@ -180,6 +195,7 @@ fn apply_patch_in_place(world: &mut World, patch: &str) -> Result<String, MotorE
         }
     }
 
+    validate_cams(world).map_err(MotorError::RuleError)?;
     validate_rules(world).map_err(MotorError::RuleError)?;
 
     let mut summary = Vec::new();
@@ -206,6 +222,9 @@ fn apply_patch_in_place(world: &mut World, patch: &str) -> Result<String, MotorE
     }
     if inputs > 0 {
         summary.push(format!("inputs:{inputs}"));
+    }
+    if cams > 0 {
+        summary.push(format!("cams:{cams}"));
     }
 
     if summary.is_empty() {

@@ -3,6 +3,7 @@ use std::collections::HashSet;
 use glam::{Vec2, Vec3};
 
 use crate::assets::{validate_asset_path, validate_model_path};
+use crate::camera::{format_cam, parse_cam_tokens, validate_cams, CamLine};
 use crate::element::{override_tokens, validate_element_name};
 use crate::error::MotorError;
 use crate::input::{format_input, parse_input_tokens};
@@ -98,6 +99,26 @@ pub fn parse_dsl_with(
                 }
                 world.inputs.push(binding);
             }
+            "cam" => {
+                let line =
+                    parse_cam_tokens(&tokens[1..]).map_err(|msg| MotorError::ParseError {
+                        line: line_num,
+                        msg,
+                    })?;
+                let CamLine::Set(cam) = line else {
+                    return Err(MotorError::ParseError {
+                        line: line_num,
+                        msg: "'cam <id> none' only works in patches".to_string(),
+                    });
+                };
+                if world.cam(&cam.id).is_some() {
+                    return Err(MotorError::ParseError {
+                        line: line_num,
+                        msg: format!("camera '{}' declared twice", cam.id),
+                    });
+                }
+                world.cams.push(cam);
+            }
             "use" => {
                 if seen_local {
                     return Err(MotorError::ParseError {
@@ -160,13 +181,14 @@ pub fn parse_dsl_with(
                 return Err(MotorError::ParseError {
                     line: line_num,
                     msg: format!(
-                        "unexpected keyword '{other}', expected 'scene', 'use', 'var', 'input', 'def', 'e' or 'on'"
+                        "unexpected keyword '{other}', expected 'scene', 'use', 'var', 'input', 'cam', 'def', 'e' or 'on'"
                     ),
                 });
             }
         }
     }
 
+    validate_cams(&world).map_err(MotorError::RuleError)?;
     validate_rules(&world).map_err(MotorError::RuleError)?;
     Ok(world)
 }
@@ -242,6 +264,7 @@ fn serialize(world: &World, filter: Option<&str>, view: bool) -> String {
     if filter.is_none() {
         lines.extend(world.vars.iter().map(format_var));
         lines.extend(world.inputs.iter().map(format_input));
+        lines.extend(world.cams.iter().map(format_cam));
     }
 
     let entities: Vec<&Entity> = world

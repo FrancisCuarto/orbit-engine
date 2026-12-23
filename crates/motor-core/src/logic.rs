@@ -168,7 +168,7 @@ fn parse_selector(s: &str) -> Result<Selector, String> {
     }
 }
 
-fn plain_id(s: &str) -> Result<String, String> {
+pub(crate) fn plain_id(s: &str) -> Result<String, String> {
     if s.is_empty() || s.contains(['(', ')', ',']) || s.starts_with(['+', '-', '@', '#', ':']) {
         return Err(format!("invalid id '{s}'"));
     }
