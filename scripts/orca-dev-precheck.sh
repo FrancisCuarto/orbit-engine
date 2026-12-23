@@ -11,4 +11,4 @@ n=$(gh pr list -R $repo --author "@me" --label auto --label necesita-humano --st
 busy=$(gh pr list -R $repo --author "@me" --label auto --state open --json updatedAt \
   --jq "[.[] | select((.updatedAt | fromdateiso8601) > (now - 5400))] | length")
 [ "$busy" -eq 0 ] || { echo "A run is still working on its PR"; exit 1; }
-git show origin/develop:scripts/orca-quota.sh | bash -s -- 50
+git show origin/develop:scripts/orca-quota.sh | bash -s -- 25
