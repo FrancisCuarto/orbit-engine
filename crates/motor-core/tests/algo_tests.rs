@@ -1084,3 +1084,326 @@ mod astar_grid {
         }
     }
 }
+
+// Ported from tests/core/math/test_astar.cpp, plus tests for what it doesn't cover.
+mod astar {
+    use glam::{vec3, Vec3};
+    use motor_core::algo::{astar::AStar, rng::Rng};
+
+    const A: u32 = 0;
+    const B: u32 = 1;
+    const C: u32 = 2;
+    const X: u32 = 3;
+
+    fn abcx() -> AStar {
+        let mut g = AStar::default();
+        g.add_point(A, Vec3::ZERO, 1.0);
+        g.add_point(B, Vec3::X, 1.0);
+        g.add_point(C, Vec3::Y, 1.0);
+        g.add_point(X, Vec3::Z, 1.0);
+        for (a, b) in [(A, B), (A, C), (B, C), (X, A)] {
+            assert!(g.connect(a, b, true));
+        }
+        g
+    }
+
+    fn abcx_cost(from: u32, to: u32) -> f32 {
+        if (from, to) == (A, C) {
+            1000.0
+        } else {
+            100.0
+        }
+    }
+
+    fn connections(g: &AStar, id: u32) -> Vec<u32> {
+        g.point(id).unwrap().connections().collect()
+    }
+
+    fn positions(g: &AStar, path: Option<Vec<u32>>) -> Option<Vec<Vec3>> {
+        let path = path?;
+        Some(
+            path.iter()
+                .map(|&id| g.point(id).unwrap().position)
+                .collect(),
+        )
+    }
+
+    /// Two different numbers in `0..5`, as Godot's random tests pick them.
+    fn random_pair(rng: &mut Rng) -> (u32, u32) {
+        let (u, v) = (rng.randi() % 5, rng.randi() % 4);
+        (u, if u == v { 4 } else { v })
+    }
+
+    #[test]
+    fn abc_path() {
+        let path = abcx().find_path_with_cost(A, C, false, abcx_cost);
+        assert_eq!(path, Some(vec![A, B, C]));
+    }
+
+    #[test]
+    fn abcx_path() {
+        let path = abcx().find_path_with_cost(X, C, false, abcx_cost);
+        assert_eq!(path, Some(vec![X, A, B, C]));
+    }
+
+    #[test]
+    fn add_and_remove() {
+        let mut a = AStar::default();
+        a.add_point(1, vec3(0.0, 0.0, 0.0), 1.0);
+        a.add_point(2, vec3(0.0, 1.0, 0.0), 1.0);
+        a.add_point(3, vec3(1.0, 1.0, 0.0), 1.0);
+        a.add_point(4, vec3(2.0, 0.0, 0.0), 1.0);
+        a.connect(1, 2, true);
+        a.connect(1, 3, true);
+        a.connect(1, 4, false);
+
+        assert!(a.are_connected(2, 1, true));
+        assert!(a.are_connected(4, 1, true));
+        assert!(a.are_connected(2, 1, false));
+        assert!(!a.are_connected(4, 1, false));
+
+        a.disconnect(1, 2, true);
+        assert_eq!(connections(&a, 1), [3, 4]);
+        assert!(connections(&a, 2).is_empty());
+
+        a.disconnect(4, 1, false);
+        assert_eq!(connections(&a, 1), [3, 4]);
+        assert!(connections(&a, 4).is_empty());
+
+        a.disconnect(4, 1, true);
+        assert_eq!(connections(&a, 1), [3]);
+        assert!(connections(&a, 4).is_empty());
+
+        a.connect(2, 3, false);
+        assert_eq!(connections(&a, 2), [3]);
+        assert_eq!(connections(&a, 3), [1]);
+
+        a.connect(2, 3, true);
+        assert_eq!(connections(&a, 2), [3]);
+        assert_eq!(connections(&a, 3), [1, 2]);
+
+        a.disconnect(2, 3, false);
+        assert!(connections(&a, 2).is_empty());
+        assert_eq!(connections(&a, 3), [1, 2]);
+
+        a.connect(4, 3, true);
+        assert_eq!(connections(&a, 3), [1, 2, 4]);
+        assert_eq!(connections(&a, 4), [3]);
+
+        a.disconnect(3, 4, false);
+        assert_eq!(connections(&a, 3), [1, 2]);
+        assert_eq!(connections(&a, 4), [3]);
+
+        a.remove_point(3);
+        assert!(connections(&a, 1).is_empty());
+        assert!(connections(&a, 2).is_empty());
+        assert!(connections(&a, 4).is_empty());
+
+        a.add_point(0, vec3(0.0, -1.0, 0.0), 1.0);
+        a.add_point(3, vec3(2.0, 1.0, 0.0), 1.0);
+        let closest = |a: &AStar, x, y, expected| {
+            let found = a.closest_position_in_segment(vec3(x, y, 0.0)).unwrap();
+            assert!(found.abs_diff_eq(expected, 1e-5), "{found} != {expected}");
+        };
+        a.connect(2, 3, true);
+        closest(&a, 0.5, 0.5, vec3(0.5, 1.0, 0.0));
+
+        a.connect(3, 4, true);
+        a.connect(0, 3, true);
+        a.connect(1, 4, true);
+        a.disconnect(1, 4, false);
+        a.disconnect(4, 3, false);
+        a.disconnect(3, 4, false);
+        // Remaining edges: <2, 3>, <0, 3>, <1, 4> (directed).
+        closest(&a, 2.0, 0.5, vec3(1.75, 0.75, 0.0));
+        closest(&a, -1.0, 0.2, vec3(0.0, 0.0, 0.0));
+        closest(&a, 3.0, 2.0, vec3(2.0, 1.0, 0.0));
+
+        let mut rng = Rng::new(0);
+        for _ in 0..20000 {
+            let (u, v) = random_pair(&mut rng);
+            let connect = rng.randi() % 2 == 1;
+            if connect {
+                a.connect(u, v, false);
+            } else {
+                a.disconnect(u, v, false);
+            }
+            assert_eq!(a.are_connected(u, v, false), connect);
+        }
+
+        for _ in 0..20000 {
+            let mut a = AStar::default();
+            for id in 0..5 {
+                a.add_point(id, Vec3::ZERO, 1.0);
+            }
+            for _ in 0..10 {
+                let (u, v) = random_pair(&mut rng);
+                if rng.randi() % 2 == 1 {
+                    a.connect(u, v, false);
+                } else {
+                    a.disconnect(u, v, false);
+                }
+            }
+            a.remove_point(0);
+            assert!((1..5).all(|id| !a.are_connected(0, id, true)));
+        }
+    }
+
+    #[test]
+    fn path_from_disabled_point_is_empty() {
+        let (p1, p2) = (Vec3::ZERO, Vec3::Y);
+        let mut a = AStar::default();
+        a.add_point(1, p1, 1.0);
+        a.add_point(2, p2, 1.0);
+        a.connect(1, 2, true);
+
+        assert_eq!(a.find_path(1, 1, false), Some(vec![1]));
+        assert_eq!(a.find_path(1, 2, false), Some(vec![1, 2]));
+        assert_eq!(positions(&a, a.find_path(1, 1, false)), Some(vec![p1]));
+        assert_eq!(positions(&a, a.find_path(1, 2, false)), Some(vec![p1, p2]));
+
+        a.point_mut(1).unwrap().disabled = true;
+        for allow_partial in [false, true] {
+            assert_eq!(a.find_path(1, 1, allow_partial), None);
+            assert_eq!(a.find_path(1, 2, allow_partial), None);
+        }
+    }
+
+    /// 0 - 1 - 3 is the short way, 0 - 2 - 3 the long one.
+    fn two_ways() -> AStar {
+        let mut g = AStar::default();
+        g.add_point(0, Vec3::ZERO, 1.0);
+        g.add_point(1, vec3(1.0, 1.0, 0.0), 1.0);
+        g.add_point(2, vec3(1.0, -2.0, 0.0), 1.0);
+        g.add_point(3, vec3(2.0, 0.0, 0.0), 1.0);
+        for (a, b) in [(0, 1), (0, 2), (1, 3), (2, 3)] {
+            g.connect(a, b, true);
+        }
+        g
+    }
+
+    #[test]
+    fn weights_disabled_points_and_infinite_costs_change_the_way() {
+        let mut g = two_ways();
+        assert_eq!(g.find_path(0, 3, false), Some(vec![0, 1, 3]));
+
+        let filter = |from, to| {
+            if (from, to) == (1, 3) {
+                f32::INFINITY
+            } else {
+                1.0
+            }
+        };
+        let filtered = g.find_path_with_cost(0, 3, false, filter);
+        assert_eq!(filtered, Some(vec![0, 2, 3]));
+
+        g.point_mut(1).unwrap().weight_scale = 5.0;
+        assert_eq!(g.find_path(0, 3, false), Some(vec![0, 2, 3]));
+
+        g.point_mut(1).unwrap().weight_scale = -5.0; // counts as 0
+        assert_eq!(g.find_path(0, 3, false), Some(vec![0, 1, 3]));
+
+        g.point_mut(1).unwrap().disabled = true;
+        assert_eq!(g.find_path(0, 3, false), Some(vec![0, 2, 3]));
+    }
+
+    #[test]
+    fn partial_path_ends_at_the_closest_reachable_point() {
+        let mut g = two_ways();
+        g.point_mut(3).unwrap().disabled = true;
+        assert_eq!(g.find_path(0, 3, false), None);
+        assert_eq!(g.find_path(0, 3, true), Some(vec![0, 1]));
+        assert_eq!(g.find_path(0, 9, true), None);
+        assert_eq!(g.find_path(9, 0, true), None);
+    }
+
+    #[test]
+    fn one_way_connections_are_only_walked_forward() {
+        let mut g = AStar::default();
+        g.add_point(0, Vec3::ZERO, 1.0);
+        g.add_point(1, Vec3::X, 1.0);
+        g.connect(0, 1, false);
+        assert_eq!(g.find_path(0, 1, false), Some(vec![0, 1]));
+        assert_eq!(g.find_path(1, 0, false), None);
+        assert!(!g.connect(0, 0, true));
+        assert!(!g.connect(0, 9, true));
+        assert_eq!(connections(&g, 0), [1]);
+    }
+
+    #[test]
+    fn closest_point_skips_disabled_and_ties_go_to_the_lowest_id() {
+        let mut g = AStar::default();
+        assert_eq!(g.closest_point(Vec3::ZERO, true), None);
+        assert_eq!(g.closest_position_in_segment(Vec3::ZERO), None);
+        g.add_point(7, Vec3::X, 1.0);
+        g.add_point(4, Vec3::NEG_X, 1.0);
+        g.add_point(5, Vec3::ZERO, 1.0);
+        g.point_mut(5).unwrap().disabled = true;
+        assert_eq!(g.closest_point(Vec3::ZERO, false), Some(4));
+        assert_eq!(g.closest_point(Vec3::ZERO, true), Some(5));
+    }
+
+    #[test]
+    fn ids_are_reused_and_adding_again_keeps_connections() {
+        let mut g = abcx();
+        assert_eq!(g.available_id(), 4);
+        g.remove_point(B);
+        assert_eq!(g.available_id(), B);
+        assert_eq!(g.ids().collect::<Vec<_>>(), [A, C, X]);
+
+        g.point_mut(A).unwrap().disabled = true;
+        g.add_point(A, Vec3::ONE, 2.0);
+        let a = g.point(A).unwrap();
+        assert_eq!((a.position, a.weight_scale), (Vec3::ONE, 2.0));
+        assert!(a.disabled);
+        assert_eq!(connections(&g, A), [C, X]);
+    }
+
+    /// Paths are as short as brute-force relaxation says, on random graphs.
+    #[test]
+    fn random_paths_are_the_shortest() {
+        const N: u32 = 12;
+        let mut rng = Rng::new(7);
+        for round in 0..300 {
+            let mut g = AStar::default();
+            for id in 0..N {
+                let mut coord = || rng.randf_range(-5.0, 5.0);
+                let position = vec3(coord(), coord(), coord());
+                g.add_point(id, position, rng.randf_range(1.0, 3.0));
+                g.point_mut(id).unwrap().disabled = id != 0 && rng.randi().is_multiple_of(6);
+            }
+            for _ in 0..20 {
+                let (a, b) = (rng.randi() % N, rng.randi() % N);
+                g.connect(a, b, rng.randi().is_multiple_of(2));
+            }
+            let cost = |a: u32, b: u32| {
+                let (p, q) = (g.point(a).unwrap(), g.point(b).unwrap());
+                let open = g.are_connected(a, b, false) && !p.disabled && !q.disabled;
+                open.then(|| p.position.distance(q.position) * q.weight_scale)
+            };
+
+            let mut dist = [f32::INFINITY; N as usize];
+            dist[0] = 0.0;
+            for _ in 0..N {
+                for a in 0..N {
+                    for b in 0..N {
+                        if let Some(c) = cost(a, b) {
+                            dist[b as usize] = dist[b as usize].min(dist[a as usize] + c);
+                        }
+                    }
+                }
+            }
+
+            for to in 0..N {
+                let path = g.find_path(0, to, false);
+                let shortest = dist[to as usize];
+                assert_eq!(path.is_some(), shortest.is_finite(), "round {round}");
+                if let Some(path) = path {
+                    assert_eq!((path[0], path[path.len() - 1]), (0, to));
+                    let total: f32 = path.windows(2).map(|w| cost(w[0], w[1]).unwrap()).sum();
+                    assert!((total - shortest).abs() < 1e-3, "round {round}");
+                }
+            }
+        }
+    }
+}
