@@ -97,6 +97,8 @@ really ran when you touch rendering.
   at least 25% left and no `pausa` issue is open); `stage` and `main` always need it.
 - Conventional commit subjects: `feat(studio): …`, `fix(core): …`, `docs: …`.
 - Designs and implementation plans go in `docs/superpowers/specs/` and `docs/superpowers/plans/`.
+- What the scheduled runs do next, CI retries included, is decided by `scripts/orca-next.py`
+  (tests: `auto/tests/test_orca_next.py`).
 
 ## Agent tools (every token counts)
 
@@ -120,7 +122,9 @@ really ran when you touch rendering.
 - `third_party/godot/` is a read-only reference, pinned to a stable tag (submodule; set up
   with `bash scripts/godot-ref.sh`). The backlog is `PORTING.md`; skill `port-godot-feature`
   ports one task per run, one PR (into `develop`) per task, merged by `review-merge-pr` after
-  an independent subagent review and green CI. Label `godot-port-blocked` (open PR or issue) = needs a human; it pauses porting.
+  an independent subagent review and green CI. Label `godot-port-blocked` = needs a human: an open
+  PR only holds back the tasks that depend on it (3 waiting PRs pause porting); an open issue
+  pauses porting.
 - Port small, self-contained algorithms, never subsystems. Adapt, don't translate: no
   Object/ClassDB, Variant, signals, Ref or bindings; plain Rust types and glam. Keep it
   deterministic (no HashMap iteration order, no clocks, seeded randomness only).
