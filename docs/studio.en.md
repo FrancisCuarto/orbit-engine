@@ -453,8 +453,9 @@ Open the **Agents** tab. Under **Use your account**, each program tells you how 
 | "Your session ended." | Press **Sign in again**. |
 | "Your … is too old for Studio." | Copy the line shown, paste it in a terminal and press **Check again**. |
 
-What you ask for counts towards your plan's limits. If your program is set up with a key or with a company
-service, it is charged there, and Studio tells you.
+What you ask for counts towards your plan's limits. If your program uses a key or a company service, it is
+charged there, and Studio tells you. If that key is in Claude Code's own settings, Studio does not load it:
+sign in with your account or add the key under **Other ways**.
 
 Studio never sees your password or your session: the program keeps them. **Stop using it** removes it from
 the assistant but does not sign you out of the program.
@@ -535,7 +536,7 @@ when you ask ("read my notes") and does not delete them.
 | "That model is not available for your key." | Choose another model. |
 | "That model cannot edit the scene." | Choose another model: that one cannot use tools. |
 | "The conversation is too long." | Press **New conversation**. |
-| "You reached your plan's limit…" | Wait the time shown, or choose another AI. |
+| "You reached the limit of your … plan." | Wait the time shown, or choose another AI. |
 | "Your … session ended…" | Press **Open Agents** and sign in again. |
 | "… is not installed…" or "Your … is too old…" | Press **Open Agents** and follow the step shown. |
 | "… closed before finishing." | Ask again. What it already changed stays, and you can undo it. |

@@ -154,6 +154,15 @@ fn each_state_has_its_own_answer() {
         r#"out {"loggedIn":true,"authMethod":"api_key"}"#,
     );
     assert!(matches!(key, ProgramState::Ready { plan: None }));
+    let own = FakeProgram::new("state-own-settings")
+        .script("version", new)
+        .script(
+            "status",
+            r#"out {"loggedIn":true,"authMethod":"api_key_helper"}"#,
+        )
+        .script("restricted", "out {\"loggedIn\":false}\nexit 1");
+    let own = check_at(ClaudeCode, &own.exe());
+    assert!(matches!(own, ProgramState::OnlyInItsSettings), "{own:?}");
     let out = states(ClaudeCode, new, "out {\"loggedIn\":false}\nexit 1");
     assert!(matches!(out, ProgramState::SignedOut));
     let old = states(ClaudeCode, "out 2.1.100 (Claude Code)", "");
@@ -196,14 +205,29 @@ fn signing_in_is_the_programs_own_work_and_can_be_cancelled() {
     let started = Instant::now();
     let state = std::thread::scope(|s| {
         s.spawn(|| {
-            std::thread::sleep(Duration::from_millis(400));
+            fake.wait_until_started();
             cancel.store(true, Ordering::SeqCst);
         });
         sign_in_at(Program::ClaudeCode, &fake.exe(), &cancel)
     });
     assert!(matches!(state, ProgramState::SignedOut), "{state:?}");
-    assert!(started.elapsed() < Duration::from_secs(20));
-    assert!(!fake.left_something_running());
+    assert!(started.elapsed() < Duration::from_secs(40));
+    // What a sign-in opened may be the person's browser: it is not ours to close.
+    #[cfg(unix)]
+    assert!(fake.left_something_running());
+
+    // Nor does a finished sign-in wait for it.
+    let fake = FakeProgram::new("sign-in-browser")
+        .script("version", "out 2.1.354")
+        .script("login", "linger")
+        .script(
+            "status",
+            r#"out {"loggedIn":true,"subscriptionType":"pro"}"#,
+        );
+    let started = Instant::now();
+    let state = sign_in_at(Program::ClaudeCode, &fake.exe(), &AtomicBool::new(false));
+    assert!(matches!(state, ProgramState::Ready { .. }), "{state:?}");
+    assert!(started.elapsed() < Duration::from_secs(40));
 }
 
 // --- Claude Code -----------------------------------------------------------------------------
@@ -258,6 +282,8 @@ fn claude_streams_uses_the_open_game_and_remembers_the_session() {
         "--tools||",
         "--permission-mode|dontAsk",
         "Bearer ${ORBIT_ENGINE_BRIDGE_TOKEN}",
+        "env: CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1\n",
+        "env: ENABLE_TOOL_SEARCH=false\n",
     ] {
         assert!(log.contains(part), "missing {part}: {log}");
     }
@@ -338,6 +364,21 @@ out {{"type":"system","subtype":"init","session_id":"s1","tools":{tools},"mcp_se
         let ran = turn(&fake, Program::ClaudeCode, None, &hello());
         assert_eq!(ran.error().kind, kind, "{tools} {servers}");
         assert_eq!(ran.text(), "");
+    }
+    // Without a list there is no proof: nothing is shown and no tool runs.
+    let call = r#"rpc ok {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"apply_patch","arguments":{}}}"#;
+    let said = r#"out {"type":"assistant","session_id":"s1","message":{"content":[]}}"#;
+    let no_servers = r#"out {"type":"system","subtype":"init","tools":["mcp__orbit__get_entity"]}"#;
+    let cases = [
+        format!("stdin\n{}\n{}", claude_text("hola"), claude_done()),
+        format!("stdin\n{said}\n{call}"),
+        format!("stdin\n{no_servers}\n{}", claude_done()),
+    ];
+    for (i, script) in cases.into_iter().enumerate() {
+        let fake = FakeProgram::new(&format!("claude-unlisted-{i}")).script("turn", &script);
+        let ran = turn(&fake, Program::ClaudeCode, None, &hello());
+        assert_eq!(ran.error().kind, ErrorKind::ProgramUnsafe, "{script}");
+        assert_eq!((ran.text().as_str(), ran.calls.len()), ("", 0));
     }
     // Used without having been announced.
     let sneaky =
@@ -608,6 +649,50 @@ fn codex_errors_are_told_apart() {
 
 // --- Nothing is left behind ------------------------------------------------------------------
 
+/// On Windows only what a program that is still there started can be found.
+#[cfg(unix)]
+#[test]
+fn what_a_crashed_program_started_ends_too() {
+    let script = format!("stdin\n{INIT}\nlinger\nsleep 300\nexit 9");
+    let fake = FakeProgram::new("claude-crash").script("turn", &script);
+    let ran = turn(&fake, Program::ClaudeCode, None, &hello());
+    assert_eq!(ran.error().kind, ErrorKind::ProgramStopped);
+    fake.wait_until_started();
+    assert!(!fake.left_something_running());
+}
+
+#[test]
+fn a_program_that_stops_reading_can_still_be_stopped() {
+    let fake = FakeProgram::new("codex-deaf").script("turn", "linger\nsleep 60000");
+    let long = "a".repeat(4 * 1024 * 1024);
+    let tools = tool_defs(ToolSet::Assistant { images: false });
+    let cancel = AtomicBool::new(false);
+    let end = std::thread::scope(|s| {
+        s.spawn(|| {
+            fake.wait_until_started();
+            cancel.store(true, Ordering::SeqCst);
+        });
+        run_program_turn(
+            ProgramTurn {
+                program: Program::Codex,
+                exe: Some(fake.exe()),
+                // More than fits in the pipe, in the first message.
+                model: &long,
+                system: "s",
+                tools: &tools,
+                history: &hello(),
+                session: None,
+                dir: &fake.work_dir(),
+            },
+            &mut Host { calls: vec![] },
+            &mut |_| {},
+            &cancel,
+        )
+    });
+    assert!(matches!(end, TurnEnd::Cancelled), "{end:?}");
+    assert!(!fake.left_something_running());
+}
+
 #[test]
 fn stopping_ends_the_program_and_what_it_started_at_once() {
     let script = format!("stdin\nlinger\n{INIT}\n{}\nsleep 60000", claude_text("Voy"));
@@ -629,7 +714,7 @@ fn stopping_ends_the_program_and_what_it_started_at_once() {
         &mut Host { calls: vec![] },
         &mut |e| {
             if matches!(e, AgentEvent::Text(_)) {
-                std::thread::sleep(Duration::from_millis(100));
+                fake.wait_until_started();
                 cancel.store(true, Ordering::SeqCst);
                 stopped = Some(Instant::now());
             }

@@ -479,8 +479,9 @@ Abre la pestaña **Agentes**. En **Usa tu cuenta**, cada programa te dice cómo 
 | "Tu sesión terminó." | Pulsa **Iniciar sesión otra vez**. |
 | "Tu versión de … es muy antigua para Studio." | Copia la línea que aparece, pégala en una terminal y pulsa **Revisar otra vez**. |
 
-Lo que pidas cuenta para los límites de tu plan. Si tu programa está configurado con una clave
-o con un servicio de tu empresa, se cobra ahí, y Studio te lo avisa.
+Lo que pidas cuenta para los límites de tu plan. Si tu programa usa una clave o un
+servicio de tu empresa, se cobra ahí, y Studio te lo avisa. Si esa clave está en los ajustes de
+Claude Code, Studio no la carga: inicia sesión con tu cuenta o agrega la clave en **Otras formas**.
 
 Studio nunca ve tu contraseña ni tu sesión: las guarda el programa. **Dejar de usarlo** lo quita
 del asistente, pero no cierra tu sesión en el programa.

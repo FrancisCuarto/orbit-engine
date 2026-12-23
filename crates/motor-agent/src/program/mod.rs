@@ -10,24 +10,27 @@ mod claude;
 mod codex;
 mod process;
 
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use motor_tools::ToolDef;
 use serde_json::{json, Value};
 
 use crate::agent::{error_outcome, STEP_LIMIT_TEXT};
 use crate::{AgentError, AgentEvent, ErrorKind, ToolHost, ToolOutcome, TurnEnd, MAX_TOOL_CALLS};
-use process::{command, run, Finished, Proc};
+use process::{command, run, Finished, Proc, Reach, OUTPUT_PATIENCE};
 
 pub use process::stop_all_programs;
 
 const VERSION_LIMIT: Duration = Duration::from_secs(20);
 const STATUS_LIMIT: Duration = Duration::from_secs(30);
 const SIGN_IN_LIMIT: Duration = Duration::from_secs(15 * 60);
+/// How long a program may say nothing: before its first message, and after.
+const SILENCE_LIMITS: [Duration; 2] = [Duration::from_secs(2 * 60), Duration::from_secs(10 * 60)];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Program {
@@ -43,6 +46,9 @@ pub enum ProgramState {
         found: String,
     },
     SignedOut,
+    /// Signed in only through its own settings file (a key, a helper), which replies do not load
+    /// because it can also hold hooks and permissions.
+    OnlyInItsSettings,
     /// `plan` is the subscription, when the program says it uses one.
     Ready {
         plan: Option<String>,
@@ -163,10 +169,13 @@ fn search_dirs() -> Vec<PathBuf> {
         // Node version managers keep one folder per version; the newest goes first.
         let versions = home.join(".nvm/versions/node");
         let mut nodes: Vec<PathBuf> = std::fs::read_dir(versions)
-            .map(|entries| entries.flatten().map(|e| e.path().join("bin")).collect())
+            .map(|entries| entries.flatten().map(|e| e.path()).collect())
             .unwrap_or_default();
-        nodes.sort();
-        dirs.extend(nodes.into_iter().rev());
+        nodes.sort_by_key(|dir| {
+            let name = dir.file_name().unwrap_or_default();
+            parse_version(&name.to_string_lossy())
+        });
+        dirs.extend(nodes.into_iter().rev().map(|dir| dir.join("bin")));
     }
     dirs.extend(var("APPDATA").map(|dir| dir.join("npm")));
     dirs.extend(var("LOCALAPPDATA").into_iter().flat_map(|dir| {
@@ -190,7 +199,9 @@ fn ask_shell(program: Program) -> Option<PathBuf> {
     let question = format!("command -v {}", program.file_stem());
     let mut cmd = command(&shell);
     cmd.args(["-l", "-c", &question]);
-    let answer = run(&mut cmd, Duration::from_secs(5), &AtomicBool::new(false)).ok()??;
+    // Its profile may start things the person wants to keep, such as a key agent.
+    let limit = Duration::from_secs(5);
+    let answer = run(&mut cmd, Reach::Itself, limit, &AtomicBool::new(false)).ok()??;
     answer
         .out
         .lines()
@@ -212,7 +223,7 @@ pub fn check_at(program: Program, exe: &Path) -> ProgramState {
     let ask = |args: &[&str], limit| -> Result<Finished, AgentError> {
         let mut cmd = command(exe);
         cmd.args(args);
-        match run(&mut cmd, limit, &AtomicBool::new(false)) {
+        match run(&mut cmd, Reach::Everything, limit, &AtomicBool::new(false)) {
             Ok(Some(done)) => Ok(done),
             Ok(None) => Err(program.error(
                 ErrorKind::ProgramStopped,
@@ -243,7 +254,18 @@ pub fn check_at(program: Program, exe: &Path) -> ProgramState {
     };
     match ask(args, STATUS_LIMIT) {
         Ok(done) => match program {
-            Program::ClaudeCode => claude::state(&done),
+            Program::ClaudeCode => match claude::state(&done) {
+                // Not a plan. Ask again the way a reply runs, without its settings files.
+                ProgramState::Ready { plan: None } => {
+                    match ask(&["--restricted", "auth", "status"], STATUS_LIMIT) {
+                        Ok(done) if matches!(claude::state(&done), ProgramState::SignedOut) => {
+                            ProgramState::OnlyInItsSettings
+                        }
+                        _ => ProgramState::Ready { plan: None },
+                    }
+                }
+                state => state,
+            },
             Program::Codex => codex::state(&done),
         },
         Err(e) => ProgramState::Failed(e),
@@ -278,7 +300,7 @@ pub fn sign_in_at(program: Program, exe: &Path, cancel: &AtomicBool) -> ProgramS
         Program::Codex => cmd.arg("login"),
     };
     // Its output holds a one-time sign-in address: it is not kept, shown or logged.
-    match run(&mut cmd, SIGN_IN_LIMIT, cancel) {
+    match run(&mut cmd, Reach::Itself, SIGN_IN_LIMIT, cancel) {
         Ok(_) => check_at(program, exe),
         Err(e) => ProgramState::Failed(program.error(ErrorKind::ProgramStopped, e.to_string())),
     }
@@ -367,6 +389,9 @@ impl Said {
 /// How a program is started and what it says. One implementation per program.
 trait Driver {
     fn line(&mut self, line: &Value, on_event: &mut dyn FnMut(AgentEvent)) -> Step;
+    /// Whether it proved that it only has the game's tools. Until then none of them runs.
+    fn ready(&self) -> bool;
+    fn proc(&self) -> &Proc;
     /// Answers a [`Step::Call`].
     fn answer(&mut self, id: Value, outcome: &ToolOutcome);
     /// The program ended without saying how the reply went.
@@ -389,19 +414,23 @@ pub fn run_program_turn(
     }
     match program {
         Program::Codex => run_driver(
+            program,
             &mut |tx| codex::start(&turn, &exe, tx),
             host,
             on_event,
             cancel,
+            SILENCE_LIMITS,
         ),
         Program::ClaudeCode => {
             let session = turn.session.clone();
             let mut start = |session: Option<String>| {
                 run_driver(
+                    program,
                     &mut |tx| claude::start(&turn, &exe, session.clone(), tx),
                     host,
                     on_event,
                     cancel,
+                    SILENCE_LIMITS,
                 )
             };
             match start(session) {
@@ -416,10 +445,12 @@ pub fn run_program_turn(
 type Start<'a> = &'a mut dyn FnMut(Sender<Input>) -> Result<Box<dyn Driver>, AgentError>;
 
 fn run_driver(
+    program: Program,
     start: Start,
     host: &mut dyn ToolHost,
     on_event: &mut dyn FnMut(AgentEvent),
     cancel: &AtomicBool,
+    silence: [Duration; 2],
 ) -> TurnEnd {
     let (tx, rx) = mpsc::channel();
     let mut driver = match start(tx) {
@@ -442,25 +473,55 @@ fn run_driver(
         on_event(AgentEvent::Committed(Vec::new()));
         Some(outcome)
     };
+    let mut early_calls = VecDeque::new();
+    let (mut heard, mut limit) = (Instant::now(), silence[0]);
     loop {
         if cancel.load(Ordering::SeqCst) {
             return TurnEnd::Cancelled;
         }
-        let step = match rx.recv_timeout(Duration::from_millis(50)) {
+        let next = match early_calls.pop_front() {
+            Some(call) if driver.ready() => Ok(call),
+            Some(call) => {
+                early_calls.push_front(call);
+                rx.recv_timeout(Duration::from_millis(50))
+            }
+            None => rx.recv_timeout(Duration::from_millis(50)),
+        };
+        if next.is_err() {
+            // It ended, but something it started still holds its output.
+            if heard.elapsed() > OUTPUT_PATIENCE && driver.proc().wait(Duration::ZERO).is_some() {
+                return TurnEnd::Failed(driver.closed());
+            }
+            if heard.elapsed() > limit {
+                let what = format!("it said nothing for {} s", limit.as_secs());
+                return TurnEnd::Failed(program.error(ErrorKind::ProgramStopped, what));
+            }
+        } else {
+            heard = Instant::now();
+        }
+        let step = match next {
             Err(RecvTimeoutError::Timeout) => continue,
             Ok(Input::Closed) | Err(RecvTimeoutError::Disconnected) => {
                 return TurnEnd::Failed(driver.closed())
             }
+            Ok(call @ Input::Call { .. }) if !driver.ready() => {
+                early_calls.push_back(call);
+                continue;
+            }
             Ok(Input::Line(line)) => match serde_json::from_str::<Value>(&line) {
-                Ok(value) => driver.line(&value, on_event),
+                Ok(value) => {
+                    limit = silence[1];
+                    driver.line(&value, on_event)
+                }
                 // Programs may print a notice before their first message.
                 Err(_) => Step::Go,
             },
             Ok(Input::Call { name, input, reply }) => {
                 let outcome = use_tool(name, input, on_event);
-                let limit = outcome.is_none();
+                heard = Instant::now();
+                let too_many = outcome.is_none();
                 let _ = reply.send(outcome.unwrap_or_else(|| error_outcome(STEP_LIMIT_TEXT)));
-                if limit {
+                if too_many {
                     return TurnEnd::StepLimit;
                 }
                 continue;
@@ -470,7 +531,10 @@ fn run_driver(
             Step::Go => {}
             Step::End(end) => return end,
             Step::Call { name, input, id } => match use_tool(name, input, on_event) {
-                Some(outcome) => driver.answer(id, &outcome),
+                Some(outcome) => {
+                    driver.answer(id, &outcome);
+                    heard = Instant::now();
+                }
                 None => return TurnEnd::StepLimit,
             },
         }
@@ -479,7 +543,7 @@ fn run_driver(
 
 /// Starts `cmd` with its output going to `tx`.
 fn start_proc(program: Program, cmd: &mut Command, tx: Sender<Input>) -> Result<Proc, AgentError> {
-    Proc::start(cmd, move |line| {
+    Proc::start(cmd, Reach::Everything, move |line| {
         let _ = tx.send(line.map_or(Input::Closed, Input::Line));
     })
     .map_err(|e| {
@@ -547,5 +611,48 @@ mod tests {
     fn secrets_are_hidden_in_details() {
         let text = process::scrub("API key configured - sk-abc123 for ana@example.com ok");
         assert_eq!(text, "API key configured - [hidden] for [hidden] ok");
+        let text = process::scrub("Authorization: Bearer abc\nheader Authorization:Bearer x1 end");
+        assert_eq!(
+            text,
+            "Authorization: Bearer [hidden]\nheader Authorization:Bearer [hidden] end"
+        );
+        let token = "3fa9c07e".repeat(8);
+        assert_eq!(process::scrub(&format!("got '{token}'")), "got [hidden]");
+        let plain = "unknown option '--strict-mcp-config' in /home/ana/orbit-engine/assistant";
+        assert_eq!(process::scrub(plain), plain);
+    }
+
+    #[test]
+    fn a_program_that_says_nothing_is_ended() {
+        let fake = crate::testing::FakeProgram::new("silent").script("turn", "sleep 60000");
+        std::fs::create_dir_all(fake.work_dir()).unwrap();
+        let turn = ProgramTurn {
+            program: Program::Codex,
+            exe: None,
+            model: "",
+            system: "",
+            tools: &[],
+            history: &[],
+            session: None,
+            dir: &fake.work_dir(),
+        };
+        struct NoHost;
+        impl ToolHost for NoHost {
+            fn call(&mut self, _: &str, _: &Value) -> ToolOutcome {
+                unreachable!("it asks for nothing")
+            }
+        }
+        let end = run_driver(
+            Program::Codex,
+            &mut |tx| codex::start(&turn, &fake.exe(), tx),
+            &mut NoHost,
+            &mut |_| {},
+            &AtomicBool::new(false),
+            [Duration::from_millis(200); 2],
+        );
+        assert!(
+            matches!(&end, TurnEnd::Failed(e) if e.kind == ErrorKind::ProgramStopped),
+            "{end:?}"
+        );
     }
 }

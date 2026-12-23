@@ -317,6 +317,17 @@ impl FakeProgram {
         std::fs::read_to_string(self.dir.join("log.txt")).unwrap_or_default()
     }
 
+    /// Waits until something the program started (script word `linger`) is running.
+    pub fn wait_until_started(&self) {
+        for _ in 0..3000 {
+            if std::fs::metadata(self.dir.join("heartbeat.txt")).is_ok_and(|m| m.len() > 0) {
+                return;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        panic!("it never started");
+    }
+
     /// Whether something the program started (script word `linger`) is still running.
     pub fn left_something_running(&self) -> bool {
         let beats = || std::fs::metadata(self.dir.join("heartbeat.txt")).map_or(0, |m| m.len());
@@ -329,6 +340,8 @@ impl FakeProgram {
 
 impl Drop for FakeProgram {
     fn drop(&mut self) {
+        // Windows cannot delete the folder of something still running.
+        let _ = std::fs::write(self.dir.join("over.txt"), "");
         let _ = std::fs::remove_dir_all(&self.dir);
     }
 }

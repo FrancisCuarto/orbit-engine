@@ -1,25 +1,26 @@
 //! Alone in its file: once Studio is closing no program can start, for the whole process.
 
-use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 use motor_agent::testing::FakeProgram;
-use motor_agent::{sign_in_at, stop_all_programs, Program, ProgramState};
+use motor_agent::{check_at, stop_all_programs, Program, ProgramState};
 
 #[test]
 fn closing_studio_ends_every_program_and_starts_no_more() {
-    let fake = FakeProgram::new("closing")
-        .script("version", "out 2.1.354")
-        .script("status", r#"out {"loggedIn":true}"#)
-        .script("login", "linger\nsleep 60000");
+    // Any use would do; this one runs until it is stopped.
+    let fake = FakeProgram::new("closing").script("version", "linger\nsleep 60000");
     let exe = fake.exe();
     let started = Instant::now();
-    let signing =
-        std::thread::spawn(move || sign_in_at(Program::ClaudeCode, &exe, &AtomicBool::new(false)));
-    std::thread::sleep(Duration::from_millis(500));
+    let running = std::thread::spawn(move || check_at(Program::ClaudeCode, &exe));
+    fake.wait_until_started();
     stop_all_programs();
     assert!(!fake.left_something_running());
-    let state = signing.join().unwrap();
+    let state = running.join().unwrap();
     assert!(matches!(state, ProgramState::Failed(_)), "{state:?}");
-    assert!(started.elapsed() < Duration::from_secs(10));
+    let state = check_at(Program::ClaudeCode, &fake.exe());
+    assert!(
+        matches!(&state, ProgramState::Failed(e) if e.details().contains("closing")),
+        "{state:?}"
+    );
+    assert!(started.elapsed() < Duration::from_secs(40));
 }

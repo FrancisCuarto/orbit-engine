@@ -123,6 +123,9 @@ impl Accounts {
         let Some(i) = self.cards.iter().position(|c| c.program == program) else {
             return;
         };
+        if matches!(self.cards[i].status, Status::SigningIn(_)) {
+            return; // Already being solved, and its Cancel button must stay.
+        }
         if kind == ErrorKind::SignedOut {
             self.cards[i].answer = None;
             self.cards[i].status = Status::Known(ProgramState::SignedOut);
@@ -281,6 +284,16 @@ fn card_ui(ui: &mut egui::Ui, card: &Card, connected: bool, active: bool) -> Opt
                 button(ui, t("Sign in", "Iniciar sesión"), Click::SignIn);
             }
         }
+        Status::Known(ProgramState::OnlyInItsSettings) => {
+            ui.label(tf!(
+                "Your {name} works with a key from its own settings, which Studio does not load. To use it here, sign in with your account; or add your key below.",
+                "Tu {name} funciona con una clave de sus propios ajustes, que Studio no carga. Para usarlo aquí, inicia sesión con tu cuenta; o agrega tu clave más abajo."
+            ));
+            ui.horizontal(|ui| {
+                button(ui, t("Sign in", "Iniciar sesión"), Click::SignIn);
+                button(ui, check_again, Click::Check);
+            });
+        }
         Status::Known(ProgramState::Ready { plan }) => {
             ui.horizontal_wrapped(|ui| {
                 if active {
@@ -405,12 +418,18 @@ mod tests {
     #[test]
     fn each_state_shows_one_next_step_in_both_languages() {
         let failed = AgentError::new(ErrorKind::ProgramStopped, "Claude Code", "x");
-        let cases: [(ProgramState, bool, &[&str; 2], &[&str; 2]); 7] = [
+        let cases: [(ProgramState, bool, &[&str; 2], &[&str; 2]); 8] = [
             (
                 ProgramState::NotInstalled,
                 false,
                 &["no está instalado", "Instrucciones oficiales"],
                 &["is not installed", "Official instructions"],
+            ),
+            (
+                ProgramState::OnlyInItsSettings,
+                false,
+                &["sus propios ajustes", "Iniciar sesión"],
+                &["its own settings", "Sign in"],
             ),
             (
                 ProgramState::TooOld {

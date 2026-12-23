@@ -31,16 +31,21 @@ on the open `EditSession`, exactly like the assistant with a key: unsaved change
   - Claude Code: `--restricted` (no user, project or local settings, so no hooks and no plugins),
     `--strict-mcp-config` (no other MCP servers), `--tools ""` (no built-in tools), slash commands
     and `CLAUDE.md`/memory off, `--permission-mode dontAsk`. Its first message lists the tools and
-    servers that are left: anything that is not ours ends the reply.
+    servers that are left: anything that is not ours, or no list, ends the reply, and until then
+    no tool runs. That list leaves out Anthropic's advisor (a second model it can consult) and the
+    placeholder of tool search, seen only in the request it sends: both are switched off.
   - Codex: a thread with `isolatedDynamicTools`, "without inherited instructions, MCP or built-in
     tools", and `environments: []`. Codex must confirm it before the message is sent. Requests for
-    approval are always refused, and any action that is not one of our tools ends the reply.
+    approval are always refused, and any action that is not one of our tools ends the reply. In
+    OpenAI's source such a thread also leaves out the person's hooks, `notify` and plugins.
 - **No credentials.** Studio never opens the programs' folders. The sign-in output (it has a
   one-time address) is thrown away. Error details go through `scrub`.
 - **The bridge** listens on 127.0.0.1, on a random port, only during a reply, and needs a random
   256-bit token. The token goes in the program's environment, not in its arguments or in a file.
 - **Nothing left running.** Every program is in a process group (on Windows, its process tree) and
-  in a list; Stop, errors and closing Studio kill the group.
+  in a list; Stop, errors, a long silence and closing Studio kill the group. A sign-in ends only the
+  program itself, because the browser it opened may be in the group. Known limit: on Windows, what
+  a program had started when it crashed by itself is not found.
 - **The UI thread never waits**: checking, signing in and replies run on their own threads.
 
 ## Provider rules (read on 2026-12-23)
@@ -55,7 +60,7 @@ on the open `EditSession`, exactly like the assistant with a key: unsaved change
     your products or services (e.g. in hosted sandboxes or other agent infrastructure) requires
     agreeing to our Commercial Terms of Service", and that products "may not remove, disable, or
     restrict any authentication method built into it". `--restricted` ignores the person's settings
-    file, so an `apiKeyHelper` script written there is not used; keys and cloud providers set in
+    file, so a key or an `apiKeyHelper` script written there is not used, and the Agents tab says so; keys and cloud providers set in
     the environment, and every sign-in kept by Claude Code, are.
 - **ChatGPT**, <https://learn.chatgpt.com/docs/app-server>: "If you've built a local or open-source
   application using Codex app-server authentication, you can continue using it, though we recommend

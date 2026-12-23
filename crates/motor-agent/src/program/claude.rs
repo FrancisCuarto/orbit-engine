@@ -115,7 +115,10 @@ pub fn start(
         .arg(files.system())
         .env(TOKEN_VAR, bridge.token())
         .env("CLAUDE_CODE_DISABLE_CLAUDE_MDS", "1")
-        .env("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1");
+        .env("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1")
+        // These two reach the model without being in the list of the first message.
+        .env("CLAUDE_CODE_DISABLE_ADVISOR_TOOL", "1")
+        .env("ENABLE_TOOL_SEARCH", "false");
     // The bridge is on this computer: never through the person's proxy.
     let direct = ["NO_PROXY", "no_proxy"]
         .iter()
@@ -140,11 +143,9 @@ pub fn start(
         message.insert_str(0, "Message: ");
     }
     let mut proc = start_proc(PROGRAM, &mut cmd, tx)?;
-    // From another thread: a long message must not wait for the program to start reading.
-    if let Some(mut stdin) = proc.stdin.take() {
-        std::thread::spawn(move || {
-            let _ = std::io::Write::write_all(&mut stdin, message.as_bytes());
-        });
+    // Taken, so its input closes after the message.
+    if let Some(stdin) = proc.stdin.take() {
+        let _ = stdin.send(message.into_bytes());
     }
     Ok(Box::new(Claude {
         proc,
@@ -183,6 +184,10 @@ impl Driver for Claude {
             "stream_event" if line["parent_tool_use_id"].is_null() => {
                 self.stream(line, on_event);
             }
+            // It must list what the model can use before the model says anything.
+            "assistant" if !self.ready && line["error"].is_null() => {
+                return Step::End(TurnEnd::Failed(unsafe_tools("not listed")));
+            }
             "assistant" => {
                 self.announce(line, on_event);
                 let blocks = line["message"]["content"].as_array();
@@ -202,6 +207,14 @@ impl Driver for Claude {
             _ => {}
         }
         Step::Go
+    }
+
+    fn ready(&self) -> bool {
+        self.ready
+    }
+
+    fn proc(&self) -> &Proc {
+        &self.proc
     }
 
     fn answer(&mut self, _id: Value, _outcome: &ToolOutcome) {
@@ -272,6 +285,9 @@ impl Claude {
                 .with_retry_after(wait);
             return TurnEnd::Failed(error);
         }
+        if !self.ready {
+            return TurnEnd::Failed(unsafe_tools("not listed"));
+        }
         self.announce(line, on_event);
         if line["stop_reason"] == "refusal" {
             return TurnEnd::Refused;
@@ -303,6 +319,9 @@ fn only_our_tools(init: &Value) -> Result<(), AgentError> {
     }
     if let Some(other) = servers.iter().find(|name| *name != "orbit") {
         return Err(unsafe_tools(other));
+    }
+    if !init["mcp_servers"].is_array() {
+        return Err(unsafe_tools("servers not listed"));
     }
     if tools.is_empty() {
         return Err(PROGRAM.error(

@@ -5,7 +5,6 @@
 //! without that confirmation nothing is sent to the model. Such threads cannot be resumed, so
 //! each reply starts with the conversation so far.
 
-use std::io::Write;
 use std::path::Path;
 use std::sync::mpsc::Sender;
 use std::time::Duration;
@@ -85,7 +84,7 @@ pub fn start(
     if !turn.model.is_empty() {
         thread["model"] = json!(turn.model);
     }
-    let mut codex = Codex {
+    let codex = Codex {
         proc,
         thread,
         message: whole_conversation(turn.history),
@@ -105,10 +104,9 @@ pub fn start(
 }
 
 impl Codex {
-    /// A failed write means the program ended, which the reader reports.
-    fn send(&mut self, message: &Value) {
-        if let Some(stdin) = &mut self.proc.stdin {
-            let _ = writeln!(stdin, "{message}").and_then(|()| stdin.flush());
+    fn send(&self, message: &Value) {
+        if let Some(stdin) = &self.proc.stdin {
+            let _ = stdin.send(format!("{message}\n").into_bytes());
         }
     }
 
@@ -206,6 +204,15 @@ impl Driver for Codex {
             _ => {}
         }
         Step::Go
+    }
+
+    fn ready(&self) -> bool {
+        // Without a confirmed thread the model never got the message, so it calls nothing.
+        true
+    }
+
+    fn proc(&self) -> &Proc {
+        &self.proc
     }
 
     fn answer(&mut self, id: Value, outcome: &ToolOutcome) {

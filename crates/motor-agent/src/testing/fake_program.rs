@@ -16,20 +16,31 @@ fn main() {
         .to_path_buf();
     if args.first().map(String::as_str) == Some("--linger") {
         // Something the program started: its heartbeat shows whether it is still there.
-        loop {
+        // It ends with its test, or after a minute if the test could not say so.
+        for _ in 0..3000 {
+            if !dir.exists() || dir.join("over.txt").exists() {
+                return;
+            }
             append(&dir, "heartbeat.txt", ".");
             std::thread::sleep(Duration::from_millis(20));
         }
+        return;
     }
     let has = |word: &str| args.iter().any(|a| a == word);
     let script = if has("--version") {
         "version.txt"
+    } else if has("status") && has("--restricted") && dir.join("restricted.txt").exists() {
+        "restricted.txt"
     } else if has("status") {
         "status.txt"
     } else if has("login") {
         "login.txt"
     } else {
         append(&dir, "log.txt", &format!("args: {}\n", args.join("|")));
+        for name in ["CLAUDE_CODE_DISABLE_ADVISOR_TOOL", "ENABLE_TOOL_SEARCH"] {
+            let value = std::env::var(name).unwrap_or_default();
+            append(&dir, "log.txt", &format!("env: {name}={value}\n"));
+        }
         // A second run plays its own script, if there is one.
         let runs = std::fs::read_to_string(dir.join("log.txt")).unwrap();
         if runs.matches("args: ").count() > 1 && dir.join("turn2.txt").exists() {
