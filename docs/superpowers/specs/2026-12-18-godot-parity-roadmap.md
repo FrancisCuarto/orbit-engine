@@ -169,15 +169,36 @@ de empezar.
 
 ## 3. Orden de trabajo y dependencias
 
+**Orden decidido por el dueño (2026-12-24): primero, un motor que funciona de principio a fin.**
+Este orden manda sobre cualquier otro de este documento:
+
+1. **F1 Exportar.** Se hace a mano, fuera de la automatización. **La automatización no la elige,
+   no la planifica ni crea issues de ella**, aunque vea su diseño sin issues cerrados.
+2. **F2 Audio**, primera entrega.
+3. **F5 Interfaz en el juego**, primera entrega.
+4. **F6 Cámaras**, lo que falta: #59, #60 y #61. Ya tienen diseño, plan e issues: no se planifica
+   de nuevo ni se crean issues; se les devuelve la etiqueta `auto`.
+5. El resto de la fase A y las fases B y C, en el orden de la lista. Las segundas entregas de F2 y
+   F5 van después de F26.
+
+F3, F4, F7 y F8 están hechas. F2 y F5 tienen una **primera entrega** y una **segunda**, escritas
+en su sección: se planifica solo la primera, y con sus issues cerrados se pasa al punto siguiente.
+
+F1 saca el bucle de Play de Studio a código que comparten Studio y el juego exportado. Los issues
+de F2 y F5 que se conectan a Play van los últimos de su plan y se construyen sobre ese código,
+nunca sobre una copia: si aún no está en `develop`, el plan lo dice y empieza por el DSL, el núcleo
+y Studio.
+
 ```text
 Fase A (nivel 1) — poder hacer y publicar un juego
-  F3 Lógica (eventos, variables, acciones) ──┬─> F4 Escenas y niveles ──> F8 Guardar/cargar
-  F7 Entrada configurable ───────────────────┤
-  F6 Cámaras ────────────────────────────────┤
-  F5 Interfaz en el juego (incluye diálogos) ┘
-  F2 Audio (usa las acciones de F3)
+  F3 Lógica (hecha) ──> F4 Escenas y niveles (hecha) ──> F8 Guardar/cargar (hecha)
+  F7 Entrada configurable (hecha)
+  F1 Exportar (a mano, no la coge la automatización)
+  F2 Audio, primera entrega (usa las acciones de F3)
+  F5 Interfaz en el juego, primera entrega
+  F6 Cámaras, lo que falta (#59, #60 y #61)
   F26 Pantalla y opciones del jugador (usa F2, F5 y F7)
-  F1 Exportar (al final de la fase: empaqueta todo lo anterior)
+  Segundas entregas de F2 y F5
   ★ Demo "La isla del faro" (sección 7), primera versión con sprites
 
 Fase B (nivel 2) — calidad comparable
@@ -193,8 +214,7 @@ Fase C (nivel 3) — profesional
   F19 Web y móvil · F22 Multijugador · F23 Extensiones · F24 Terreno, agua y vegetación
 ```
 
-F3 va primero porque casi todo lo demás (sonido, diálogos, cambio de nivel, guardado) se
-dispara con sus acciones. Dentro de cada fase, el orden de la lista es el recomendado.
+Dentro de las fases B y C, el orden de la lista es el recomendado.
 
 ---
 
@@ -234,6 +254,13 @@ misma simulación y los mismos eventos. No incluye claves ni notas del tablero I
 ### F2. Audio
 
 **Objetivo.** Música de fondo, efectos de sonido y sonido 3D según la posición.
+
+**Primera entrega (lo que se planifica ahora).** Música de escena que se repite; efectos desde las
+reglas y desde el salto, la caída y el daño; volumen; elegir y escuchar un sonido en Studio;
+`.ogg` y `.wav`. Suena igual en el Play de Studio y en el juego exportado.
+
+**Segunda entrega (más tarde).** Sonido 3D según la posición (`at=self` y la atenuación con la
+distancia). El menú de opciones con los volúmenes es de F26.
 
 **Propuesta.**
 - Formatos `.ogg` y `.wav` en `assets/`.
@@ -353,7 +380,12 @@ Elementos, ahora pasa a objetivo).
 **Objetivo.** Texto en pantalla, contadores, barras de vida, botones, menús y cuadros de
 diálogo con varias líneas y opciones.
 
-**Propuesta.**
+**Primera entrega (lo que se planifica ahora).** Texto con variables, contadores y barras; botones
+que ejecutan acciones; pantallas de inicio, pausa y fin con unos valores por defecto que ya sirven.
+Todo se edita en Studio sin escribir DSL y se usa con teclado, ratón y mando. Funciona igual en el
+Play de Studio y en el juego exportado.
+
+**Segunda entrega (más tarde).** Diálogos con opciones (`dlg`, `talk`, `say`) y su editor.
 ```text
 ui vida_txt top-left text(Vida: {vida}/{vida.max})
 ui monedas top-right text({monedas} monedas) icon(moneda.png)
