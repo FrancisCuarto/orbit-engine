@@ -36,7 +36,7 @@ servers (crates, F12/F2); Clipper-based polygon ops in `geometry_2d.cpp` (Boost 
 - [x] camera.camera2d — scene/2d/camera_2d.h, scene/2d/camera_2d.cpp — deps: math.funcs — pure `update(state, target, dt) -> state`: position smoothing, limits (+ limit smoothing), drag margins, zoom; cosmetic, outside the sim; tests: tests/scene/test_camera_2d.cpp; feeds F6
 
 ## Input
-- [ ] input.axis — core/input/input.cpp, core/input/input_map.cpp — deps: — — action strength with deadzone, get_axis, get_vector (circular deadzone, clamp to unit length); feeds F7
+- [x] input.axis — core/input/input.cpp, core/input/input_map.cpp — deps: — — action strength with deadzone, get_axis, get_vector (circular deadzone, clamp to unit length); feeds F7
 
 ## In-game UI layout
 - [ ] ui.anchors — scene/gui/control.h, scene/gui/control.cpp — deps: — — anchors + offsets → rect, layout presets, min-size grow direction; only that math; tests: tests/scene/test_control.cpp; feeds F5/F26

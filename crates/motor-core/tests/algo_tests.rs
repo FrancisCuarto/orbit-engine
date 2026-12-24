@@ -2111,3 +2111,81 @@ mod curve2d {
         assert!(curve.tessellate_even_length(5, 20.0).len() > default_size + 5);
     }
 }
+
+// The first test is ported from tests/core/input/test_input_event.cpp. Godot has none for
+// `get_axis` and `get_vector`: the rest come from their documented behaviour.
+mod axis {
+    use super::*;
+    use glam::{vec2, Vec2};
+    use motor_core::algo::axis::*;
+
+    fn action(raw: f32) -> Action {
+        Action { raw, deadzone: 0.5 }
+    }
+
+    /// The vector of a stick at (x, y), each action with a deadzone of 0.5.
+    fn stick(x: f32, y: f32, deadzone: Option<f32>) -> Vec2 {
+        get_vector(action(-x), action(x), action(-y), action(y), deadzone)
+    }
+
+    #[test]
+    fn strength_grows_linearly_from_the_deadzone() {
+        check!(action(0.0).strength(), 0.0);
+        check!(action(0.8).strength(), 0.6);
+    }
+
+    #[test]
+    fn strength_at_the_limits() {
+        for (raw, deadzone, expected) in [
+            (0.49, 0.5, 0.0),
+            (0.5, 0.5, 0.0),
+            (1.0, 0.5, 1.0),
+            (1.2, 0.5, 1.0),
+            (-0.8, 0.5, 0.0),
+            (-0.8, 0.0, 0.0),
+            (0.3, 0.0, 0.3),
+            // A deadzone of 1 only leaves full travel.
+            (0.99, 1.0, 0.0),
+            (1.0, 1.0, 1.0),
+        ] {
+            check!(Action { raw, deadzone }.strength(), expected);
+        }
+    }
+
+    #[test]
+    fn axis_is_positive_minus_negative() {
+        check!(get_axis(action(0.0), action(1.0)), 1.0);
+        check!(get_axis(action(1.0), action(0.0)), -1.0);
+        check!(get_axis(action(1.0), action(1.0)), 0.0);
+        check!(get_axis(action(-0.8), action(0.8)), 0.6);
+    }
+
+    #[test]
+    fn vector_has_a_circular_deadzone() {
+        assert_eq!(stick(0.0, 0.0, Some(0.0)), Vec2::ZERO);
+        assert_eq!(stick(0.3, -0.4, None), Vec2::ZERO);
+        // Neither axis passes 0.5 alone, but the stick is 0.6 away from the centre.
+        let v = stick(0.36, -0.48, None);
+        assert!(v.abs_diff_eq(vec2(0.6, -0.8) * 0.2, 1e-6), "{v}");
+    }
+
+    #[test]
+    fn vector_is_at_most_one_long() {
+        let v = stick(1.0, 1.0, None);
+        assert!(v.abs_diff_eq(Vec2::ONE.normalize(), 1e-6), "{v}");
+        assert_eq!(stick(-1.0, 0.0, None), Vec2::NEG_X);
+    }
+
+    #[test]
+    fn vector_deadzone_is_the_average_unless_given() {
+        let with = |deadzone| Action { raw: 0.0, deadzone };
+        let right = Action {
+            raw: 0.6,
+            deadzone: 0.8,
+        };
+        let vector = |deadzone| get_vector(with(0.0), right, with(0.2), with(0.6), deadzone);
+        check!(vector(None).x, 1.0 / 3.0);
+        check!(vector(Some(0.2)).x, 0.5);
+        assert_eq!(vector(Some(0.6)), Vec2::ZERO);
+    }
+}
