@@ -526,10 +526,17 @@ mientras esté abierto.
 
 ### Qué se envía
 
-Tus mensajes, el texto de la escena y las capturas de la vista van al proveedor que elijas.
-Nada más de tu juego sale de tu computadora. Claude Code y Codex envían además lo que envían
-siempre, como los datos de tu cuenta. Claude Code guarda en tu computadora sus conversaciones,
-también las que tiene con Studio. Con Ollama o LM Studio en tu computadora, no sale nada.
+La IA recibe tus mensajes y lo que necesita de tu juego: el texto de la escena, tus notas e ideas,
+los nombres y la carpeta de tus imágenes y modelos, los resultados de las pruebas y las capturas de
+la vista (solo si la IA puede ver imágenes). Adónde llegan depende de la conexión:
+
+- **Con tu propia cuenta**: a Anthropic (Claude Code), a OpenAI (Codex) o al servicio de empresa que
+  tenga configurado tu programa. El programa también envía a su fabricante sus datos habituales, como
+  los de tu cuenta. Claude Code guarda en tu computadora sus conversaciones, también las que tiene
+  con Studio.
+- **Con una clave u otro servicio**: al servicio que elijas, junto con tu clave si la tiene.
+- **Con un modelo que corre en tu computadora** (Ollama o LM Studio): no sale nada de ella. Ollama
+  también ofrece modelos que corren en la nube: con esos, lo que envías sí sale a internet.
 
 ### Pedir cambios
 

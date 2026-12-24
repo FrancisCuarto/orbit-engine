@@ -11,7 +11,25 @@ use crate::assistant::settings::{clean_key, AssistantSettings, Connection, KeySt
 use crate::i18n::{lang, t, Tr};
 use crate::theme;
 
-const PRIVACY: Tr = Tr("What is sent: your messages, the scene's text and captures of the view go to the provider you choose. Nothing else leaves your computer.", "Qué se envía: tus mensajes, el texto de la escena y las capturas de la vista van al proveedor que elijas. Nada más sale de tu computadora.");
+/// One label per line.
+const PRIVACY: [Tr; 4] = [
+    Tr(
+        "What is sent to the AI: your messages and what it needs from your game (the scene's text, your notes and ideas, the names and folder of your images and models, test results and captures of the view).",
+        "Qué se envía a la IA: tus mensajes y lo que necesita de tu juego (el texto de la escena, tus notas e ideas, los nombres y la carpeta de tus imágenes y modelos, los resultados de las pruebas y las capturas de la vista).",
+    ),
+    Tr(
+        "• With your own account: they go to Anthropic (Claude Code), OpenAI (Codex) or the company service your program is set up with. The program also sends its maker its usual data, such as your account's details.",
+        "• Con tu propia cuenta: van a Anthropic (Claude Code), a OpenAI (Codex) o al servicio de empresa que tenga configurado tu programa. El programa también envía a su fabricante sus datos habituales, como los de tu cuenta.",
+    ),
+    Tr(
+        "• With a key or another service: they go to the service you choose, together with your key if it has one.",
+        "• Con una clave u otro servicio: van al servicio que elijas, junto con tu clave si la tiene.",
+    ),
+    Tr(
+        "• With a model that runs on your computer: nothing leaves it.",
+        "• Con un modelo que corre en tu computadora: no sale nada de ella.",
+    ),
+];
 const BAD_ADDRESS: Tr = Tr(
     "The address must start with https:// (http:// only works for your own computer).",
     "La dirección debe empezar con https:// (solo en tu computadora puede usar http://).",
@@ -417,7 +435,9 @@ impl AgentsTab {
                 ui.separator();
                 ui.label(sculta_status(sculta_path()));
                 ui.add_space(4.0);
-                ui.label(PRIVACY.get());
+                for line in PRIVACY {
+                    ui.label(line.get());
+                }
                 ui.add_space(8.0);
                 egui::CollapsingHeader::new(
                     t("For programmers: connect an external agent over MCP", "Para programadores: conectar un agente externo por MCP"),
