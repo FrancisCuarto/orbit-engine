@@ -495,9 +495,16 @@ Studio tells you and the key only lasts while it is open.
 
 ### What is sent
 
-Your messages, the scene's text and captures of the view go to the provider you choose. Nothing else
-from your game leaves your computer. Claude Code and Codex also send what they always send, such as your
-account's details. Claude Code keeps its conversations on your computer, including those with Studio. With Ollama or LM Studio on your computer, nothing leaves it at all.
+The AI gets your messages and what it needs from your game: the scene's text, your notes and ideas,
+the names and folder of your images and models, test results and captures of the view (only if the AI
+can see images). Where they go depends on the connection:
+
+- **With your own account**: to Anthropic (Claude Code), OpenAI (Codex) or the company service your
+  program is set up with. The program also sends its maker its usual data, such as your account's
+  details. Claude Code keeps its conversations on your computer, including those with Studio.
+- **With a key or another service**: to the service you choose, together with your key if it has one.
+- **With a model that runs on your computer** (Ollama or LM Studio): nothing leaves it. Ollama also
+  offers models that run in the cloud: with those, what you send does go to the internet.
 
 ### Ask for changes
 
