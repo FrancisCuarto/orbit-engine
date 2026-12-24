@@ -143,9 +143,9 @@ impl Camera {
 }
 
 /// Visible height of the default 2D view, in world units, at zoom 1.
-const VIEW_HEIGHT_2D: f32 = 10.0;
+pub(crate) const VIEW_HEIGHT_2D: f32 = 10.0;
 /// How much of the view sits above the player while following.
-const FOLLOW_LOOK_UP: f32 = 1.0;
+pub(crate) const FOLLOW_LOOK_UP: f32 = 1.0;
 /// Free space above the highest piece of the level the camera may still show.
 const BOUNDS_HEADROOM: f32 = 6.0;
 

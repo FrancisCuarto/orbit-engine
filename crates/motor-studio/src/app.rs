@@ -172,11 +172,15 @@ struct GpuTools<'a> {
 }
 
 impl StudioTools for GpuTools<'_> {
-    fn capture(&mut self, world: &World) -> Result<Vec<u8>, String> {
+    fn capture(&mut self, world: &World, camera: Option<&str>) -> Result<Vec<u8>, String> {
+        let view = match camera {
+            Some(id) => motor_render::camera_of(world, id, 800.0 / 600.0)?,
+            None => *self.camera,
+        };
         self.renderer.set_assets_dir(self.assets_dir.clone());
         self.renderer.set_highlight(None);
         self.renderer
-            .render_offscreen_png(world, self.camera, 800, 600)
+            .render_offscreen_png(world, &view, 800, 600)
             .map_err(|e| e.to_string())
     }
 

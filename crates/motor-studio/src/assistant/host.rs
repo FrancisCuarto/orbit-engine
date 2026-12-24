@@ -12,8 +12,8 @@ use crate::i18n::t;
 
 /// What only Studio can provide to the tools.
 pub trait StudioTools {
-    /// The scene as the person sees it, as an 800×600 PNG.
-    fn capture(&mut self, world: &World) -> Result<Vec<u8>, String>;
+    /// The scene as the person sees it (or from a named `cam`), as an 800×600 PNG.
+    fn capture(&mut self, world: &World, camera: Option<&str>) -> Result<Vec<u8>, String>;
     /// The open scene's `assets/` folder, if the scene has been saved.
     fn assets_dir(&self) -> Option<PathBuf>;
     /// The folder that holds the person's notes (next to the scene).
@@ -78,14 +78,22 @@ pub fn execute_tool(
             None => Ok("feedback: none".to_string()),
         },
         "capture_frame" => {
-            return match tools.capture(session.world()) {
+            let camera = match input.get("camera") {
+                None | Some(Value::Null) => None,
+                Some(Value::String(id)) => Some(id.as_str()),
+                Some(_) => return error("camera must be a string".to_string()),
+            };
+            return match tools.capture(session.world(), camera) {
                 Ok(png) => ToolOutcome {
-                    text: "The scene as the person sees it in Studio (800x600).".to_string(),
+                    text: match camera {
+                        Some(id) => format!("The scene from camera '{id}' (800x600)."),
+                        None => "The scene as the person sees it in Studio (800x600).".to_string(),
+                    },
                     image_png: Some(png),
                     is_error: false,
                 },
                 Err(e) => error(format!("capture failed: {e}")),
-            }
+            };
         }
         other => Err(format!("unknown tool '{other}'")),
     };
@@ -117,10 +125,12 @@ mod tests {
     struct Folder {
         src: MemSource,
         scene: Option<String>,
+        last_camera: Option<String>,
     }
 
     impl StudioTools for Folder {
-        fn capture(&mut self, _world: &World) -> Result<Vec<u8>, String> {
+        fn capture(&mut self, _world: &World, camera: Option<&str>) -> Result<Vec<u8>, String> {
+            self.last_camera = camera.map(str::to_string);
             Err("no GPU".into())
         }
         fn assets_dir(&self) -> Option<PathBuf> {
@@ -147,6 +157,7 @@ mod tests {
                 autosave: false,
             },
             scene: Some("a".into()),
+            last_camera: None,
         };
         let mut session = EditSession::new(parse_dsl(a).unwrap());
         let out = execute_tool("simulate", &json!({"ticks": 3}), &mut session, &mut tools);
@@ -168,11 +179,35 @@ mod tests {
                 autosave: false,
             },
             scene: Some("a".into()),
+            last_camera: None,
         };
         let mut session = EditSession::new(parse_dsl(a).unwrap());
         let out = execute_tool("simulate", &json!({"ticks": 10}), &mut session, &mut tools);
         assert!(!out.is_error, "{}", out.text);
         assert!(out.text.contains("saved(1)"), "{}", out.text);
         assert!(out.text.contains("loaded(1 a)"), "{}", out.text);
+    }
+
+    #[test]
+    fn assistant_capture_frame_forwards_camera() {
+        let mut tools = Folder {
+            src: MemSource {
+                scenes: vec![],
+                keep: vec![],
+                autosave: false,
+            },
+            scene: None,
+            last_camera: None,
+        };
+        let mut session = EditSession::new(parse_dsl("scene a mode=3d").unwrap());
+        let _ = execute_tool(
+            "capture_frame",
+            &json!({"camera": "faro"}),
+            &mut session,
+            &mut tools,
+        );
+        assert_eq!(tools.last_camera.as_deref(), Some("faro"));
+        let _ = execute_tool("capture_frame", &json!({}), &mut session, &mut tools);
+        assert_eq!(tools.last_camera, None);
     }
 }

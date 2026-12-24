@@ -331,3 +331,9 @@ pub fn active_cam(world: &World) -> Option<&Cam> {
         .and_then(|id| world.cam(id))
         .or_else(|| world.cams.first())
 }
+
+/// Whether looking along `dir` is so close to vertical that it has no horizontal heading.
+/// True for a zero `dir` too. Only `at` cameras use it: `follow` ones have their yaw.
+pub fn cam_is_vertical(dir: Vec3) -> bool {
+    Vec2::new(dir.x, dir.z).length() <= 0.05 * dir.length()
+}
