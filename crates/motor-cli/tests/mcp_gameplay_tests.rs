@@ -259,3 +259,68 @@ fn share_uses_the_shared_file_the_game_has() {
     assert_eq!(lib, "def box @rect(1,1)\ndef coin @circle(0.3)\n");
     assert!(!dir.join("elementos.dsl").exists());
 }
+
+#[test]
+fn capture_frame_from_a_camera() {
+    let mut s = Session::start();
+    s.rpc("initialize", json!({}));
+
+    // Scene without cameras: error says so before creating the renderer.
+    s.call_text(
+        "apply_patch",
+        json!({ "patch_str": "scene nocam mode=3d\ne box1 @box(2,2,2) at(0,0,0) col(#ff0000)" }),
+    );
+    let err = s.call(
+        "capture_frame",
+        json!({ "camera": "x", "width": 32, "height": 32 }),
+    );
+    assert_eq!(err["isError"], json!(true));
+    assert_eq!(
+        err["content"][0]["text"],
+        "camera 'x' does not exist; this scene has no cameras"
+    );
+
+    // Scene with cameras: error lists them, also before creating the renderer.
+    s.call_text(
+        "apply_patch",
+        json!({
+            "patch_str": "cam a at(0,2,10) look(0,0,0)\n\
+                          cam b at(0,0,-20) look(0,0,-30)\n\
+                          e far @box(8,8,1) at(0,0,-26) col(#00ff00)"
+        }),
+    );
+    let err = s.call(
+        "capture_frame",
+        json!({ "camera": "x", "width": 32, "height": 32 }),
+    );
+    assert_eq!(err["isError"], json!(true));
+    assert_eq!(
+        err["content"][0]["text"],
+        "camera 'x' does not exist; this scene has: a, b"
+    );
+
+    // Capturing from camera "b" returns a different image than the default view.
+    let normal = s.call("capture_frame", json!({ "width": 64, "height": 48 }));
+    if normal["isError"] == json!(true) {
+        let text = normal["content"][0]["text"].as_str().unwrap_or_default();
+        assert!(
+            text.contains("renderer init error"),
+            "capture failed: {normal}"
+        );
+        eprintln!("capture_frame skipped: {text}");
+        return;
+    }
+    let from_b = s.call(
+        "capture_frame",
+        json!({ "width": 64, "height": 48, "camera": "b" }),
+    );
+    assert_ne!(from_b["isError"], json!(true), "camera b failed: {from_b}");
+    let normal_png = normal["content"][0]["data"].as_str().unwrap();
+    let from_b_png = from_b["content"][0]["data"].as_str().unwrap();
+    assert!(normal_png.starts_with("iVBORw0KGgo"));
+    assert!(from_b_png.starts_with("iVBORw0KGgo"));
+    assert_ne!(
+        normal_png, from_b_png,
+        "camera 'b' should show a different view"
+    );
+}

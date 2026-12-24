@@ -576,7 +576,11 @@ mod tests {
     }
 
     impl StudioTools for FakeTools {
-        fn capture(&mut self, _world: &motor_core::World) -> Result<Vec<u8>, String> {
+        fn capture(
+            &mut self,
+            _world: &motor_core::World,
+            _camera: Option<&str>,
+        ) -> Result<Vec<u8>, String> {
             self.captures += 1;
             Ok(vec![137, 80, 78, 71])
         }
@@ -730,7 +734,11 @@ mod tests {
     fn make_model_needs_a_saved_scene() {
         struct Unsaved;
         impl StudioTools for Unsaved {
-            fn capture(&mut self, _world: &motor_core::World) -> Result<Vec<u8>, String> {
+            fn capture(
+                &mut self,
+                _world: &motor_core::World,
+                _camera: Option<&str>,
+            ) -> Result<Vec<u8>, String> {
                 Err("no".into())
             }
             fn assets_dir(&self) -> Option<PathBuf> {

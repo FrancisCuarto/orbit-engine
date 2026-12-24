@@ -293,7 +293,7 @@ Or add it to your project's `.mcp.json`:
 | `get_feedback(dir?, clear?)` | Read human viewport pins (`pin_feedback.json`) and Intent Board (`intent.ir.txt`) |
 | `list_assets(dir?)` | List PNG images (pixel size) and `.glb` models (meshes, size) inside the scene's `assets/` folder |
 | `make_model(name, code?, preview?)` | Build a 3D model with [Sculta](#3d-models) and save it as `assets/<name>.glb`; compact text report, image only on request |
-| `capture_frame(width?, height?, out_path?)` | On-demand offscreen render returning an inline PNG as MCP image content |
+| `capture_frame(width?, height?, camera?, out_path?)` | On-demand offscreen render returning an inline PNG as MCP image content |
 
 *Negotiates MCP protocol revisions `2025-11-25`, `2025-06-18`, `2025-03-26`, and `2024-11-05`.*
 

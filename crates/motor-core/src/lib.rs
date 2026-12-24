@@ -18,7 +18,7 @@ pub mod save;
 pub mod sim;
 pub mod types;
 
-pub use camera::{active_cam, format_cam};
+pub use camera::{active_cam, cam_is_vertical, format_cam};
 pub use dsl::{
     fmt_f32, format_def, format_hex_color, format_hp, format_model, format_shape, format_sprite,
     parse_dsl, parse_dsl_with, serialize_dsl, serialize_dsl_filtered,

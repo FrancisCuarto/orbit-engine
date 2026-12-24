@@ -446,7 +446,8 @@ are checked after all lines, so a patch may declare a camera or variable before 
   reference. It returns a one-line report with the size; it returns an image only with
   `preview: true`. It never overwrites a `.glb` that Sculta did not make.
 - `capture_frame` loads images from the same folder and appends
-  `; missing assets: a.png, ...` when some `img(...)` file cannot be drawn.
+  `; missing assets: a.png, ...` when some `img(...)` file cannot be drawn. Pass `camera: "<id>"`
+  to render from one of the scene's `cam` lines instead of the default view.
 
 ## 5. Scripted Input (headless play-testing)
 `simulate(ticks, inputs)` (MCP) and `motor-cli run --inputs` accept comma-separated segments

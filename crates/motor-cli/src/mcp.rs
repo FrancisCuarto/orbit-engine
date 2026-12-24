@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use motor_core::feedback::{assets_dir, feedback_dir};
 use motor_core::project::{scene_name_for, DirSource, SceneSource};
 use motor_core::{inspect_world_summary, library_file, read_scene_file, write_scene_file, World};
-use motor_render::{Camera, MotorRenderer};
+use motor_render::{camera_of, Camera, MotorRenderer};
 use motor_tools::mcp::{self, image_block, text_block};
 use motor_tools::{require_str, tool_defs, ToolSet};
 use serde_json::Value;
@@ -198,6 +198,16 @@ impl McpServer {
             .transpose()?
             .unwrap_or(DEFAULT_HEIGHT);
         let out_path = args.get("out_path").and_then(Value::as_str);
+        let camera_id = match args.get("camera") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(id)) => Some(id.as_str()),
+            Some(_) => return Err("camera must be a string".to_string()),
+        };
+        let aspect = width as f32 / height.max(1) as f32;
+        let camera = match camera_id {
+            Some(id) => camera_of(&self.world, id, aspect)?,
+            None => Camera::for_mode(self.world.config.mode),
+        };
 
         if self.renderer.is_none() {
             let renderer =
@@ -211,7 +221,6 @@ impl McpServer {
 
         renderer.set_assets_dir(Some(assets_dir(self.scene_path.as_deref())));
         renderer.refresh_assets();
-        let camera = Camera::for_mode(self.world.config.mode);
         let png_bytes = renderer
             .render_offscreen_png(&self.world, &camera, width, height)
             .map_err(|e| format!("render error: {e}"))?;

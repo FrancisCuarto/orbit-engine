@@ -229,9 +229,25 @@ fn capture_frame_schema() -> Value {
                 "type": "integer",
                 "minimum": 1
             },
+            "camera": {
+                "type": "string",
+                "description": "Optional: id of a `cam` in the scene to render from"
+            },
             "out_path": {
                 "type": "string",
                 "description": "Optional: also write the PNG to this path"
+            }
+        }
+    })
+}
+
+fn assistant_capture_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "camera": {
+                "type": "string",
+                "description": "Optional: id of a `cam` in the scene to render from"
             }
         }
     })
@@ -265,7 +281,11 @@ pub fn tool_defs(set: ToolSet) -> Vec<ToolDef> {
                 def("make_model", MAKE_MODEL_DESC, make_model_schema()),
             ];
             if images {
-                defs.push(def("capture_frame", ASSISTANT_CAPTURE_DESC, no_params()));
+                defs.push(def(
+                    "capture_frame",
+                    ASSISTANT_CAPTURE_DESC,
+                    assistant_capture_schema(),
+                ));
             }
             defs
         }
