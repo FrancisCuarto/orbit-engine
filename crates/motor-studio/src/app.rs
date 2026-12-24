@@ -291,10 +291,7 @@ impl StudioApp {
         }
 
         let now = Instant::now();
-        let dt = now
-            .duration_since(self.state.last_frame_time)
-            .as_secs_f32()
-            .min(0.1);
+        let dt = now.duration_since(self.state.last_frame_time).as_secs_f32();
         self.state.last_frame_time = now;
 
         if self.state.playing {
@@ -528,7 +525,7 @@ impl StudioState {
                     camera_changed = true;
                 }
                 SimEvent::ActionFailed { rule, msg } => {
-                    messages.push(format_play_failure(&rule, &msg, has_file, has_folder));
+                    messages.extend(format_play_failure(&rule, &msg, has_file, has_folder));
                 }
                 _ => {}
             }
@@ -1594,11 +1591,10 @@ fn make_saves(folder: Option<&FolderView>) -> Box<dyn SaveStore> {
     Box::new(MemSaves::default())
 }
 
-fn format_play_failure(rule: &str, msg: &str, has_file: bool, has_folder: bool) -> String {
-    let goto = rule
-        .strip_prefix("goto(")
-        .and_then(|rest| rest.split([' ', ')']).next());
-    if rule == "save" || rule.starts_with("save(") {
+/// Why a save, load or scene change of Play failed. `None` for the failures of other actions,
+/// which are for whoever debugs the rules.
+fn format_play_failure(rule: &str, msg: &str, has_file: bool, has_folder: bool) -> Option<String> {
+    let text = if rule == "save" || rule.starts_with("save(") {
         // A saved scene has no game scene name only when its file name is not a valid one.
         if msg.contains("save the scene first") && has_file {
             t("Rename the scene file (only unaccented letters, numbers, _ or -) so the game can be saved", "Cambia el nombre del archivo de la escena (solo letras sin acentos, números, _ o -) para poder guardar la partida").to_string()
@@ -1632,7 +1628,8 @@ fn format_play_failure(rule: &str, msg: &str, has_file: bool, has_folder: bool) 
                 "No se pudo cargar la partida: {msg}"
             )
         }
-    } else if let Some(scene) = goto {
+    } else {
+        let scene = rule.strip_prefix("goto(")?.split([' ', ')']).next()?;
         if has_folder {
             tf!(
                 "Could not go to scene {scene}: {msg}",
@@ -1644,12 +1641,8 @@ fn format_play_failure(rule: &str, msg: &str, has_file: bool, has_folder: bool) 
                 "Guarda la escena para poder ir a la escena {scene} (las escenas de un juego van en la misma carpeta)"
             )
         }
-    } else {
-        tf!(
-            "Could not run {rule}: {msg}",
-            "No se pudo ejecutar {rule}: {msg}"
-        )
-    }
+    };
+    Some(text)
 }
 
 /// Status-bar warning for sprite files that could not be drawn.
@@ -2210,6 +2203,26 @@ mod tests {
             .unwrap()
             .expect("slot 1 should be saved");
         assert_eq!(motor_core::save_scene_of(&saved), Ok("b".to_string()));
+    }
+
+    /// A rule about something already destroyed does nothing: no message for the player.
+    #[test]
+    fn play_says_nothing_about_other_failed_actions() {
+        let mut state = StudioApp::new(None).state;
+        state
+            .session
+            .apply("e x @box(1,1,1) at(0,9,0)\non start -> destroy(x), hurt(x)")
+            .unwrap();
+        let before = state.scene_status.clone();
+        state.step_once();
+        let events = &state.session.world().events;
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e, SimEvent::ActionFailed { .. })),
+            "{events:?}"
+        );
+        assert_eq!(state.scene_status, before);
     }
 
     #[test]

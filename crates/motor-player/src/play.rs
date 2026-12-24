@@ -6,6 +6,8 @@ use motor_core::{InputState, SaveStore, SceneMode, SimEvent, World};
 use motor_render::{follow_height, level_bounds, player_position, Camera};
 
 pub const FIXED_DT: f32 = 1.0 / 60.0;
+/// The longest frame that is simulated: after a stall the game waits instead of rushing.
+const MAX_FRAME: f32 = 0.1;
 
 /// One run of a game, from pressing Play (or opening an exported game) to its end.
 #[derive(Debug, Default)]
@@ -30,7 +32,7 @@ impl PlayLoop {
         saves: &mut dyn SaveStore,
     ) -> Vec<SimEvent> {
         let mut events = Vec::new();
-        self.pending += dt;
+        self.pending += dt.min(MAX_FRAME);
         while self.pending >= FIXED_DT {
             self.pending -= FIXED_DT;
             events.extend(self.tick(world, input, src, saves));
