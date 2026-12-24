@@ -74,4 +74,13 @@ fn without_its_files_it_says_what_to_do() {
     assert!(!out.status.success());
     let text = String::from_utf8_lossy(&out.stderr);
     assert!(text.contains(".zip"), "{text}");
+
+    // Half extracted: the project file is missing.
+    let data = data_dir("half");
+    std::fs::write(data.join("exportar.orbit"), "title S\nid test3\n").unwrap();
+    let out = play(&data, &[]);
+    assert!(!out.status.success());
+    let text = String::from_utf8_lossy(&out.stderr);
+    assert!(text.contains(".zip"), "{text}");
+    assert!(text.contains("proyecto.orbit"), "{text}");
 }

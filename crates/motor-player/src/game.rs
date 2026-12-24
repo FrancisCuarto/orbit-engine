@@ -1,5 +1,6 @@
 //! The window of an exported game.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -23,7 +24,7 @@ use crate::{t, GameFiles};
 
 /// How long a message such as "Game saved" stays.
 const MESSAGE_TIME: Duration = Duration::from_millis(2500);
-/// The end menu ignores the keys the player was still pressing when the game ended.
+/// The end menu ignores what the player was still pressing or clicking when the game ended.
 const END_DELAY: Duration = Duration::from_millis(700);
 
 /// Opens the window and plays until the player quits.
@@ -139,6 +140,8 @@ struct Game {
     camera: Camera,
     input: InputState,
     pressed: Pressed,
+    /// Keys the menu used: they are not for the game until they are released.
+    for_menu: BTreeSet<&'static str>,
     gamepads: Gamepads,
     pause: Option<Menu>,
     end: Option<(Menu, Instant)>,
@@ -158,6 +161,7 @@ impl Game {
             play: PlayLoop::default(),
             input: InputState::default(),
             pressed: Pressed::default(),
+            for_menu: BTreeSet::new(),
             gamepads: Gamepads::default(),
             pause: None,
             end: None,
@@ -199,11 +203,14 @@ impl Game {
 
     fn restart(&mut self) {
         // The scene was read when the game started: it can only fail if its files were touched.
-        if let Ok(world) = self.files.first_world() {
-            self.camera = Camera::for_mode(world.config.mode);
-            self.world = world;
-            self.play = PlayLoop::default();
-            self.end = None;
+        match self.files.first_world() {
+            Ok(world) => {
+                self.camera = Camera::for_mode(world.config.mode);
+                self.world = world;
+                self.play = PlayLoop::default();
+                self.end = None;
+            }
+            Err(_) => self.message = Some((scene_unreadable(), Instant::now())),
         }
     }
 
@@ -219,11 +226,11 @@ impl Game {
         }
     }
 
-    /// Reads the keys, the mouse and the gamepads, for the game or for the open menu.
-    fn read_input(&mut self, ctx: &egui::Context) {
-        let mut pressed = ctx.input(|i| read_keyboard_and_mouse(i, true));
-        self.gamepads.read(&mut pressed);
+    /// The keys, mouse buttons and gamepad buttons held now, for the game or for the open menu.
+    fn use_keys(&mut self, pressed: Pressed) {
         let just = just_pressed(&pressed, &self.pressed);
+        let paused = self.pause.is_some();
+        let mut chosen = false;
         self.pressed = pressed;
 
         let alt_enter = self.pressed.0.contains("Alt") && just.contains("Enter");
@@ -242,18 +249,26 @@ impl Game {
                 _ => None,
             };
             if let Some(choice) = choice {
+                chosen = true;
                 self.choose(choice);
             }
         }
+        if paused || chosen {
+            self.for_menu.extend(just);
+        }
+        self.for_menu.retain(|key| self.pressed.0.contains(key));
         self.input = if self.pause.is_some() {
             InputState::default()
         } else {
-            actions_from(&effective_bindings(&self.world), &self.pressed)
+            let keys = self.pressed.0.difference(&self.for_menu).copied();
+            actions_from(&effective_bindings(&self.world), &Pressed(keys.collect()))
         };
     }
 
     fn ui(&mut self, ctx: &egui::Context, view: egui::TextureId) {
-        self.read_input(ctx);
+        let mut pressed = ctx.input(|i| read_keyboard_and_mouse(i, true));
+        self.gamepads.read(&mut pressed);
+        self.use_keys(pressed);
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
             .show(ctx, |ui| {
@@ -298,7 +313,9 @@ impl Game {
         };
         let clicked = match (&mut self.pause, &mut self.end) {
             (Some(menu), _) => menu.ui(ctx, 0.0, label),
-            (None, Some((menu, _))) => menu.ui(ctx, 130.0, label),
+            (None, Some((menu, since))) => menu
+                .ui(ctx, 130.0, label)
+                .filter(|_| since.elapsed() > END_DELAY),
             _ => None,
         };
         if let Some(choice) = clicked {
@@ -313,7 +330,14 @@ impl Game {
     }
 }
 
-/// What the player is told about saves and loads.
+fn scene_unreadable() -> &'static str {
+    t(
+        "That part of the game could not be opened. Extract the .zip again.",
+        "No se pudo abrir esa parte del juego. Vuelve a descomprimir el .zip.",
+    )
+}
+
+/// What the player is told about saves, loads and scenes that don't open.
 fn message(event: &SimEvent) -> Option<&'static str> {
     Some(match event {
         SimEvent::GameSaved { .. } => t("Game saved", "Partida guardada"),
@@ -335,6 +359,44 @@ fn message(event: &SimEvent) -> Option<&'static str> {
             "The game could not be saved",
             "No se pudo guardar la partida",
         ),
+        SimEvent::ActionFailed { rule, .. } if rule.starts_with("goto") => scene_unreadable(),
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_key_that_closes_a_menu_does_not_reach_the_game() {
+        let dir = std::env::temp_dir().join(format!("orbit-player-menu-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for (file, text) in [
+            (motor_core::EXPORT_FILE, "title M\nid m1\n"),
+            ("proyecto.orbit", "game M start=a\n"),
+            ("a.dsl", "scene a mode=2d\ninput pause=Escape\n"),
+        ] {
+            std::fs::write(dir.join(file), text).unwrap();
+        }
+        let files = GameFiles::open(&dir).unwrap();
+        let world = files.first_world().unwrap();
+        let mut game = Game::new(files, Box::new(motor_core::MemSaves::default()), world);
+        let mut keys = |keys: &[&'static str]| {
+            game.use_keys(Pressed(keys.iter().copied().collect()));
+            let held = ["jump", "right", "pause"].map(|a| game.input.is_held(a));
+            (game.pause.is_some(), held)
+        };
+        let nothing = [false; 3];
+        for (open, close) in [("PadStart", "PadA"), ("Escape", "Escape")] {
+            assert_eq!(keys(&["Right"]), (false, [false, true, false]));
+            assert_eq!(keys(&["Right", open]), (true, nothing));
+            assert_eq!(keys(&["Right"]), (true, nothing));
+            let closed = (false, [false, true, false]);
+            assert_eq!(keys(&["Right", close]), closed, "{close} is the menu's");
+            assert_eq!(keys(&["Right", close]), closed, "also while it is held");
+            assert_eq!(keys(&[]), (false, nothing));
+        }
+        assert_eq!(keys(&["PadA"]), (false, [true, false, false]));
+    }
 }

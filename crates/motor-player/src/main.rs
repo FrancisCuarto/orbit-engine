@@ -51,10 +51,10 @@ impl GameFiles {
             )
             .to_string()
         })?;
-        let info = parse_export_info(&info)?;
-        let source = DirSource::open(dir)?;
+        let info = parse_export_info(&info).map_err(damaged)?;
+        let source = DirSource::open(dir).map_err(damaged)?;
         let start = source.project().map(|p| p.start.clone());
-        let start = start.ok_or("the game has no start scene")?;
+        let start = start.ok_or_else(|| damaged("proyecto.orbit".into()))?;
         Ok(GameFiles {
             info,
             source,
@@ -64,12 +64,13 @@ impl GameFiles {
 
     /// The start scene, as it is when the game begins.
     pub fn first_world(&self) -> Result<World, String> {
-        let mut world = self.source.load(&self.start)?;
+        let mut world = self.source.load(&self.start).map_err(damaged)?;
         world.logic.scene = Some(self.start.clone());
         Ok(world)
     }
 
-    /// Where the player's saved games go.
+    /// Where the player's saved games go. The title counts too: someone who copies the folder of
+    /// a game to start another one copies its id, and one game must never overwrite the other's.
     fn saves(&self) -> Box<dyn SaveStore> {
         let key = format!("{}-{}", self.info.title, self.info.id);
         match dirs::data_dir() {
@@ -77,6 +78,19 @@ impl GameFiles {
             None => Box::new(MemSaves::default()),
         }
     }
+}
+
+/// Files that the exporter wrote well and can't be read now.
+fn damaged(detail: String) -> String {
+    format!(
+        "{}\n\n{detail}",
+        t(
+            "The game's files are damaged or incomplete. Extract the .zip again, \
+             or download it again.",
+            "Los archivos del juego están dañados o incompletos. Vuelve a descomprimir \
+             el .zip, o descárgalo otra vez.",
+        )
+    )
 }
 
 #[derive(Default)]
