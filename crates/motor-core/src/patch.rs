@@ -259,6 +259,7 @@ fn share_element(world: &mut World, name: &str, file: &str) -> Result<(), MotorE
     let library = world.library.get_or_insert_with(|| Library {
         file: file.to_string(),
         removed: Vec::new(),
+        new: true,
     });
     library.removed.retain(|n| n != name);
     if world.elements[idx].shared {

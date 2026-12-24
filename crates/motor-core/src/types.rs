@@ -313,14 +313,26 @@ pub struct ElementDef {
 }
 
 /// The shared elements file of a scene (`use <file>.dsl`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct Library {
     /// File name next to the scene, e.g. `elementos.dsl`.
     pub file: String,
     /// Shared elements deleted since the scene was opened, so saving drops them from the file.
     #[serde(default)]
     pub removed: Vec<String>,
+    /// The scene was not read with a `use` line, it started sharing after: saving settles the file.
+    #[serde(default)]
+    pub new: bool,
 }
+
+/// `new` is not part of the scene: it reads back the same without it.
+impl PartialEq for Library {
+    fn eq(&self, other: &Self) -> bool {
+        self.file == other.file && self.removed == other.removed
+    }
+}
+
+impl Eq for Library {}
 
 /// An `input <action>=<key>,<key>…` line: the keys, mouse and gamepad buttons of an action.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
