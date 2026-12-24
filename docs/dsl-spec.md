@@ -244,7 +244,8 @@ def moneda @circle(0.3) col(#ffd54f)
   (`get_dsl_slice`) shows every element and names the shared ones on the `use` line:
   `use elementos.dsl moneda pinchos`. Those names are optional and checked when parsing.
 - Patch `share <name>` moves an element to the shared file (when the scene has none
-  yet: the folder's `elementos.dsl` or `elements.dsl`, or else a new one). `def <name> ...` on a shared element replaces it in the shared file.
+  yet, saving uses the folder's `elementos.dsl` or `elements.dsl`, or else creates one).
+  `def <name> ...` on a shared element replaces it in the shared file.
 
 ## 3g. 3D Models (`mdl`)
 ```text

@@ -841,13 +841,6 @@ impl StudioState {
         };
         self.saves = make_saves(self.folder.as_ref());
         self.saved_slots = self.saves.slots();
-        self.choose_shared_file();
-    }
-
-    fn choose_shared_file(&mut self) {
-        let dir = self.scene_path.as_deref().and_then(Path::parent);
-        self.session
-            .set_shared_file(crate::project_panel::shared_file(dir));
     }
 
     fn clear_saves(&mut self) {
@@ -1384,7 +1377,6 @@ impl StudioState {
                     "No se pudo recordar el idioma: {err}"
                 ),
             };
-            self.choose_shared_file();
         }
     }
 
@@ -2412,6 +2404,43 @@ mod tests {
             assert!(state.open_scene(a), "{name}: {}", state.scene_status);
             assert!(!state.folder.as_ref().unwrap().shared.is_empty(), "{name}");
         }
+    }
+
+    #[test]
+    fn a_scene_saved_into_a_game_uses_its_shared_file() {
+        // The game got its file after the scene shared an element, or the scene had no folder.
+        for (lang, theirs, ours) in [
+            (Lang::En, "elementos.dsl", "elements.dsl"),
+            (Lang::Es, "elements.dsl", "elementos.dsl"),
+        ] {
+            crate::i18n::set_lang(lang);
+            let dir = scene_dir(&format!("into-{theirs}"));
+            let mut state = StudioApp::new(None).state;
+            state
+                .session
+                .apply("def coin @circle(0.3)\nshare coin")
+                .unwrap();
+            std::fs::write(dir.join(theirs), "def key @rect(1,1)\n").unwrap();
+            let a = dir.join("a.dsl");
+            for _ in 0..2 {
+                state.save_to(a.clone());
+                let saved = std::fs::read_to_string(dir.join(theirs)).unwrap();
+                assert!(saved.contains("def key") && saved.contains("def coin"));
+                assert!(!dir.join(ours).exists());
+            }
+            assert!(state.open_scene(a), "{}", state.scene_status);
+        }
+        // A scene that takes the name itself.
+        crate::i18n::set_lang(Lang::En);
+        let dir = scene_dir("named-elements");
+        let mut state = StudioApp::new(None).state;
+        state
+            .session
+            .apply("def coin @circle(0.3)\nshare coin")
+            .unwrap();
+        state.save_to(dir.join("elements.dsl"));
+        assert!(state.open_scene(dir.join("elements.dsl")));
+        assert!(state.session.world().element("coin").unwrap().shared);
     }
 
     #[test]

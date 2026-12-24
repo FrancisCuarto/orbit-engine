@@ -4,9 +4,7 @@ use std::path::{Path, PathBuf};
 
 use motor_core::feedback::{assets_dir, feedback_dir};
 use motor_core::project::{scene_name_for, DirSource, SceneSource};
-use motor_core::{
-    inspect_world_summary, library_in, read_scene_file, write_scene_file, World, DEFAULT_LIBRARY,
-};
+use motor_core::{inspect_world_summary, library_file, read_scene_file, write_scene_file, World};
 use motor_render::{Camera, MotorRenderer};
 use motor_tools::mcp::{self, image_block, text_block};
 use motor_tools::{require_str, tool_defs, ToolSet};
@@ -123,8 +121,8 @@ impl McpServer {
         let path = require_str(args, "path")?;
         write_scene_file(Path::new(path), &self.world).map_err(|e| format!("save error: {e}"))?;
         self.set_scene_path(path);
-        let also = match &self.world.library {
-            Some(lib) => format!(" and {}", lib.file),
+        let also = match library_file(Path::new(path), &self.world) {
+            Some(file) => format!(" and {file}"),
             None => String::new(),
         };
         Ok(format!(
@@ -138,8 +136,7 @@ impl McpServer {
     }
 
     fn tool_apply_patch(&mut self, args: &Value) -> Result<String, String> {
-        let library = self.folder.as_ref().and_then(|f| library_in(f.dir()));
-        motor_tools::apply_patch(&mut self.world, args, library.unwrap_or(DEFAULT_LIBRARY))
+        motor_tools::apply_patch(&mut self.world, args)
     }
 
     fn tool_simulate(&mut self, args: &Value) -> Result<String, String> {

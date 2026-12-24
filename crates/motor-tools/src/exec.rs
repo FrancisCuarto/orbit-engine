@@ -34,12 +34,10 @@ pub fn get_dsl_slice(world: &World, args: &Value) -> String {
     serialize_dsl_filtered(world, filter)
 }
 
-/// `apply_patch`: atomic patch; on error the world is unchanged. `library` is the file `share`
-/// uses when the scene has no shared elements yet.
-pub fn apply_patch(world: &mut World, args: &Value, library: &str) -> Result<String, String> {
+/// `apply_patch`: atomic patch; on error the world is unchanged.
+pub fn apply_patch(world: &mut World, args: &Value) -> Result<String, String> {
     let patch = require_str(args, "patch_str")?;
-    motor_core::apply_patch_sharing_in(world, patch, library)
-        .map_err(|e| format!("patch error: {e}"))
+    motor_core::apply_patch(world, patch).map_err(|e| format!("patch error: {e}"))
 }
 
 /// Most input scripts one `simulate` call may try.

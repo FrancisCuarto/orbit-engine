@@ -79,12 +79,11 @@ fn apply_patch_error_leaves_world_untouched() {
     let err = apply_patch(
         &mut world,
         &json!({"patch_str": "e b @rect(1,1) at(1,0)\ne x @nope"}),
-        "elementos.dsl",
     )
     .unwrap_err();
     assert!(err.starts_with("patch error:"), "{err}");
     assert_eq!(world, before);
-    let missing = apply_patch(&mut world, &json!({}), "elementos.dsl").unwrap_err();
+    let missing = apply_patch(&mut world, &json!({})).unwrap_err();
     assert!(missing.contains("patch_str"), "{missing}");
 }
 

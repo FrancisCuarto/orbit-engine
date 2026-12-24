@@ -1,8 +1,8 @@
 //! Scene editing session: every edit is a DSL patch, with undo/redo and a Play snapshot.
 
-use motor_core::{apply_patch_sharing_in, World, DEFAULT_LIBRARY};
+use motor_core::{apply_patch_sharing_in, MotorError, World, DEFAULT_LIBRARY, ENGLISH_LIBRARY};
 
-use crate::i18n::Tr;
+use crate::i18n::{t, Tr};
 
 const PLAYING_MSG: Tr = Tr(
     "stop the game (Reset) to edit",
@@ -16,6 +16,11 @@ const NO_GROUP_MSG: Tr = Tr(
     "no assistant change is in progress",
     "no hay un cambio del asistente en curso",
 );
+
+/// A new shared elements file is named in Studio's language; saving uses the one the game has.
+fn apply_patch(world: &mut World, patch: &str) -> Result<String, MotorError> {
+    apply_patch_sharing_in(world, patch, t(ENGLISH_LIBRARY, DEFAULT_LIBRARY))
+}
 
 /// Marks the undo steps made by one assistant reply.
 pub type StepTag = u64;
@@ -34,7 +39,7 @@ struct Group {
     base: World,
 }
 
-/// Owns the scene being edited. Edits go through [`apply_patch_sharing_in`]; each successful edit
+/// Owns the scene being edited. Edits go through [`motor_core::apply_patch`]; each successful edit
 /// stores the previous scene for undo. While a Play session is active, edits are blocked
 /// and [`EditSession::reset_play`] restores the scene as it was before Play.
 #[derive(Debug, Clone)]
@@ -46,8 +51,6 @@ pub struct EditSession {
     play_snapshot: Option<World>,
     group: Option<Group>,
     dirty: bool,
-    /// Where `share` puts the elements of a scene that shares none yet.
-    shared_file: &'static str,
 }
 
 impl EditSession {
@@ -62,7 +65,6 @@ impl EditSession {
             play_snapshot: None,
             group: None,
             dirty: false,
-            shared_file: DEFAULT_LIBRARY,
         }
     }
 
@@ -85,8 +87,7 @@ impl EditSession {
         }
         self.commit_preview();
         let before = self.world.clone();
-        let summary = apply_patch_sharing_in(&mut self.world, patch, self.shared_file)
-            .map_err(|e| e.to_string())?;
+        let summary = apply_patch(&mut self.world, patch).map_err(|e| e.to_string())?;
         self.push_undo(before, None);
         Ok(summary)
     }
@@ -107,8 +108,7 @@ impl EditSession {
             .preview_base
             .clone()
             .unwrap_or_else(|| self.world.clone());
-        let summary = apply_patch_sharing_in(&mut next, patch, self.shared_file)
-            .map_err(|e| e.to_string())?;
+        let summary = apply_patch(&mut next, patch).map_err(|e| e.to_string())?;
         let before = std::mem::replace(&mut self.world, next);
         if self.preview_base.is_none() {
             self.preview_base = Some(before);
@@ -176,7 +176,7 @@ impl EditSession {
         if !self.can_edit() {
             return Err(PLAYING_MSG.get().to_string());
         }
-        apply_patch_sharing_in(&mut self.world, patch, self.shared_file).map_err(|e| e.to_string())
+        apply_patch(&mut self.world, patch).map_err(|e| e.to_string())
     }
 
     /// Closes the group. Returns true if it changed the scene (one tagged undo step added).
@@ -252,17 +252,7 @@ impl EditSession {
 
     /// Replaces the scene with a freshly loaded one: new baseline, no history, not dirty.
     pub fn replace_world(&mut self, world: World) {
-        let shared_file = self.shared_file;
         *self = Self::new(world);
-        self.shared_file = shared_file;
-    }
-
-    pub fn shared_file(&self) -> &'static str {
-        self.shared_file
-    }
-
-    pub fn set_shared_file(&mut self, file: &'static str) {
-        self.shared_file = file;
     }
 
     fn push_undo(&mut self, before: World, tag: Option<StepTag>) {

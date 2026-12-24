@@ -44,7 +44,7 @@ impl ToolHost for WorldHost {
             flag.store(true, Ordering::SeqCst);
         }
         let result = match name {
-            "apply_patch" => motor_tools::apply_patch(&mut self.world, input, "elementos.dsl"),
+            "apply_patch" => motor_tools::apply_patch(&mut self.world, input),
             "get_entity" => motor_tools::get_entity(&self.world, input),
             other => Err(format!("unknown tool {other}")),
         };

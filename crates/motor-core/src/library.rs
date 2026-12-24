@@ -14,9 +14,13 @@ pub const ENGLISH_LIBRARY: &str = "elements.dsl";
 
 /// The shared elements file a game's folder already has, if it has one of the default names.
 pub fn library_in(dir: &Path) -> Option<&'static str> {
-    [DEFAULT_LIBRARY, ENGLISH_LIBRARY].into_iter().find(|name| {
-        std::fs::read_to_string(dir.join(name)).is_ok_and(|text| is_library_file(name, &text))
-    })
+    [DEFAULT_LIBRARY, ENGLISH_LIBRARY]
+        .into_iter()
+        .find(|name| has_library(dir, name))
+}
+
+fn has_library(dir: &Path, name: &str) -> bool {
+    std::fs::read_to_string(dir.join(name)).is_ok_and(|text| is_library_file(name, &text))
 }
 
 /// Checks a shared elements file name: letters, digits, `_` and `-`, ending in `.dsl`, with
@@ -114,10 +118,28 @@ pub fn read_scene_file(path: &Path) -> Result<World, String> {
     .map_err(|e| e.to_string())
 }
 
+/// The shared elements file to write next to the scene at `path`. A scene that started sharing
+/// takes the default name of its language: if the game already has the other one, that is used,
+/// and never a name that a scene has.
+pub fn library_file<'a>(path: &Path, world: &'a World) -> Option<&'a str> {
+    let file = world.library.as_ref()?.file.as_str();
+    let dir = folder_of(path);
+    if ![DEFAULT_LIBRARY, ENGLISH_LIBRARY].contains(&file) || has_library(dir, file) {
+        return Some(file);
+    }
+    let taken = dir.join(file).exists() || path.file_name().is_some_and(|name| name == file);
+    Some(library_in(dir).unwrap_or(if taken { DEFAULT_LIBRARY } else { file }))
+}
+
 /// Writes a scene file and, if it has shared elements, their file next to it. The shared file
 /// keeps the elements other scenes put there (unless this scene deleted them); when both have
 /// an element with the same name, this scene's version wins.
 pub fn write_scene_file(path: &Path, world: &World) -> Result<(), String> {
+    let mut world = world.clone();
+    if let Some(file) = library_file(path, &world).map(str::to_string) {
+        world.library.as_mut().unwrap().file = file;
+    }
+    let world = &world;
     if let Some(lib) = &world.library {
         let lib_path = folder_of(path).join(&lib.file);
         let mut text = serialize_library(world).unwrap_or_default();

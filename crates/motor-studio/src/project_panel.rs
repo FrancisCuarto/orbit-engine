@@ -8,7 +8,7 @@ use egui::RichText;
 use motor_core::project::{DirSource, ProjectIssue, SceneSource};
 use motor_core::{
     library_in, parse_library, parse_project, serialize_project, validate_scene_ref, ElementDef,
-    Project, SceneMode, World, DEFAULT_LIBRARY, ENGLISH_LIBRARY, PROJECT_FILE,
+    Project, SceneMode, World, PROJECT_FILE,
 };
 
 use crate::i18n::{t, tf};
@@ -49,20 +49,6 @@ impl FolderView {
             shared,
             source,
         }
-    }
-}
-
-/// The file for the shared elements of the game in `dir`: the one it has, or else a new one
-/// named in Studio's language (unless a scene already has that name).
-pub fn shared_file(dir: Option<&Path>) -> &'static str {
-    let new = t(ENGLISH_LIBRARY, DEFAULT_LIBRARY);
-    match dir {
-        Some(dir) => library_in(dir).unwrap_or(if dir.join(new).exists() {
-            DEFAULT_LIBRARY
-        } else {
-            new
-        }),
-        None => new,
     }
 }
 
