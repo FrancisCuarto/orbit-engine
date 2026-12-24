@@ -21,6 +21,19 @@ pub enum ErrorKind {
     ContextTooLong,
     Refused,
     Truncated,
+    /// The program (Claude Code, Codex) is not on this computer.
+    ProgramMissing,
+    /// It is not signed in, or its sign-in ended.
+    SignedOut,
+    /// The subscription's limit; `retry_after` says when it ends, if known.
+    PlanLimit,
+    ProgramTooOld,
+    /// It ended, or never started, without an answer.
+    ProgramStopped,
+    /// It offered the AI something besides the open game, so it was stopped.
+    ProgramUnsafe,
+    /// It forgot the conversation. Handled by telling it again; people never read this.
+    SessionLost,
     Other,
 }
 
@@ -131,15 +144,65 @@ impl AgentError {
                 "The reply was cut short. Try asking for something shorter.",
                 "La respuesta quedó cortada. Prueba a pedir algo más corto.",
             ),
-            ErrorKind::Other => (
+            ErrorKind::ProgramMissing => (
+                "{p} is not installed on this computer. Open Agents to see how to install it.",
+                "{p} no está instalado en esta computadora. Abre Agentes para ver cómo instalarlo.",
+            ),
+            ErrorKind::SignedOut => (
+                "Your {p} session ended. Open Agents and sign in again.",
+                "Tu sesión de {p} terminó. Abre Agentes e inicia sesión otra vez.",
+            ),
+            ErrorKind::PlanLimit => (
+                "You reached the limit of your {p} plan. {when}",
+                "Llegaste al límite de tu plan de {p}. {when}",
+            ),
+            ErrorKind::ProgramTooOld => (
+                "Your {p} is too old for Studio. Open Agents to see how to update it.",
+                "Tu versión de {p} es muy antigua para Studio. Abre Agentes para ver cómo actualizarla.",
+            ),
+            ErrorKind::ProgramStopped => (
+                "{p} closed before finishing. Send your request again; if it keeps happening, copy the details for support.",
+                "{p} se cerró antes de terminar. Envía tu pedido otra vez; si sigue pasando, copia los detalles para soporte.",
+            ),
+            ErrorKind::ProgramUnsafe => (
+                "Studio stopped {p} because it could use things outside your game. Update {p} and Orbit Engine, and try again.",
+                "Studio detuvo {p} porque podía usar cosas fuera de tu juego. Actualiza {p} y Orbit Engine, y prueba otra vez.",
+            ),
+            ErrorKind::SessionLost | ErrorKind::Other => (
                 "Something went wrong talking to {p}. You can copy the details for support.",
                 "Algo salió mal al hablar con {p}. Puedes copiar los detalles para soporte.",
             ),
         };
-        match lang {
-            Lang::En => en,
-            Lang::Es => es,
+        pick(lang, en, es)
+            .replace("{p}", &self.provider)
+            .replace("{when}", &wait_text(self.retry_after, lang))
+    }
+}
+
+/// When a plan's limit ends, in words.
+fn wait_text(wait: Option<Duration>, lang: Lang) -> String {
+    let minutes = wait.map(|w| w.as_secs().div_ceil(60).max(1));
+    let (en, es) = match minutes {
+        None => return pick(lang, "Try again later.", "Prueba más tarde.").to_string(),
+        Some(m) if m < 60 => (format!("{m} min"), format!("{m} min")),
+        Some(m) if m < 48 * 60 => {
+            let text = format!("{} h {} min", m / 60, m % 60);
+            (text.clone(), text)
         }
-        .replace("{p}", &self.provider)
+        Some(m) => {
+            let days = m.div_ceil(24 * 60);
+            (format!("{days} days"), format!("{days} días"))
+        }
+    };
+    match lang {
+        Lang::En => format!("You can use it again in {en}."),
+        Lang::Es => format!("Podrás usarlo otra vez en {es}."),
+    }
+}
+
+fn pick<'a>(lang: Lang, en: &'a str, es: &'a str) -> &'a str {
+    match lang {
+        Lang::En => en,
+        Lang::Es => es,
     }
 }

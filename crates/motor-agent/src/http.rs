@@ -33,7 +33,7 @@ pub fn http_agent() -> ureq::Agent {
 
 /// The `ring` provider (no cmake or nasm needed to build on Windows), created once and also
 /// installed as the process default.
-fn crypto_provider() -> Arc<CryptoProvider> {
+pub(crate) fn crypto_provider() -> Arc<CryptoProvider> {
     static PROVIDER: OnceLock<Arc<CryptoProvider>> = OnceLock::new();
     PROVIDER
         .get_or_init(|| {

@@ -270,6 +270,8 @@ fn comments_and_missing_components_and_more_errors() {
         "orbit-save 1\nscene a\ns suelo ground=2\n",
         "orbit-save 1\nscene a\ns suelo face=up\n",
         "orbit-save 1\nscene a\ns suelo pat=0.5,sideways\n",
+        "orbit-save 1\nscene a\ncam\n",
+        "orbit-save 1\nscene a\ncam +bad\n",
     ] {
         let err = read_save(bad, base.clone()).unwrap_err();
         assert!(err.contains("line 3"), "input:\n{bad}\nerr: {err}");
@@ -285,4 +287,51 @@ fn held_actions_read_old_act_and_skip_unknown() {
     assert_eq!(held, ["dash", "interact"]);
     let text = write_save(&r.world, &base).unwrap();
     assert!(text.contains("held dash interact"), "{text}");
+}
+
+#[test]
+fn save_keeps_the_active_camera() {
+    assert_eq!(SAVE_VERSION, 1);
+    let base = parse_dsl(
+        "scene a mode=3d\n\
+         cam a follow=h\n\
+         cam b at(5,5,5) look=h\n\
+         e h @box(1,1,1) at(0,0,0)\n",
+    )
+    .unwrap();
+
+    // With the first camera active, no `cam` line is written.
+    let mut w = base.clone();
+    w.logic.scene = Some("a".to_string());
+    let fresh = write_save(&w, &base).unwrap();
+    assert_eq!(fresh, "orbit-save 1\nscene a\n");
+
+    // With `b` active, `\ncam b\n` is written (after `carry_hp`) and restored.
+    w.logic.carried_hp = Some(2);
+    w.logic.camera = Some("b".to_string());
+    let text = write_save(&w, &base).unwrap();
+    assert!(text.contains("\ncam b\n"), "{text}");
+    let hp_pos = text.find("carry_hp 2").unwrap();
+    let cam_pos = text.find("cam b").unwrap();
+    assert!(cam_pos > hp_pos, "cam should follow carry_hp:\n{text}");
+
+    let restored = read_save(&text, base.clone()).unwrap();
+    assert_eq!(restored.skipped, 0);
+    assert_eq!(restored.world.logic.camera.as_deref(), Some("b"));
+    assert_eq!(game_state(&restored.world), game_state(&w));
+
+    // If the scene no longer has camera `b`, it is skipped and the first camera stays active.
+    let without_b = parse_dsl(
+        "scene a mode=3d\n\
+         cam a follow=h\n\
+         e h @box(1,1,1) at(0,0,0)\n",
+    )
+    .unwrap();
+    let restored2 = read_save(&text, without_b).unwrap();
+    assert_eq!(restored2.skipped, 1);
+    assert_eq!(restored2.world.logic.camera, None);
+    assert_eq!(
+        motor_core::active_cam(&restored2.world).map(|c| c.id.as_str()),
+        Some("a")
+    );
 }

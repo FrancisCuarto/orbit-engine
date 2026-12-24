@@ -4,66 +4,14 @@ use std::path::{Path, PathBuf};
 
 use motor_core::feedback::{assets_dir, feedback_dir};
 use motor_core::project::{scene_name_for, DirSource, SceneSource};
-use motor_core::{inspect_world_summary, read_scene_file, write_scene_file, World};
+use motor_core::{inspect_world_summary, library_file, read_scene_file, write_scene_file, World};
 use motor_render::{Camera, MotorRenderer};
-use motor_tools::{base64_encode, require_str, tool_defs, ToolSet};
-use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use motor_tools::mcp::{self, image_block, text_block};
+use motor_tools::{require_str, tool_defs, ToolSet};
+use serde_json::Value;
 
-/// MCP protocol revisions this server speaks, newest first.
-const SUPPORTED_PROTOCOL_VERSIONS: &[&str] =
-    &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const DEFAULT_WIDTH: u32 = 800;
 const DEFAULT_HEIGHT: u32 = 600;
-
-#[derive(Debug, Deserialize)]
-struct JsonRpcRequest {
-    #[allow(dead_code)]
-    jsonrpc: Option<String>,
-    id: Option<Value>,
-    method: String,
-    #[serde(default)]
-    params: Value,
-}
-
-#[derive(Debug, Serialize)]
-struct JsonRpcResponse {
-    jsonrpc: &'static str,
-    id: Value,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    result: Option<Value>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    error: Option<JsonRpcError>,
-}
-
-#[derive(Debug, Serialize)]
-struct JsonRpcError {
-    code: i64,
-    message: String,
-}
-
-impl JsonRpcResponse {
-    fn ok(id: Value, result: Value) -> Self {
-        Self {
-            jsonrpc: "2.0",
-            id,
-            result: Some(result),
-            error: None,
-        }
-    }
-
-    fn err(id: Value, code: i64, message: impl Into<String>) -> Self {
-        Self {
-            jsonrpc: "2.0",
-            id,
-            result: None,
-            error: Some(JsonRpcError {
-                code,
-                message: message.into(),
-            }),
-        }
-    }
-}
 
 /// Stateful stdio MCP server holding the active `World` and lazily initialized `MotorRenderer`.
 pub struct McpServer {
@@ -110,52 +58,21 @@ impl McpServer {
     }
 
     /// Processes a single JSON-RPC request line and returns an optional response.
-    fn handle_line(&mut self, line: &str) -> Option<JsonRpcResponse> {
-        let req: JsonRpcRequest = match serde_json::from_str(line) {
-            Ok(r) => r,
-            Err(e) => {
-                return Some(JsonRpcResponse::err(
-                    Value::Null,
-                    -32700,
-                    format!("parse error: {e}"),
-                ));
-            }
-        };
-
-        // Notifications (no id, or explicitly notifications/initialized) do not receive a response.
-        if req.method == "notifications/initialized" || req.id.is_none() {
-            return None;
+    fn handle_line(&mut self, line: &str) -> Option<Value> {
+        match serde_json::from_str(line) {
+            Ok(request) => mcp::respond(&request, &tool_defs(ToolSet::Mcp), &mut |name, args| {
+                self.call_tool(name, args)
+            }),
+            Err(e) => Some(mcp::error(
+                Value::Null,
+                -32700,
+                &format!("parse error: {e}"),
+            )),
         }
-
-        let id = req.id.unwrap_or(Value::Null);
-        let resp = match req.method.as_str() {
-            "initialize" => JsonRpcResponse::ok(
-                id,
-                json!({
-                    "protocolVersion": negotiate_protocol(&req.params),
-                    "capabilities": { "tools": {} },
-                    "serverInfo": {
-                        "name": "orbit-engine",
-                        "version": env!("CARGO_PKG_VERSION")
-                    }
-                }),
-            ),
-            "ping" => JsonRpcResponse::ok(id, json!({})),
-            "tools/list" => JsonRpcResponse::ok(id, json!({ "tools": tool_definitions() })),
-            "tools/call" => self.handle_tool_call(id, &req.params),
-            other => JsonRpcResponse::err(id, -32601, format!("method not found: {other}")),
-        };
-
-        Some(resp)
     }
 
-    fn handle_tool_call(&mut self, id: Value, params: &Value) -> JsonRpcResponse {
-        let Some(name) = params.get("name").and_then(Value::as_str) else {
-            return JsonRpcResponse::err(id, -32602, "missing tool 'name'");
-        };
-        let args = params.get("arguments").unwrap_or(&Value::Null);
-
-        let result = match name {
+    fn call_tool(&mut self, name: &str, args: &Value) -> Result<Vec<Value>, String> {
+        match name {
             "load_scene" => self.tool_load_scene(args).map(text_content),
             "save_scene" => self.tool_save_scene(args).map(text_content),
             "get_dsl_slice" => self.tool_get_dsl_slice(args).map(text_content),
@@ -168,14 +85,6 @@ impl McpServer {
             "list_assets" => Ok(text_content(self.tool_list_assets(args))),
             "make_model" => self.tool_make_model(args),
             unknown => Err(format!("unknown tool: {unknown}")),
-        };
-
-        match result {
-            Ok(content) => JsonRpcResponse::ok(id, json!({ "content": content })),
-            Err(err_text) => JsonRpcResponse::ok(
-                id,
-                json!({ "content": text_content(err_text), "isError": true }),
-            ),
         }
     }
 
@@ -212,8 +121,8 @@ impl McpServer {
         let path = require_str(args, "path")?;
         write_scene_file(Path::new(path), &self.world).map_err(|e| format!("save error: {e}"))?;
         self.set_scene_path(path);
-        let also = match &self.world.library {
-            Some(lib) => format!(" and {}", lib.file),
+        let also = match library_file(Path::new(path), &self.world) {
+            Some(file) => format!(" and {file}"),
             None => String::new(),
         };
         Ok(format!(
@@ -260,11 +169,9 @@ impl McpServer {
         let made = motor_tools::make_model(&dir, args, motor_tools::find_sculta().as_deref())?;
         let mut content = Vec::new();
         if let Some(png) = &made.preview_png {
-            content.push(
-                json!({ "type": "image", "data": base64_encode(png), "mimeType": "image/png" }),
-            );
+            content.push(image_block(png));
         }
-        content.push(json!({ "type": "text", "text": made.text }));
+        content.push(text_block(&made.text));
         Ok(content)
     }
 
@@ -319,10 +226,7 @@ impl McpServer {
             note.push_str(&format!(" -> {path}"));
         }
 
-        Ok(vec![
-            json!({ "type": "image", "data": base64_encode(&png_bytes), "mimeType": "image/png" }),
-            json!({ "type": "text", "text": note }),
-        ])
+        Ok(vec![image_block(&png_bytes), text_block(&note)])
     }
 }
 
@@ -332,42 +236,6 @@ impl Default for McpServer {
     }
 }
 
-/// Picks the client's requested protocol revision if supported, else our newest.
-fn negotiate_protocol(params: &Value) -> &'static str {
-    let requested = params.get("protocolVersion").and_then(Value::as_str);
-    SUPPORTED_PROTOCOL_VERSIONS
-        .iter()
-        .copied()
-        .find(|v| Some(*v) == requested)
-        .unwrap_or(SUPPORTED_PROTOCOL_VERSIONS[0])
-}
-
 fn text_content(text: String) -> Vec<Value> {
-    vec![json!({ "type": "text", "text": text })]
-}
-
-fn tool_definitions() -> Value {
-    Value::Array(
-        tool_defs(ToolSet::Mcp)
-            .iter()
-            .map(|def| def.to_mcp_json())
-            .collect(),
-    )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn protocol_negotiation_echoes_supported_or_falls_back() {
-        assert_eq!(
-            negotiate_protocol(&json!({"protocolVersion": "2024-11-05"})),
-            "2024-11-05"
-        );
-        assert_eq!(
-            negotiate_protocol(&json!({"protocolVersion": "1999-01-01"})),
-            SUPPORTED_PROTOCOL_VERSIONS[0]
-        );
-    }
+    vec![text_block(&text)]
 }

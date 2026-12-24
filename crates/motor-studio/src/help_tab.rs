@@ -113,7 +113,7 @@ pub fn ui(ui: &mut egui::Ui) {
         t("Controls", "Controles"),
         &[
             t("Controls (in the Scene panel) shows the keys, mouse and gamepad buttons for each action: move, jump, attack, interact and pause.", "En Controles (panel de Escena) ves las teclas, el ratón y el mando de cada acción: moverse, saltar, atacar, interactuar y pausa."),
-            t("＋ adds a key: press the one you want, a gamepad button, or click on the scene. A key with × can be removed; Restore goes back to the defaults.", "＋ añade una tecla: pulsa la que quieras, un botón del mando o haz clic sobre la escena. Una tecla con × se quita; Restablecer vuelve a las de siempre."),
+            t("+ adds a key: press the one you want, a gamepad button, or click on the scene. A key with × can be removed; Restore goes back to the defaults.", "+ añade una tecla: pulsa la que quieras, un botón del mando o haz clic sobre la escena. Una tecla con × se quita; Restablecer vuelve a las de siempre."),
             t("Create your own actions (run, shoot…) with “Add action” and use them in the rule “When a control is pressed”.", "Crea acciones tuyas (correr, disparar…) con «Añadir acción» y úsalas en la regla «Al pulsar un control»."),
         ],
     );
@@ -132,7 +132,7 @@ pub fn ui(ui: &mut egui::Ui) {
         ui,
         t("Shared elements", "Elementos compartidos"),
         &[
-            t("In Elements, “Share with all scenes” saves the element in elementos.dsl, next to the scene. A change to it shows up in every level.", "En Elementos, «Compartir con todas las escenas» guarda el elemento en elementos.dsl, junto a la escena. Un cambio en él se ve en todos los niveles."),
+            t("In Elements, “Share with all scenes” saves the element in a file (elements.dsl), next to the scene. A change to it shows up in every level.", "En Elementos, «Compartir con todas las escenas» guarda el elemento en elementos.dsl, junto a la escena. Un cambio en él se ve en todos los niveles."),
             t("In another scene, “Use the game's shared elements” brings them in. New scenes already use them.", "En otra escena, «Usar los elementos compartidos del juego» los trae. Las escenas nuevas ya los usan."),
             t("Each copy keeps its own settings, as always.", "Cada copia conserva sus propios ajustes, como siempre."),
             t("A shared element used by other scenes cannot be deleted until you remove its copies there.", "Un elemento compartido que usan otras escenas no se borra hasta que quites allí sus copias."),

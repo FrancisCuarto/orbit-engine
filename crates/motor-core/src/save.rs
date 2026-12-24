@@ -7,12 +7,13 @@ use std::path::{Path, PathBuf};
 
 use glam::Vec3;
 
+use crate::camera::active_cam;
 use crate::dsl::{
     format_entity, parse_entity_tokens, parse_f32, parse_vec3, strip_func, tokenize_line,
 };
 use crate::element::validate_element_name;
 use crate::input::has_action;
-use crate::logic::validate_var_name;
+use crate::logic::{plain_id, validate_var_name};
 use crate::probe::status_str;
 use crate::project::validate_scene_ref;
 use crate::types::{ElementDef, Entity, GameStatus, Shape, World};
@@ -157,6 +158,11 @@ pub fn write_save(world: &World, base: &World) -> Result<String, String> {
     }
     if let Some(hp) = world.logic.carried_hp {
         lines.push(format!("carry_hp {hp}"));
+    }
+    if let Some(cam) = active_cam(world) {
+        if world.cams.first().is_some_and(|first| first.id != cam.id) {
+            lines.push(format!("cam {}", cam.id));
+        }
     }
 
     let gone: Vec<&str> = base
@@ -482,6 +488,18 @@ pub fn read_save(text: &str, mut base: World) -> Result<Restored, String> {
                     n.parse::<u32>()
                         .map_err(|_| err(format!("invalid carry_hp '{n}'")))?,
                 );
+            }
+            "cam" => {
+                let [_, id] = tokens.as_slice() else {
+                    return Err(err("expected 'cam <id>'".into()));
+                };
+                let id = plain_id(id).map_err(err)?;
+                if base.cam(&id).is_some() {
+                    let is_first = base.cams.first().is_some_and(|c| c.id == id);
+                    base.logic.camera = if is_first { None } else { Some(id) };
+                } else {
+                    skipped += 1;
+                }
             }
             "gone" => {
                 if tokens.len() < 2 {

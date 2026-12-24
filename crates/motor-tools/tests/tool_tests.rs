@@ -255,6 +255,7 @@ fn apply_patch_description_mentions_logic() {
         .description;
     for want in [
         "var <name>=",
+        "cam <id>",
         "+hp(",
         "touch(",
         "every(",
@@ -262,11 +263,13 @@ fn apply_patch_description_mentions_logic() {
         "interact(",
         "save[(slot)]",
         "load[(slot)]",
+        "camera(cam [s])",
+        "shake(s)",
     ] {
         assert!(desc.contains(want), "missing {want}");
     }
     assert!(
-        desc.len() < 2600,
+        desc.len() < 3000,
         "description grew to {} chars",
         desc.len()
     );
@@ -486,4 +489,19 @@ fn simulate_uses_scene_name() {
     );
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn simulate_lists_camera_events() {
+    let world = parse_dsl(
+        "scene t mode=3d\n\
+         cam a follow=h\n\
+         cam b at(5,5,5) look=h\n\
+         e h @box(1,1,1) at(0,0,0)\n\
+         on start -> camera(b 2), shake(0.3)\n",
+    )
+    .unwrap();
+    let report = simulate(&world, &json!({"ticks": 5}), None, None).unwrap();
+    assert!(report.text.contains("camera(b)"), "{}", report.text);
+    assert!(report.text.contains("shake(0.3)"), "{}", report.text);
 }

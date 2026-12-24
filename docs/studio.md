@@ -183,7 +183,7 @@ botones del ratón y del mando de cada una:
 | interactuar | E, Mando Y |
 | pausa | Esc, Mando Start |
 
-- **＋** añade una tecla: pulsa la tecla o el botón del mando que quieras, o haz clic sobre
+- **+** añade una tecla: pulsa la tecla o el botón del mando que quieras, o haz clic sobre
   la escena para un botón del ratón. **Cancelar** deja de esperar.
 - Pulsa una tecla con **×** para quitarla (cada acción conserva al menos una).
 - **Restablecer** devuelve una acción de serie a sus teclas de siempre.
@@ -272,7 +272,8 @@ para todas sus escenas. Así, si cambias el color de la moneda, cambia en todos 
 
 - En la pestaña **Elementos**, elige un elemento y pulsa **Compartir con todas las escenas**.
   Desde entonces dice **Compartido con todas las escenas del juego**, y en la lista aparece
-  "· compartido". Al guardar, Studio lo escribe en `elementos.dsl`, junto a la escena.
+  "· compartido". Al guardar, Studio lo escribe en `elementos.dsl`, junto a la escena (`elements.dsl` si el juego
+  ya lo tiene, o si lo creas con Studio en inglés).
 - En otra escena del juego que todavía no los usa, pulsa **Usar los elementos compartidos del
   juego** (arriba de la lista de Elementos). Si esa escena tenía un elemento con el mismo
   nombre, toma la forma del compartido; cada copia conserva sus propios ajustes.
@@ -459,13 +460,44 @@ puede tocar tu juego**: la escena abierta, sus elementos, sus imágenes (verlas,
 probar el nivel y mirar la vista. No puede abrir ni guardar archivos, ni usar tu computadora.
 **Guardar siempre lo haces tú.**
 
-### Conectar una IA
+### Usar tu cuenta, sin claves
+
+Si ya pagas un plan de Claude o de ChatGPT, puedes usarlo en Studio sin copiar ninguna clave.
+Studio trabaja con el programa oficial de cada uno, instalado en tu computadora:
+
+| Cuenta | Programa |
+| --- | --- |
+| Claude | **Claude Code**, de Anthropic |
+| ChatGPT | **Codex**, de OpenAI (en prueba) |
+
+Abre la pestaña **Agentes**. En **Usa tu cuenta**, cada programa te dice cómo está y qué falta:
+
+| Qué ves | Qué hacer |
+| --- | --- |
+| "… no está instalado en esta computadora." | Copia la línea que aparece, pégala en una terminal y pulsa **Revisar otra vez**. Studio no instala nada por su cuenta. |
+| "Está instalado. Solo falta que inicies sesión…" | Pulsa **Iniciar sesión**: se abre la página del fabricante en tu navegador. Termina ahí y vuelve a Studio. |
+| "Listo" | Pulsa **Usar …**. Ya puedes abrir el **Asistente**. |
+| "Tu sesión terminó." | Pulsa **Iniciar sesión otra vez**. |
+| "Tu versión de … es muy antigua para Studio." | Copia la línea que aparece, pégala en una terminal y pulsa **Revisar otra vez**. |
+
+Lo que pidas cuenta para los límites de tu plan. Si tu programa usa una clave o un
+servicio de tu empresa, se cobra ahí, y Studio te lo avisa. Si esa clave está en los ajustes de
+Claude Code, Studio no la carga: inicia sesión con tu cuenta o agrega la clave en **Otras formas**.
+
+Studio nunca ve tu contraseña ni tu sesión: las guarda el programa. **Dejar de usarlo** lo quita
+del asistente, pero no cierra tu sesión en el programa.
+
+Mientras trabaja para Studio, el programa **solo recibe las herramientas de Orbit Engine**: no
+puede usar la terminal, tus archivos ni internet, y no carga tus otros ajustes, complementos ni
+servidores MCP.
+
+### Conectar una IA con una clave o un modelo local
 
 Studio usa **tu propia cuenta** del servicio que elijas. El servicio cobra el uso según sus
 precios (Studio no cobra nada aparte); los modelos que corren en tu computadora no tienen
 costo.
 
-1. Abre la pestaña **Agentes** y pulsa **Agregar conexión**.
+1. Abre la pestaña **Agentes** y, en **Otras formas**, pulsa **Agregar conexión**.
 2. Elige el **servicio**:
 
    | Servicio | Qué necesitas |
@@ -495,7 +527,9 @@ mientras esté abierto.
 ### Qué se envía
 
 Tus mensajes, el texto de la escena y las capturas de la vista van al proveedor que elijas.
-Nada más sale de tu computadora. Con Ollama o LM Studio en tu computadora, no sale nada.
+Nada más de tu juego sale de tu computadora. Claude Code y Codex envían además lo que envían
+siempre, como los datos de tu cuenta. Claude Code guarda en tu computadora sus conversaciones,
+también las que tiene con Studio. Con Ollama o LM Studio en tu computadora, no sale nada.
 
 ### Pedir cambios
 
@@ -535,6 +569,10 @@ asistente las lee cuando se lo pides ("lee mis notas"), y no las borra.
 | "Ese modelo no está disponible para tu clave." | Elige otro modelo. |
 | "Ese modelo no puede editar la escena." | Elige otro modelo: ese no sabe usar herramientas. |
 | "La conversación es muy larga." | Pulsa **Nueva conversación**. |
+| "Llegaste al límite de tu plan…" | Espera el tiempo que indica, o elige otra IA. |
+| "Tu sesión de … terminó…" | Pulsa **Abrir Agentes** e inicia sesión otra vez. |
+| "… no está instalado…" o "Tu versión de … es muy antigua…" | Pulsa **Abrir Agentes** y sigue el paso que muestra. |
+| "… se cerró antes de terminar." | Pídelo otra vez. Lo que ya cambió queda, y puedes deshacerlo. |
 | "La IA no quiso hacer esto." | Pídelo de otra forma. |
 | "Hice muchos pasos seguidos y paré…" | Revisa lo hecho y dile que siga. |
 

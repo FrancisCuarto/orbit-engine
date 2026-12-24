@@ -11,6 +11,7 @@
 
 use glam::Vec3;
 
+use crate::camera::active_cam;
 use crate::error::MotorError;
 use crate::logic::format_event;
 use crate::patch::apply_entity_patch;
@@ -435,6 +436,23 @@ fn run_action(world: &mut World, action: &RuleAction, c: &Ctx, t: &mut Tick) -> 
         }
         RuleAction::Load(slot) => {
             world.logic.load = Some(slot.clone());
+        }
+        RuleAction::Camera { id, seconds } => {
+            if world.cam(id).is_none() {
+                return Err(format!("camera '{id}' does not exist"));
+            }
+            if active_cam(world).is_some_and(|c| c.id == *id) {
+                return Ok(());
+            }
+            let is_first = world.cams.first().is_some_and(|c| c.id == *id);
+            world.logic.camera = if is_first { None } else { Some(id.clone()) };
+            world.events.push(SimEvent::CameraChanged {
+                camera: id.clone(),
+                seconds: *seconds,
+            });
+        }
+        RuleAction::Shake(seconds) => {
+            world.events.push(SimEvent::Shake { seconds: *seconds });
         }
     }
     Ok(())

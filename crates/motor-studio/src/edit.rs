@@ -1,8 +1,8 @@
 //! Scene editing session: every edit is a DSL patch, with undo/redo and a Play snapshot.
 
-use motor_core::{apply_patch, World};
+use motor_core::{apply_patch_sharing_in, MotorError, World, DEFAULT_LIBRARY, ENGLISH_LIBRARY};
 
-use crate::i18n::Tr;
+use crate::i18n::{t, Tr};
 
 const PLAYING_MSG: Tr = Tr(
     "stop the game (Reset) to edit",
@@ -16,6 +16,11 @@ const NO_GROUP_MSG: Tr = Tr(
     "no assistant change is in progress",
     "no hay un cambio del asistente en curso",
 );
+
+/// A new shared elements file is named in Studio's language; saving uses the one the game has.
+fn apply_patch(world: &mut World, patch: &str) -> Result<String, MotorError> {
+    apply_patch_sharing_in(world, patch, t(ENGLISH_LIBRARY, DEFAULT_LIBRARY))
+}
 
 /// Marks the undo steps made by one assistant reply.
 pub type StepTag = u64;
@@ -34,7 +39,7 @@ struct Group {
     base: World,
 }
 
-/// Owns the scene being edited. Edits go through [`apply_patch`]; each successful edit
+/// Owns the scene being edited. Edits go through [`motor_core::apply_patch`]; each successful edit
 /// stores the previous scene for undo. While a Play session is active, edits are blocked
 /// and [`EditSession::reset_play`] restores the scene as it was before Play.
 #[derive(Debug, Clone)]

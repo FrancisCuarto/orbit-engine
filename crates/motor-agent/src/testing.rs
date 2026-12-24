@@ -1,12 +1,15 @@
 //! A scripted provider for tests: a real HTTP server on 127.0.0.1 that answers each
 //! connection with the next [`FakeResponse`] and records what it received.
 //!
-//! Nothing here talks to the internet or needs a key.
+//! [`FakeProgram`] does the same for the programs people have (Claude Code, Codex).
+//!
+//! Nothing here talks to the internet or needs a key or an account.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
@@ -271,4 +274,116 @@ fn pause(wait: Duration, halt: &AtomicBool) -> bool {
         thread::sleep(Duration::from_millis(10).min(wait));
     }
     !halt.load(Ordering::SeqCst)
+}
+
+/// A scripted Claude Code or Codex: a real program in its own folder. `script` says what it
+/// does for each use (`version`, `status`, `login`, `turn`, and `turn2` for the second reply
+/// on); `testing/fake_program.rs` lists the words a script can use.
+pub struct FakeProgram {
+    dir: PathBuf,
+}
+
+impl FakeProgram {
+    pub fn new(name: &str) -> Self {
+        static BUILT: OnceLock<PathBuf> = OnceLock::new();
+        let built = BUILT.get_or_init(build_fake_program);
+        let dir = built.with_file_name(format!("{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("fake program folder");
+        let fake = Self { dir };
+        // A link, not a copy: Linux refuses to run a file another thread's child still holds
+        // open for writing.
+        std::fs::hard_link(built, fake.exe()).expect("fake program");
+        fake
+    }
+
+    pub fn exe(&self) -> PathBuf {
+        self.dir
+            .join(format!("program{}", std::env::consts::EXE_SUFFIX))
+    }
+
+    /// An empty folder for the program to run in.
+    pub fn work_dir(&self) -> PathBuf {
+        self.dir.join("work")
+    }
+
+    pub fn script(self, file: &str, text: &str) -> Self {
+        std::fs::write(self.dir.join(format!("{file}.txt")), text).expect("script");
+        self
+    }
+
+    /// What the program was given: arguments, files, input and the answers of the game's tools.
+    pub fn log(&self) -> String {
+        std::fs::read_to_string(self.dir.join("log.txt")).unwrap_or_default()
+    }
+
+    /// Waits until something the program started (script word `linger`) is running.
+    pub fn wait_until_started(&self) {
+        for _ in 0..3000 {
+            if std::fs::metadata(self.dir.join("heartbeat.txt")).is_ok_and(|m| m.len() > 0) {
+                return;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        panic!("it never started");
+    }
+
+    /// Whether something the program started (script word `linger`) is still running.
+    pub fn left_something_running(&self) -> bool {
+        let beats = || std::fs::metadata(self.dir.join("heartbeat.txt")).map_or(0, |m| m.len());
+        let before = beats();
+        assert!(before > 0, "it never started");
+        thread::sleep(Duration::from_millis(300));
+        beats() > before
+    }
+}
+
+impl Drop for FakeProgram {
+    fn drop(&mut self) {
+        // Windows cannot delete the folder of something still running.
+        let _ = std::fs::write(self.dir.join("over.txt"), "");
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+/// Compiled once per version of its source and kept in the temporary folder.
+fn build_fake_program() -> PathBuf {
+    let text = include_str!("testing/fake_program.rs");
+    let version = text.bytes().fold(0u32, |sum, b| {
+        sum.wrapping_mul(31).wrapping_add(u32::from(b))
+    });
+    let dir = std::env::temp_dir().join(format!("orbit-fake-program-{version:08x}"));
+    let suffix = std::env::consts::EXE_SUFFIX;
+    let exe = dir.join(format!("fake{suffix}"));
+    if exe.is_file() {
+        return exe;
+    }
+    std::fs::create_dir_all(&dir).expect("fake program folder");
+    // Test programs may build it at the same time: each its own file, then an atomic rename.
+    let mine = dir.join(format!("build-{}", std::process::id()));
+    let source = mine.with_extension("rs");
+    let made = mine.with_extension("bin");
+    std::fs::write(&source, text).expect("fake program source");
+    let rustc = std::env::var_os("CARGO")
+        .map(|cargo| Path::new(&cargo).with_file_name(format!("rustc{suffix}")))
+        .filter(|rustc| rustc.is_file())
+        .unwrap_or_else(|| "rustc".into());
+    let built = std::process::Command::new(rustc)
+        .args(["--edition", "2021", "-C", "strip=symbols", "--crate-name"])
+        .args(["fake_program", "-o"])
+        .arg(&made)
+        .arg(&source)
+        .output()
+        .expect("rustc");
+    assert!(
+        built.status.success(),
+        "{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    let _ = std::fs::remove_file(&source);
+    if std::fs::rename(&made, &exe).is_err() {
+        assert!(exe.is_file(), "could not keep the fake program");
+        let _ = std::fs::remove_file(&made);
+    }
+    exe
 }

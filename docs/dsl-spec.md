@@ -6,8 +6,8 @@ Orbit Engine's DSL is an ultra-compact, line-oriented declarative format designe
 - Lines starting with `#` or empty lines are ignored.
 - Whitespace separates tokens; no JSON braces, quotes, or boilerplate are needed.
 - Default values are omitted on serialization when they match defaults (e.g. `rot(0,0,0)`).
-- Canonical line order: `scene`, `var`, `def`, `e`, `on`. Scenes that use no variables,
-  health or new rule forms serialize exactly as before.
+- Canonical line order: `scene`, `use`, `var`, `input`, `cam`, `def`, `e`, `on`. Scenes that
+  use no variables, inputs, cameras, health or new rule forms serialize exactly as before.
 
 ## 2. Scene Header
 ```text
@@ -66,8 +66,8 @@ the starting value; the running game's value changes with rules and resets with 
 
 **Rules.** At most one rule per event (the event with its arguments is the key: a new rule for
 the same event replaces the old one in place; `on <event> -> none` removes it). A rule runs
-its actions in order. Every variable, element and id a rule names must exist; deleting one
-that a rule uses is an error naming the rule.
+its actions in order. Every variable, element, camera and id a rule names must exist; deleting
+one that a rule uses is an error naming the rule.
 
 Selectors `A`/`B`: an id, `:element` (its copies) or `+tag`. Targets `x`: `self`, `other` or
 an id.
@@ -97,6 +97,8 @@ an id.
 | `goto(scene [at=id])` | after this tick, the game moves to another scene of its folder (§3e) |
 | `save`, `save(<slot>)` | after this tick, save the game to `<slot>` (default `1`, written `save`; last one in a tick wins; §3h) |
 | `load`, `load(<slot>)` | after this tick, load the game from `<slot>` (default `1`, written `load`; last one in a tick wins; §3h) |
+| `camera(<id> [s])` | switch the active camera to `<id>` (`s` > 0 = transition in seconds; omitted = cut; no-op if already active; last one in a tick wins; not drawn yet, §3j) |
+| `shake(<s>)` | shake the camera for `s` seconds (`s` > 0; cosmetic, never changes physics; not drawn yet, §3j) |
 
 An action that cannot run in the game (e.g. the entity was destroyed) is skipped and reported
 as `failed(<event>: <reason>)`; the game goes on.
@@ -145,8 +147,8 @@ e <id> :<name> at(<x>,<y>[,<z>]) [rot(...)] [overrides...] [+patrol(...)]
 - `d :<name>` deletes the element. Its copies stay in the scene as plain entities with the
   same look and behavior.
 
-The scene file is written in this order: `scene`, `use` (§3f), `var`, `def` lines, `e` lines,
-`on` rules.
+The scene file is written in this order: `scene`, `use` (§3f), `var`, `input` (§3i), `cam`
+(§3j), `def` lines, `e` lines, `on` rules.
 
 ## 3d. Images (`img`)
 ```text
@@ -238,11 +240,12 @@ def moneda @circle(0.3) col(#ffd54f)
   the file. Parsing scene text without a folder fails with `use needs the scene's folder`.
 - Saving writes both files. The shared file keeps the elements other scenes put there; a
   shared element deleted with `d :<name>` is removed from it.
-- The scene file is written as `scene`, `use`, `var`, `def`, `e`, `on`. The agents' view
+- The scene file is written as `scene`, `use`, `var`, `input`, `cam`, `def`, `e`, `on`. The agents' view
   (`get_dsl_slice`) shows every element and names the shared ones on the `use` line:
   `use elementos.dsl moneda pinchos`. Those names are optional and checked when parsing.
-- Patch `share <name>` moves an element to the shared file (`elementos.dsl` when the scene
-  has none yet). `def <name> ...` on a shared element replaces it in the shared file.
+- Patch `share <name>` moves an element to the shared file (when the scene has none
+  yet, saving uses the folder's `elementos.dsl` or `elements.dsl`, or else creates one).
+  `def <name> ...` on a shared element replaces it in the shared file.
 
 ## 3g. 3D Models (`mdl`)
 ```text
@@ -298,6 +301,7 @@ held interact
 | `var <name>=<value>` | Scene variable whose value differs from its initial value. |
 | `carry <name>=<value>` | Kept variable carried from another scene that this scene does not declare. |
 | `carry_hp <n>` | Kept player health when this scene's player has no `+hp`. |
+| `cam <id>` | Active camera id when it is not the scene's first camera (skipped if missing). |
 | `gone <id>...` | Base scene entities that were destroyed (single line). |
 | `e <entity line>` | Newly spawned entity, or base entity whose DSL line changed (ignoring position/spawn), written with canonical `e` syntax. |
 | `s <id> <fields...>` | Entity gameplay state that differs from the base entity (or its `e` line): `pos(x,y,z)`, `spawn(x,y,z)`, `vel(x,y,z)`, `ground=0\|1`, `hp=<n>`, `inv=<ticks>`, `face=left\|right`, `pat=<progress>,fwd\|back`. |
@@ -307,9 +311,9 @@ held interact
 | `held <action>...` | Input actions held on the last tick (e.g. `held interact`; the old name `act` reads as `interact`). Actions the scene no longer has are skipped. |
 | `pending <id>...` | Entities awaiting `dead(...)` rules on the next tick. |
 
-When loading against a modified scene, entries that refer to entities, variables, or elements
-no longer in the scene are skipped and counted (`skipped`). Any other malformed line fails the
-load with the line number and leaves the world unchanged.
+When loading against a modified scene, entries that refer to entities, variables, cameras, or
+elements no longer in the scene are skipped and counted (`skipped`). Any other malformed line
+fails the load with the line number and leaves the world unchanged.
 
 **Order after each tick** (fixed, handled between ticks by the runner):
 1. **Save**, if requested this tick: saves the world in its current scene, without any pending
@@ -362,6 +366,50 @@ on press(dash) -> p(self at(4,0))
 - Input scripts (§5) and `press(...)` name actions, not keys, so changing the keys never
   changes a play-test.
 
+## 3j. Cameras (`cam`)
+
+**Not drawn yet:** the game does not show these cameras, transitions or shakes in this version.
+Do not add `cam` lines, `camera(...)` or `shake(...)` to a game; keep the ones it already has.
+
+```text
+cam principal follow=jugador dist=9 pitch=-25
+cam lateral follow=jugador bounds(-20,-5..40,15) deadzone(2,1)
+cam faro at(10,6,-4) look=faro
+```
+
+Each `cam` line declares one of the game's cameras: `cam <id>` plus **one** of
+`follow=<entity>` or `at(x,y[,z])`. The remaining options are optional, in any order, and
+default values are omitted on serialization.
+
+| Attribute | With | Mode | Default | Range | Meaning |
+| --- | --- | --- | --- | --- | --- |
+| `dist=` | `follow` | 3D | `8` | `0.5` to `500` | distance to what the camera looks at |
+| `height=` | `follow` | 2D and 3D | `1` | `-100` to `100` | vertical offset above the entity's center |
+| `yaw=` | `follow` | 3D | `0` | integer, `-360` to `360` | turn: `0` = camera on +Z looking toward −Z; `90` = camera on +X |
+| `pitch=` | `follow` | 3D | `-20` | integer, `-89` to `89` | tilt: negative looks downward |
+| `smooth=` | `follow` | 2D and 3D | `0.15` | `0` to `10` | seconds to catch up (`0` = locked) |
+| `bounds(x1,y1..x2,y2)` | `follow` | 2D | level bounds | `x1 < x2`, `y1 < y2` | visible area limits on all four sides |
+| `deadzone(w,h)` | `follow` | 2D | `0,0` | `>= 0` | box in which the target moves without moving the camera |
+| `look=<entity>` or `look(x,y,z)` | `at` | 3D | `0,0,0` | — | what the camera looks at |
+| `fov=` | both | 3D | `45` | `10` to `120` | vertical field of view in degrees |
+| `zoom=` | both | 2D | `1` | `0.05` to `100` | `1` = 10 world units tall; `2` = twice as close |
+
+- **Canonical order** inside the line: `follow dist height yaw pitch smooth bounds deadzone`
+  or `at look`, then `fov zoom`. `at` is written with two numbers when `z` is `0`.
+- **The first `cam` line** is the active camera when the scene starts. Camera ids are separate
+  from entity ids (`cam faro at(10,6,-4) look=faro` is valid), and each camera id appears once
+  in a file.
+- **Validation:** ranges and `follow`/`at` combinations are checked on the line; entity
+  references, mode compatibility (non-default 3D options in 2D or 2D options in 3D), and
+  `at` != `look` (in 3D) are checked at the end of the file or patch.
+- **Patches:** `cam <id> …` creates or replaces the camera in place; `cam <id> none` removes
+  it. Deleting an entity named by a camera, or a camera used by a rule, fails and leaves the
+  world untouched.
+- **Rules & saves:** rules switch the active camera with `camera(<id> [s])` and trigger camera
+  shake with `shake(<s>)` (§3b). Changing scene (`goto`) starts with the new scene's first
+  camera. Saved games store `cam <id>` when the active camera is not the first (§3h).
+- Filtered DSL views (`get_dsl_slice(filter)`) omit `cam` lines, like `var` and `input`.
+
 ## 4. Atomic Patches (`apply_patch`)
 AI agents modify the world using atomic one-line commands (or multi-line patch batches):
 - **Add entity:** `e <id> @<primitive>(...) at(...) ...`
@@ -380,12 +428,13 @@ AI agents modify the world using atomic one-line commands (or multi-line patch b
 - **Scene config:** `scene <name> [mode=2d|3d] [bg=#rrggbb]`
 - **Variable:** `var <name>=<n> [max=<n>]` (create or replace), `var <name> none` (remove)
 - **Input action:** `input <action>=<key>,<key>…` (create or replace), `input <action>=` (remove / reset; see §3i)
+- **Camera:** `cam <id> ...` (create or replace in place), `cam <id> none` (remove; see §3j)
 - **Rule:** `on <event> -> <action>[, <action>…]` or `on <event> -> none` (see §3b)
 
 Patches are **atomic**: if any line fails, nothing is applied and the error names the line.
-The patch summary counts elements, variables and input actions too (`defs:N`, `vars:N`,
-`inputs:N`). Rule references
-are checked after all lines, so a patch may declare a variable after the rule that uses it.
+The patch summary counts elements, variables, input actions and cameras too (`defs:N`,
+`vars:N`, `inputs:N`, `cams:N`). Camera and rule references
+are checked after all lines, so a patch may declare a camera or variable before or after what uses it.
 
 ### Assets over MCP
 - `list_assets([dir])` lists the PNG files and `.glb` models in the scene's `assets/` folder
@@ -421,9 +470,9 @@ files across runs.
 Rule effects are listed compactly: `var(monedas=3)` (last value only), `destroyed(id)`,
 `spawned(id)`, `interact(a->b)`, `hurt(id 2/3)`, `dead(id)`, `failed(<event>: <reason>)`,
 `scene(<name>)` (moved to another scene), `saved(<slot>)`, `loaded(<slot> <scene>)` (with
-`skipped=<n>` when entries were skipped).
-`inspect_world_summary` adds ` vars:monedas=2,tiempo=28` and `get_entity` adds ` hp=2/3`
-(and ` invuln` while invulnerable).
+`skipped=<n>` when entries were skipped), `camera(<id>)`, `shake(<s>)`.
+`inspect_world_summary` adds ` vars:monedas=2,tiempo=28` and ` cams:principal*,faro` (`*`
+marks the active camera), and `get_entity` adds ` hp=2/3` (and ` invuln` while invulnerable).
 
 ## 6. Examples
 A 3D scene with plain entities:

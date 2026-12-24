@@ -7,6 +7,7 @@ pub mod anthropic;
 mod error;
 mod http;
 pub mod openai;
+mod program;
 mod retry;
 mod sse;
 #[cfg(feature = "test-support")]
@@ -20,6 +21,10 @@ pub use agent::{
 };
 pub use error::{AgentError, ErrorKind, Lang};
 pub use http::{check_url, http_agent, is_local_url, transport_error};
+pub use program::{
+    check_at, check_program, find_program, run_program_turn, sign_in, sign_in_at,
+    stop_all_programs, Program, ProgramState, ProgramTurn,
+};
 pub use retry::{retry_delay, RetryPolicy, MAX_RETRY_AFTER};
 pub use sse::{SseEvent, SseReader};
 
