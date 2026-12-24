@@ -4,15 +4,10 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
-use motor_core::project::{
-    scene_name_for, simulate_game_with_saves, DirSource, MemSource, SceneSource,
-};
+use motor_core::project::{scene_name_for, DirSource, MemSource, SceneSource};
 use motor_core::{
-    check_script_actions, inspect_world_summary, probe_spatial, read_scene_file, DirSaves,
-    InputScript, MemSaves, SaveStore, PROJECT_FILE,
+    check_script_actions, read_scene_file, DirSaves, InputScript, MemSaves, SaveStore, PROJECT_FILE,
 };
-
-const DEFAULT_DT: f32 = 1.0 / 60.0;
 
 #[derive(Debug, Parser)]
 #[command(
@@ -129,12 +124,9 @@ fn run_scene(file: &Path, ticks: u32, inputs: Option<&str>, saves_dir: Option<&P
         Some(ds) => ds,
         None => &mut mem_saves,
     };
-    let events = simulate_game_with_saves(&mut world, ticks, DEFAULT_DT, &script, src, saves);
-    println!("{}", inspect_world_summary(&world));
-    println!(
+    print!(
         "{}",
-        motor_tools::format_sim_summary(&world, ticks, DEFAULT_DT, &events)
+        motor_tools::play_script(&mut world, ticks, &script, src, saves)
     );
-    println!("{}", probe_spatial(&world));
     ExitCode::SUCCESS
 }

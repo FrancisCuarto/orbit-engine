@@ -46,8 +46,8 @@ lista cerrada, nunca la carpeta entera; ideas, notas para la IA, claves y ajuste
   `hero.png`, que en Linux es otro), y dos que solo cambian en mayúsculas se rechazan.
 - **Imágenes y modelos:** los que nombra el texto de las escenas o de los elementos, también dentro
   de reglas (`p(x img(...))`, `spawn`). Lo demás de `assets/` no se copia. Se limpian: a los PNG se
-  les quitan los textos y EXIF, y a los `.glb` los `extras` y los nombres de imágenes, porque hay
-  programas que guardan ahí la ruta del archivo original.
+  les quitan los textos y EXIF, y a los `.glb` los `extras`, los nombres de imágenes y lo mismo
+  en sus PNG y JPEG, porque hay programas que guardan ahí la ruta del archivo original.
 - **`exportar.orbit`**, en la carpeta del proyecto: título, icono e identificador del juego. Se crea
   al exportar por primera vez y se recuerda para la siguiente. El título es texto libre y va
   aparte del nombre de `proyecto.orbit`. En `data/` va sin el icono y marca la carpeta como hecha
@@ -64,8 +64,8 @@ lista cerrada, nunca la carpeta entera; ideas, notas para la IA, claves y ajuste
   nuevo y Salir; siempre, aunque el juego use esas teclas, para que se pueda salir. Al ganar o
   perder, Jugar otra vez y Salir. Se usan con teclado, ratón y mando. F5 los hará editables.
 - Textos en español si el sistema está en español; si no, en inglés.
-- **Partidas:** `<datos del usuario>/Orbit Engine Games/<nombre>-<identificador>`, en `%APPDATA%`,
-  `~/Library/Application Support` o `~/.local/share`. El identificador evita que dos juegos con el
+- **Partidas:** `<datos del usuario>/OrbitEngine/games/<nombre>-<identificador>/saves`, en
+  `%APPDATA%`, `~/Library/Application Support` o `~/.local/share`. El identificador evita que dos juegos con el
   mismo nombre se mezclen y se conserva al exportar otra versión. Aparte de las del Play de Studio.
 - Si falta `data/`, casi siempre es que se abrió dentro del `.zip`: lo dice y pide descomprimirlo.
 - `--headless --ticks N --inputs … [--saves dir]` juega sin ventana y escribe lo mismo que

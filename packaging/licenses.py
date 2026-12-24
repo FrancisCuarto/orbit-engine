@@ -53,7 +53,7 @@ def main(target, out):
                 parts.append(f'--- {f.name}\n{f.read_text(errors="replace").strip()}\n')
     root = Path(meta["workspace_root"])
     extra = sorted((root / "LICENSES").glob("*.txt"))
-    extra += sorted((root / "crates/motor-studio/assets/fonts").glob("*.txt"))
+    extra += sorted((root / "crates").glob("*/assets/fonts/*.txt"))
     for f in extra:
         parts.append(f'{"=" * 78}\n{f.stem}\n\n{f.read_text().strip()}\n')
     Path(out).write_text("\n".join(parts), encoding="utf-8")

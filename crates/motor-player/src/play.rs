@@ -6,7 +6,7 @@ use motor_core::{InputState, SaveStore, SceneMode, SimEvent, World};
 use motor_render::{follow_height, level_bounds, player_position, Camera};
 
 pub const FIXED_DT: f32 = 1.0 / 60.0;
-/// The longest frame that is simulated: after a stall the game waits instead of rushing.
+/// The longest frame that counts: after a stall the game and its camera wait instead of rushing.
 const MAX_FRAME: f32 = 0.1;
 
 /// One run of a game, from pressing Play (or opening an exported game) to its end.
@@ -72,7 +72,7 @@ impl PlayLoop {
         };
         let blend = if self.gliding {
             self.follow_y = follow_height(self.follow_y, player.y, grounded);
-            1.0 - (-6.0 * dt).exp()
+            1.0 - (-6.0 * dt.min(MAX_FRAME)).exp()
         } else {
             self.follow_y = player.y;
             1.0

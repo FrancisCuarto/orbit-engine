@@ -17,7 +17,7 @@ English and Spanish).
 | `crates/motor-render` | wgpu 24 renderer, WGSL shader, camera/picking, sprite textures (`textures.rs`), offscreen PNG capture. |
 | `crates/motor-tools` | Shared AI tool definitions and execution (`defs.rs`, `exec.rs`), used by both MCP and Studio's assistant. |
 | `crates/motor-agent` | Headless AI assistant runtime: Anthropic & OpenAI-compatible providers, SSE streaming, retries, tool loop. |
-| `crates/motor-player` | What Studio's Play and exported games share: the Play loop and follow camera (`play.rs`), input (`controls.rs`), on-screen display (`hud.rs`) and the wgpu + egui window (`screen.rs`). Anything a running game shows, plays or reads goes here, never only in Studio. |
+| `crates/motor-player` | What Studio's Play and exported games share: the Play loop and follow camera (`play.rs`), input (`controls.rs`), on-screen display (`hud.rs`) and the wgpu + egui window (`screen.rs`). Anything a running game shows, plays or reads goes here, never only in Studio. Its program (`main.rs`, `game.rs`, `menu.rs`) is the exported game. |
 | `crates/motor-cli` | `motor-cli run` (headless play-test) and `motor-cli mcp` (stdio MCP server, tools in `src/mcp.rs`). |
 | `crates/motor-studio` | Studio: winit 0.30 + egui 0.31. Tabs Escena / Elementos / Ideas / Agentes / Ayuda, plus the assistant panel (`src/assistant/`). |
 | `auto/` | Automatic nightly development (Python, stdlib only): plans with Claude, implements with agy, merges into `develop`, writes reports for the Telegram bot. Tests: `python3 -m unittest discover -s auto/tests -t auto`. |

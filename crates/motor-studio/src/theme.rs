@@ -56,7 +56,6 @@ pub const IDEA_REGLA: Color32 = WARNING;
 /// Ideas board colour for Estética cards (`#7c3aed`).
 pub const IDEA_ESTETICA: Color32 = Color32::from_rgb(0x7c, 0x3a, 0xed);
 
-const INTER_REGULAR: &[u8] = include_bytes!("../assets/fonts/Inter-Regular.ttf");
 const JETBRAINS_MONO_REGULAR: &[u8] = include_bytes!("../assets/fonts/JetBrainsMono-Regular.ttf");
 
 /// Translucent brand tint (BRAND at alpha `0x24`, ≈14%).
@@ -169,19 +168,11 @@ pub fn style() -> egui::Style {
 /// Build [`egui::FontDefinitions`] with embedded Inter and JetBrains Mono first,
 /// keeping egui's default fallback fonts (including emoji) behind them.
 pub fn fonts() -> FontDefinitions {
-    let mut defs = FontDefinitions::default();
-    defs.font_data.insert(
-        "Inter".to_owned(),
-        Arc::new(FontData::from_static(INTER_REGULAR)),
-    );
+    let mut defs = motor_player::hud::fonts();
     defs.font_data.insert(
         "JetBrainsMono".to_owned(),
         Arc::new(FontData::from_static(JETBRAINS_MONO_REGULAR)),
     );
-    defs.families
-        .entry(FontFamily::Proportional)
-        .or_default()
-        .insert(0, "Inter".to_owned());
     defs.families
         .entry(FontFamily::Monospace)
         .or_default()
