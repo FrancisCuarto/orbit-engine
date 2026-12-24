@@ -5,17 +5,18 @@ use std::time::{Duration, Instant, SystemTime};
 use egui::{Key, Modifiers, Sense, Vec2 as EguiVec2};
 use glam::{Vec2, Vec3};
 use motor_core::feedback::{assets_dir, feedback_dir, INTENT_IR_FILE, PIN_FEEDBACK_FILE};
-use motor_core::project::{after_tick, game_key, scene_name_for, DirSource, SceneSource};
+use motor_core::project::{game_key, scene_name_for, DirSource, MemSource, SceneSource};
 
 use crate::i18n::{self, lang, t, tf, Lang, Tr};
 use crate::project_panel::{FolderView, ProjectAction};
 use motor_core::{
-    effective_bindings, parse_dsl, read_scene_file, saves_dir_in, step, write_scene_file, DirSaves,
+    effective_bindings, parse_dsl, read_scene_file, saves_dir_in, write_scene_file, DirSaves,
     GameStatus, InputState, MemSaves, SaveStore, SceneMode, SimEvent, World, PROJECT_FILE,
 };
-use motor_render::{
-    follow_height, level_bounds, pick_entity, player_position, Camera, MotorRenderer,
+use motor_player::{
+    actions_from, hud, read_keyboard_and_mouse, Gamepads, PlayLoop, Pressed, Screen,
 };
+use motor_render::{pick_entity, Camera, MotorRenderer};
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
 use winit::event::WindowEvent;
@@ -28,13 +29,11 @@ use crate::assistant::controller::Assistant;
 use crate::assistant::host::StudioTools;
 use crate::assistant::panel::{ui_panel, PanelAction, PanelState};
 use crate::assistant::settings::{AssistantSettings, SystemKeys};
-use crate::controls::{actions_from, read_keyboard_and_mouse, Gamepads, Pressed};
 use crate::edit::{reload_action, valid_selection, EditSession, ReloadAction};
 use crate::elements_tab::{import_into_library, ElementsAction, ElementsTab};
 use crate::intent_board::IntentBoard;
 use crate::theme;
 
-const FIXED_DT: f32 = 1.0 / 60.0;
 const HOT_RELOAD_INTERVAL: Duration = Duration::from_millis(250);
 const DEFAULT_SAVE_NAME: Tr = Tr("scene.dsl", "escena.dsl");
 
@@ -80,21 +79,6 @@ impl Tab {
     }
 }
 
-struct GpuState {
-    window: Arc<Window>,
-    surface: wgpu::Surface<'static>,
-    device: wgpu::Device,
-    queue: wgpu::Queue,
-    surface_config: wgpu::SurfaceConfiguration,
-    egui_state: egui_winit::State,
-    egui_renderer: egui_wgpu::Renderer,
-    motor_renderer: MotorRenderer,
-    viewport_texture: wgpu::Texture,
-    viewport_view: wgpu::TextureView,
-    viewport_tex_id: egui::TextureId,
-    viewport_size: [u32; 2],
-}
-
 pub struct StudioState {
     session: EditSession,
     selected: Option<String>,
@@ -102,12 +86,9 @@ pub struct StudioState {
     camera: Camera,
     /// The editing camera, kept while Play follows the player; Reset brings it back.
     edit_camera: Option<Camera>,
-    /// The follow camera jumps to the player on the next frame (new scene) instead of gliding.
-    camera_snap: bool,
-    /// The height the follow camera aims at (see `follow_height`).
-    follow_y: f32,
     playing: bool,
-    accumulator: f32,
+    /// The running game's loop, the same one an exported game uses.
+    play: PlayLoop,
     last_frame_time: Instant,
     scene_path: Option<PathBuf>,
     /// The scene's folder: the other scenes of the game and its `proyecto.orbit`.
@@ -202,7 +183,7 @@ impl StudioTools for GpuTools<'_> {
 }
 
 pub struct StudioApp {
-    gpu: Option<GpuState>,
+    gpu: Option<Screen>,
     state: StudioState,
 }
 
@@ -264,10 +245,8 @@ impl StudioApp {
                 tab: Tab::Escena,
                 camera,
                 edit_camera: None,
-                camera_snap: false,
-                follow_y: 0.0,
                 playing: false,
-                accumulator: 0.0,
+                play: PlayLoop::default(),
                 last_frame_time: Instant::now(),
                 folder: None,
                 saves: Box::new(MemSaves::default()),
@@ -282,7 +261,7 @@ impl StudioApp {
                 input: InputState::default(),
                 view_rect: None,
                 pressed: Pressed::default(),
-                gamepads: Gamepads::new(),
+                gamepads: Gamepads::default(),
                 save_dialog: None,
                 open_dialog: None,
                 reload_prompt: false,
@@ -327,7 +306,7 @@ impl StudioApp {
         };
 
         let mut tools = GpuTools {
-            renderer: &mut gpu.motor_renderer,
+            renderer: &mut gpu.renderer,
             camera: &self.state.camera,
             folder: self.state.folder.as_ref().map(|f| &f.source),
             scene_path: self.state.scene_path.as_deref(),
@@ -342,129 +321,23 @@ impl StudioApp {
             .assistant
             .pump(&mut self.state.session, &mut tools);
 
-        if gpu.surface_config.width == 0 || gpu.surface_config.height == 0 {
-            return;
-        }
-
-        // Resize offscreen viewport texture if needed
-        let target_w = self.state.desired_viewport_px[0].max(64);
-        let target_h = self.state.desired_viewport_px[1].max(64);
-        if gpu.viewport_size != [target_w, target_h] {
-            let (tex, view) = create_viewport_texture(&gpu.device, target_w, target_h);
-            gpu.egui_renderer.update_egui_texture_from_wgpu_texture(
-                &gpu.device,
-                &view,
-                wgpu::FilterMode::Linear,
-                gpu.viewport_tex_id,
-            );
-            gpu.viewport_texture = tex;
-            gpu.viewport_view = view;
-            gpu.viewport_size = [target_w, target_h];
-        }
-
         // Render 2D/3D world into the offscreen viewport texture
-        let renderer = &mut gpu.motor_renderer;
+        let renderer = &mut gpu.renderer;
         renderer.set_assets_dir(self.state.assets.dir().map(Path::to_path_buf));
         if self.state.last_asset_refresh.elapsed() >= HOT_RELOAD_INTERVAL {
             renderer.refresh_assets();
             self.state.last_asset_refresh = Instant::now();
         }
         renderer.set_highlight(self.state.selected.as_deref());
-        renderer.render_to_view(
+        gpu.draw_world(
             self.state.session.world(),
             &self.state.camera,
-            &gpu.viewport_view,
-            gpu.viewport_size[0],
-            gpu.viewport_size[1],
+            self.state.desired_viewport_px,
         );
-        self.state.missing_assets = renderer.missing_assets();
+        self.state.missing_assets = gpu.renderer.missing_assets();
 
-        let surface_texture = match gpu.surface.get_current_texture() {
-            Ok(frame) => frame,
-            Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
-                gpu.surface.configure(&gpu.device, &gpu.surface_config);
-                return;
-            }
-            Err(wgpu::SurfaceError::Timeout) => return,
-            Err(err) => {
-                eprintln!("Surface error: {err}");
-                return;
-            }
-        };
-
-        let surface_view = surface_texture
-            .texture
-            .create_view(&wgpu::TextureViewDescriptor::default());
-
-        let raw_input = gpu.egui_state.take_egui_input(&gpu.window);
-        let egui_ctx = gpu.egui_state.egui_ctx().clone();
-
-        let viewport_tex_id = gpu.viewport_tex_id;
         let state = &mut self.state;
-        let full_output = egui_ctx.run(raw_input, |ctx| {
-            state.build_ui(ctx, viewport_tex_id);
-        });
-
-        gpu.egui_state
-            .handle_platform_output(&gpu.window, full_output.platform_output);
-
-        let paint_jobs = egui_ctx.tessellate(full_output.shapes, full_output.pixels_per_point);
-        let screen_descriptor = egui_wgpu::ScreenDescriptor {
-            size_in_pixels: [gpu.surface_config.width, gpu.surface_config.height],
-            pixels_per_point: full_output.pixels_per_point,
-        };
-
-        for (id, image_delta) in &full_output.textures_delta.set {
-            gpu.egui_renderer
-                .update_texture(&gpu.device, &gpu.queue, *id, image_delta);
-        }
-
-        let mut encoder = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("studio_egui_encoder"),
-            });
-
-        gpu.egui_renderer.update_buffers(
-            &gpu.device,
-            &gpu.queue,
-            &mut encoder,
-            &paint_jobs,
-            &screen_descriptor,
-        );
-
-        {
-            let clear = egui::Rgba::from(theme::CANVAS);
-            let rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("studio_egui_pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &surface_view,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color {
-                            r: f64::from(clear.r()),
-                            g: f64::from(clear.g()),
-                            b: f64::from(clear.b()),
-                            a: 1.0,
-                        }),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                occlusion_query_set: None,
-                timestamp_writes: None,
-            });
-            let mut rpass = rpass.forget_lifetime();
-            gpu.egui_renderer
-                .render(&mut rpass, &paint_jobs, &screen_descriptor);
-        }
-
-        for id in &full_output.textures_delta.free {
-            gpu.egui_renderer.free_texture(id);
-        }
-
-        gpu.queue.submit(std::iter::once(encoder.finish()));
-        surface_texture.present();
+        gpu.draw_ui(theme::CANVAS, |ctx, viewport| state.build_ui(ctx, viewport));
     }
 }
 
@@ -577,95 +450,46 @@ impl StudioState {
         }
         self.begin_play_session();
         self.playing = false;
-        let world = self.session.world_mut();
-        world.input = self.input.clone();
-        step(world, FIXED_DT);
-        self.after_play_tick();
+        self.run_play(None);
     }
 
-    /// Runs the fixed-step simulation for `dt` seconds of Play, handling save, load and scene
-    /// changes.
+    /// Plays `dt` seconds of the game and moves the camera.
     fn advance_play(&mut self, dt: f32) {
-        self.accumulator += dt;
-        while self.accumulator >= FIXED_DT {
-            let world = self.session.world_mut();
-            world.input = self.input.clone();
-            step(world, FIXED_DT);
-            self.accumulator -= FIXED_DT;
-            self.after_play_tick();
-        }
-        self.follow_player(dt);
-    }
-
-    /// In a 2D game the camera follows the player smoothly, inside the level. The first
-    /// frame of Play (and of each new scene) jumps straight to the player.
-    fn follow_player(&mut self, dt: f32) {
-        let world = self.session.world();
-        if world.config.mode != SceneMode::D2 {
-            return;
-        }
-        let Some((player, grounded)) = player_position(world) else {
-            return;
-        };
-        let first = self.edit_camera.is_none();
-        if first {
-            self.edit_camera = Some(self.camera);
-        }
-        let snap = first || std::mem::take(&mut self.camera_snap);
-        self.follow_y = if snap {
-            player.y
-        } else {
-            follow_height(self.follow_y, player.y, grounded)
-        };
-        let blend = if snap { 1.0 } else { 1.0 - (-6.0 * dt).exp() };
-        let player = Vec2::new(player.x, self.follow_y);
+        self.run_play(Some(dt));
         let [w, h] = self.desired_viewport_px;
         let aspect = w as f32 / h.max(1) as f32;
-        self.camera
-            .follow_2d(player, level_bounds(world), aspect, blend);
+        let before = self.camera;
+        let world = self.session.world();
+        if self.play.follow_player(world, &mut self.camera, aspect, dt) {
+            self.edit_camera.get_or_insert(before);
+        }
     }
 
-    /// Handles save, load, scene changes and autosave after a Play tick.
-    fn after_play_tick(&mut self) {
-        let Some(folder) = self.folder.as_ref().map(|f| &f.source) else {
-            let logic = &mut self.session.world_mut().logic;
-            let save = logic.save.take();
-            let load = logic.load.take();
-            let goto = logic.goto.take();
-            if save.is_some() {
-                self.scene_status = t(
-                    "Save the scene first so the game can be saved",
-                    "Guarda la escena para poder guardar la partida",
-                )
-                .to_string();
-            } else if load.is_some() {
-                self.scene_status = t(
-                    "Save the scene first so a game can be loaded",
-                    "Guarda la escena para poder cargar la partida",
-                )
-                .to_string();
-            } else if let Some(g) = goto {
-                self.scene_status = tf!(
-                    "Save the scene first to go to scene {} (a game's scenes live in the same folder)", "Guarda la escena para poder ir a la escena {} (las escenas de un juego van en la misma carpeta)",
-                    g.scene
-                );
-            }
-            return;
+    /// Runs `dt` seconds of the game, or a single tick, and tells what happened.
+    fn run_play(&mut self, dt: Option<f32>) {
+        let no_folder = MemSource::default();
+        let src: &dyn SceneSource = match &self.folder {
+            Some(folder) => &folder.source,
+            None => &no_folder,
         };
-        let dirty = self.session.is_dirty();
-        let name = self.scene_path.as_deref().and_then(scene_name_for);
-        let has_file = self.scene_path.is_some();
         let world = self.session.world_mut();
         // No scene yet means Play never left the open scene, which may have been saved during Play.
         if world.logic.scene.is_none() {
-            world.logic.scene = name;
+            world.logic.scene = self.scene_path.as_deref().and_then(scene_name_for);
         }
-        let wanted_goto = world.logic.goto.as_ref().map(|g| g.scene.clone());
-        let events = after_tick(world, folder, self.saves.as_mut());
-        if events.is_empty() {
-            return;
-        }
+        let saves = self.saves.as_mut();
+        let events = match dt {
+            Some(dt) => self.play.advance(world, dt, &self.input, src, saves),
+            None => self.play.tick(world, &self.input, src, saves),
+        };
+        self.tell_play_events(events);
+    }
 
+    /// Shows the saves, loads, scene changes and failures of Play in the status bar.
+    fn tell_play_events(&mut self, events: Vec<SimEvent>) {
+        let dirty = self.session.is_dirty();
+        let has_file = self.scene_path.is_some();
+        let has_folder = self.folder.is_some();
         let mut messages = Vec::new();
         let mut camera_changed = false;
         let mut saves_changed = false;
@@ -704,12 +528,7 @@ impl StudioState {
                     camera_changed = true;
                 }
                 SimEvent::ActionFailed { rule, msg } => {
-                    messages.push(format_play_failure(
-                        &rule,
-                        &msg,
-                        wanted_goto.as_deref(),
-                        has_file,
-                    ));
+                    messages.push(format_play_failure(&rule, &msg, has_file, has_folder));
                 }
                 _ => {}
             }
@@ -717,7 +536,6 @@ impl StudioState {
 
         if camera_changed {
             self.match_camera_to_scene();
-            self.camera_snap = true;
         }
         if saves_changed {
             self.saved_slots = self.saves.slots();
@@ -758,7 +576,7 @@ impl StudioState {
                 world.logic.scene = Some(start.clone());
                 self.session.start_play();
                 *self.session.world_mut() = world;
-                self.accumulator = 0.0;
+                self.play = PlayLoop::default();
                 self.playing = true;
                 self.match_camera_to_scene();
                 self.scene_status = tf!(
@@ -881,7 +699,7 @@ impl StudioState {
             return;
         }
         self.playing = false;
-        self.accumulator = 0.0;
+        self.play = PlayLoop::default();
         self.session.reset_play();
         if let Some(cam) = self.edit_camera.take() {
             self.camera = cam;
@@ -930,7 +748,7 @@ impl StudioState {
                 self.session.replace_world(loaded);
                 self.last_mtime = mtime;
                 self.playing = false;
-                self.accumulator = 0.0;
+                self.play = PlayLoop::default();
                 self.reload_prompt = false;
                 self.selected = None;
                 self.elements_tab = ElementsTab::default();
@@ -966,7 +784,7 @@ impl StudioState {
                 self.session.replace_world(loaded);
                 self.last_mtime = mtime;
                 self.playing = false;
-                self.accumulator = 0.0;
+                self.play = PlayLoop::default();
                 self.reload_prompt = false;
                 if mode_changed {
                     self.camera = Camera::for_mode(self.session.world().config.mode);
@@ -1465,10 +1283,18 @@ impl StudioState {
             );
             self.view_rect = Some(response.rect);
             if self.session.is_play_session() {
-                crate::hud::draw(
+                hud::draw(
                     ui.painter(),
                     response.rect,
-                    &crate::hud::hud(self.session.world()),
+                    &hud::hud(self.session.world()),
+                    &hud::EndTexts {
+                        won: t("You won!", "¡Ganaste!"),
+                        lost: t("You lost", "Perdiste"),
+                        again: t(
+                            "Press Reset to play again",
+                            "Pulsa Reset para volver a jugar",
+                        ),
+                    },
                 );
             }
 
@@ -1692,7 +1518,8 @@ impl ApplicationHandler for StudioApp {
         };
         let window = Arc::new(event_loop.create_window(attrs).expect("create window"));
 
-        let gpu = pollster::block_on(init_gpu(window));
+        let gpu = Screen::open(window).unwrap_or_else(|err| panic!("{err}"));
+        theme::apply(gpu.egui_ctx());
         self.gpu = Some(gpu);
     }
 
@@ -1703,7 +1530,7 @@ impl ApplicationHandler for StudioApp {
         event: WindowEvent,
     ) {
         if let Some(gpu) = self.gpu.as_mut() {
-            let resp = gpu.egui_state.on_window_event(&gpu.window, &event);
+            let resp = gpu.on_window_event(&event);
             if resp.repaint {
                 gpu.window.request_redraw();
             }
@@ -1724,11 +1551,7 @@ impl ApplicationHandler for StudioApp {
             }
             WindowEvent::Resized(new_size) => {
                 if let Some(gpu) = self.gpu.as_mut() {
-                    if new_size.width > 0 && new_size.height > 0 {
-                        gpu.surface_config.width = new_size.width;
-                        gpu.surface_config.height = new_size.height;
-                        gpu.surface.configure(&gpu.device, &gpu.surface_config);
-                    }
+                    gpu.resize(new_size);
                 }
             }
             WindowEvent::RedrawRequested => {
@@ -1753,151 +1576,6 @@ impl ApplicationHandler for StudioApp {
     }
 }
 
-/// Opens the graphics card through one of `backends`.
-async fn open_gpu(
-    window: &Arc<Window>,
-    backends: wgpu::Backends,
-) -> Result<
-    (
-        wgpu::Surface<'static>,
-        wgpu::Adapter,
-        wgpu::Device,
-        wgpu::Queue,
-    ),
-    String,
-> {
-    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
-        backends,
-        ..Default::default()
-    });
-    let surface = instance
-        .create_surface(window.clone())
-        .map_err(|e| e.to_string())?;
-    let mut options = wgpu::RequestAdapterOptions {
-        power_preference: wgpu::PowerPreference::HighPerformance,
-        compatible_surface: Some(&surface),
-        force_fallback_adapter: false,
-    };
-    let mut adapter = instance.request_adapter(&options).await;
-    if adapter.is_none() {
-        options.power_preference = wgpu::PowerPreference::LowPower;
-        options.force_fallback_adapter = true;
-        adapter = instance.request_adapter(&options).await;
-    }
-    let adapter = adapter.ok_or("no suitable GPU adapter found")?;
-    let (device, queue) = adapter
-        .request_device(&wgpu::DeviceDescriptor::default(), None)
-        .await
-        .map_err(|e| e.to_string())?;
-    Ok((surface, adapter, device, queue))
-}
-
-async fn init_gpu(window: Arc<Window>) -> GpuState {
-    // A broken Vulkan driver must not keep Studio from opening: try the other ways too.
-    let mut errors = Vec::new();
-    let mut opened = None;
-    for backends in [
-        wgpu::Backends::all(),
-        wgpu::Backends::DX12,
-        wgpu::Backends::GL,
-    ] {
-        match open_gpu(&window, backends).await {
-            Ok(gpu) => {
-                opened = Some(gpu);
-                break;
-            }
-            Err(err) => errors.push(err),
-        }
-    }
-    let (surface, adapter, device, queue) =
-        opened.unwrap_or_else(|| panic!("no usable GPU: {}", errors.join("; ")));
-
-    let size = window.inner_size();
-    let caps = surface.get_capabilities(&adapter);
-    let surface_format = caps
-        .formats
-        .iter()
-        .copied()
-        .find(|f| f.is_srgb())
-        .unwrap_or(caps.formats[0]);
-
-    let surface_config = wgpu::SurfaceConfiguration {
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-        format: surface_format,
-        width: size.width.max(1),
-        height: size.height.max(1),
-        present_mode: wgpu::PresentMode::AutoVsync,
-        alpha_mode: caps.alpha_modes[0],
-        view_formats: vec![],
-        desired_maximum_frame_latency: 2,
-    };
-    surface.configure(&device, &surface_config);
-
-    let egui_ctx = egui::Context::default();
-    theme::apply(&egui_ctx);
-
-    let egui_state = egui_winit::State::new(
-        egui_ctx,
-        egui::ViewportId::ROOT,
-        &window,
-        Some(window.scale_factor() as f32),
-        None,
-        None,
-    );
-
-    let mut egui_renderer = egui_wgpu::Renderer::new(&device, surface_format, None, 1, false);
-
-    let viewport_size = [800, 600];
-    let (viewport_texture, viewport_view) =
-        create_viewport_texture(&device, viewport_size[0], viewport_size[1]);
-    let viewport_tex_id =
-        egui_renderer.register_native_texture(&device, &viewport_view, wgpu::FilterMode::Linear);
-
-    let motor_renderer = MotorRenderer::new(
-        device.clone(),
-        queue.clone(),
-        wgpu::TextureFormat::Rgba8UnormSrgb,
-    );
-
-    GpuState {
-        window,
-        surface,
-        device,
-        queue,
-        surface_config,
-        egui_state,
-        egui_renderer,
-        motor_renderer,
-        viewport_texture,
-        viewport_view,
-        viewport_tex_id,
-        viewport_size,
-    }
-}
-
-fn create_viewport_texture(
-    device: &wgpu::Device,
-    width: u32,
-    height: u32,
-) -> (wgpu::Texture, wgpu::TextureView) {
-    let texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("studio_viewport_texture"),
-        size: wgpu::Extent3d {
-            width: width.max(1),
-            height: height.max(1),
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8UnormSrgb,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-        view_formats: &[],
-    });
-    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-    (texture, view)
-}
-
 /// The `assets/` folder next to the scene file, if there is one.
 fn scene_assets_dir(scene_path: Option<&Path>) -> Option<PathBuf> {
     scene_path.map(|p| assets_dir(Some(p)))
@@ -1916,12 +1594,15 @@ fn make_saves(folder: Option<&FolderView>) -> Box<dyn SaveStore> {
     Box::new(MemSaves::default())
 }
 
-fn format_play_failure(rule: &str, msg: &str, wanted_goto: Option<&str>, has_file: bool) -> String {
+fn format_play_failure(rule: &str, msg: &str, has_file: bool, has_folder: bool) -> String {
+    let goto = rule
+        .strip_prefix("goto(")
+        .and_then(|rest| rest.split([' ', ')']).next());
     if rule == "save" || rule.starts_with("save(") {
         // A saved scene has no game scene name only when its file name is not a valid one.
         if msg.contains("save the scene first") && has_file {
             t("Rename the scene file (only unaccented letters, numbers, _ or -) so the game can be saved", "Cambia el nombre del archivo de la escena (solo letras sin acentos, números, _ o -) para poder guardar la partida").to_string()
-        } else if msg.contains("save the scene first") {
+        } else if !has_folder || msg.contains("save the scene first") {
             t(
                 "Save the scene first so the game can be saved",
                 "Guarda la escena para poder guardar la partida",
@@ -1934,7 +1615,13 @@ fn format_play_failure(rule: &str, msg: &str, wanted_goto: Option<&str>, has_fil
             )
         }
     } else if rule == "load" || rule.starts_with("load(") {
-        if let Some(slot) = msg.strip_prefix("no saved game in slot ") {
+        if !has_folder {
+            t(
+                "Save the scene first so a game can be loaded",
+                "Guarda la escena para poder cargar la partida",
+            )
+            .to_string()
+        } else if let Some(slot) = msg.strip_prefix("no saved game in slot ") {
             tf!(
                 "There is no saved game in slot {slot}",
                 "No hay ninguna partida guardada en la ranura {slot}"
@@ -1945,12 +1632,18 @@ fn format_play_failure(rule: &str, msg: &str, wanted_goto: Option<&str>, has_fil
                 "No se pudo cargar la partida: {msg}"
             )
         }
-    } else if rule.starts_with("goto(") {
-        tf!(
-            "Could not go to scene {}: {msg}",
-            "No se pudo ir a la escena {}: {msg}",
-            wanted_goto.unwrap_or_default()
-        )
+    } else if let Some(scene) = goto {
+        if has_folder {
+            tf!(
+                "Could not go to scene {scene}: {msg}",
+                "No se pudo ir a la escena {scene}: {msg}"
+            )
+        } else {
+            tf!(
+                "Save the scene first to go to scene {scene} (a game's scenes live in the same folder)",
+                "Guarda la escena para poder ir a la escena {scene} (las escenas de un juego van en la misma carpeta)"
+            )
+        }
     } else {
         tf!(
             "Could not run {rule}: {msg}",
@@ -2041,6 +1734,7 @@ fn swallow_activation_keys(ctx: &egui::Context) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use motor_player::FIXED_DT;
 
     fn press(key: Key) -> egui::Event {
         egui::Event::Key {

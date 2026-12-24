@@ -11,7 +11,6 @@ mod controls_panel;
 mod edit;
 mod elements_tab;
 mod help_tab;
-mod hud;
 mod i18n;
 mod intent_board;
 mod patches;
