@@ -13,7 +13,7 @@ BASE = "use a::{b, d};\nuse r::{x};\n\nfn one() {\n    1\n}\n"
 
 
 class OnlyAdds(unittest.TestCase):
-    def check_sides(self, develop, pr, base=BASE):
+    def check_sides(self, develop, pr, base=BASE, cwd="."):
         """Rebases a commit with `pr` onto one with `develop`; None deletes the file."""
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -40,7 +40,8 @@ class OnlyAdds(unittest.TestCase):
         commit(develop)
         git("checkout", "-q", "pr")
         self.assertNotEqual(git("rebase", "develop", ok=False).returncode, 0, "expected a conflict")
-        r = subprocess.run([sys.executable, "-I", str(SCRIPT)], cwd=repo, capture_output=True, text=True)
+        (repo / cwd).mkdir(exist_ok=True)
+        r = subprocess.run([sys.executable, "-I", str(SCRIPT)], cwd=repo / cwd, capture_output=True, text=True)
         self.assertNotIn("Traceback", r.stderr)
         return r.returncode, r.stdout + r.stderr
 
@@ -61,6 +62,14 @@ class OnlyAdds(unittest.TestCase):
 
     def test_lines_that_look_like_markers_are_content(self):
         self.yes(BASE + "=======\n// a\n", BASE + "<<<<<<< b\n// b\n")
+
+    def test_lines_as_long_as_the_markers_are_for_a_human(self):
+        rule = "=" * 60 + "\n"
+        self.no("marker characters", "dev\n", "pr\n", base=rule + "old\n")
+        self.no("marker characters", "a\nold\n" + rule + "old\n", "a\nchanged\n", base="a\nold\n")
+
+    def test_a_subfolder_sees_every_conflict(self):
+        self.no("f.rs: develop deletes or changes: old", "dev\n", "pr\n", base="old\n", cwd="sub")
 
     def test_a_changed_line_is_not_adding(self):
         self.no("the PR deletes or changes: 1", BASE.replace("    1\n", "    1\n    // a\n"),

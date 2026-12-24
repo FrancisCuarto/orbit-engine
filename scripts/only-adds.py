@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Says whether both sides of a stopped rebase only add, so that keeping both is safe.
 
-  only-adds.py   Run at the repo root while git is stopped at a conflict, before `git add`.
+  only-adds.py   Run in the repository while git is stopped at a conflict, before `git add`.
                  Compares each side of every conflict with their common base. Exit 0: both sides
                  keep every base line, in order, in all of them. Exit 1: some side deletes or
                  changes something, or there is nothing to compare; the reason is printed.
@@ -14,7 +14,7 @@ import re
 import subprocess
 import sys
 
-MARK = 60  # longer than any marker-like line in the files
+MARK = 60  # a file with a line like these markers gets a no
 USE = re.compile(r"(\s*(?:pub(?:\([^)]*\))? )?use [\w:]+::)\{([^{}]*)\};\s*")
 
 
@@ -35,6 +35,10 @@ def lost(base, side):
 
 def conflicts(ours, base, theirs):
     """(ours, base, theirs) lines of each conflict between three blobs."""
+    for blob in (ours, base, theirs):
+        text = subprocess.run(["git", "cat-file", "blob", blob], check=True, stdout=subprocess.PIPE).stdout
+        if re.search(rb"^([<|=>])\1{%d}" % (MARK - 1), text, re.M):
+            sys.exit(f"No: a conflicted file has a line that starts with {MARK} marker characters")
     merged = subprocess.run(
         ["git", "merge-file", "-p", "--object-id", "--diff3", "--diff-algorithm=histogram",
          f"--marker-size={MARK}", ours, base, theirs], stdout=subprocess.PIPE)
@@ -58,7 +62,8 @@ def conflicts(ours, base, theirs):
 
 def main():
     files = {}
-    listed = subprocess.run(["git", "ls-files", "-u", "-z"], check=True, stdout=subprocess.PIPE).stdout
+    listed = subprocess.run(["git", "ls-files", "-u", "-z", "--full-name", "--", ":/"],
+                            check=True, stdout=subprocess.PIPE).stdout
     for entry in filter(None, listed.decode("utf-8", "surrogateescape").split("\0")):
         info, path = entry.split("\t", 1)
         mode, blob, stage = info.split()

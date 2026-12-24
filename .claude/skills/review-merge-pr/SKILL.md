@@ -63,9 +63,9 @@ background, while it prints `pending` (and `missing` or an error, up to 5 min). 
 - Merge refused because develop moved: `git fetch origin && git rebase origin/develop`,
   `git push --force-with-lease`, back to step 3. Once only.
 - The rebase stops at a conflict: don't judge it by eye. Before editing or `git add`, at every stop, run
-  `git show origin/develop:scripts/only-adds.py | python3 -I -`. It compares each side of every conflict
+  `s=$(git show origin/develop:scripts/only-adds.py) && python3 -I -c "$s"`. It compares each side of every conflict
   with their common base (the version both started from).
-  - Exit 0: both sides only add. Keep both in any file the path gate (step 1) allows: develop's
+  - Exit 0 and a `both sides only add` line for every conflicted file: both sides only add. Keep both in any file the path gate (step 1) allows: develop's
     lines first, then the PR's, repeating a shared closing line such as `}` if both need it; one
     `use` line gets the names of both. Write nothing else, `git add`, `git rebase --continue`.
   - Anything else: `git rebase --abort` and "Leave for a human", quoting its output. Only exception:
