@@ -6,6 +6,7 @@ members = [
     "crates/motor-tools",
     "crates/motor-agent",
     "crates/motor-player",
+    "crates/motor-export",
     "crates/motor-cli",
     "crates/motor-studio",
 ]
@@ -21,6 +22,7 @@ motor-core = { path = "crates/motor-core" }
 motor-render = { path = "crates/motor-render" }
 motor-tools = { path = "crates/motor-tools" }
 motor-agent = { path = "crates/motor-agent" }
+motor-export = { path = "crates/motor-export" }
 motor-player = { path = "crates/motor-player" }
 
 wgpu = "24.0"

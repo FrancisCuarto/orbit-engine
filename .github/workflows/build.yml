@@ -60,7 +60,7 @@ jobs:
         run: python3 -m unittest discover -s auto/tests -t auto
 
       - name: Build release binaries
-        run: cargo build --release -p motor-cli -p motor-studio
+        run: cargo build --release -p motor-cli -p motor-studio -p motor-player
 
       - name: Package artifacts
         shell: bash
@@ -74,3 +74,147 @@ jobs:
         with:
           name: orbit-engine-${{ matrix.target_name }}
           path: dist/*
+
+      - name: Prepare the player of exported games
+        shell: bash
+        run: |
+          case "${{ matrix.target_name }}" in
+            linux*) system=linux target=x86_64-unknown-linux-gnu ;;
+            windows*) system=windows target=x86_64-pc-windows-msvc ;;
+            macos*) system=macos target=aarch64-apple-darwin ;;
+          esac
+          packaging/player.sh $system $target "target/release/motor-player${{ matrix.ext }}" players
+          tar cf "player-$system.tar" players
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: player-${{ matrix.target_name }}
+          path: player-*.tar
+
+  # Each system exports the same two games for the three systems...
+  export:
+    needs: build-and-test
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: built
+          merge-multiple: true
+      - name: Export Nova and the minigame
+        run: |
+          case "$RUNNER_OS" in
+            Linux) cli=built/motor-cli-linux-x86_64 ;;
+            Windows) cli=built/motor-cli-windows-x86_64.exe ;;
+            macOS) cli=built/motor-cli-macos-arm64 ;;
+          esac
+          chmod +x "$cli"
+          for player in built/player-*.tar; do tar xf "$player"; done
+          export ORBIT_PLAYERS_DIR="$PWD/players"
+          mkdir -p exported
+          for target in windows macos linux; do
+            "$cli" export examples/nova/proyecto.orbit --target $target --out exported
+            "$cli" export examples/minigame.dsl --target $target --out exported
+          done
+          "$cli" run examples/nova/proyecto.orbit --ticks 900 --inputs "0-900:right,60-70:jump,300-310:jump" >exported/Nova.txt
+          "$cli" run examples/minigame.dsl --ticks 600 --inputs "0-500:right,60-70:jump" >exported/minigame.txt
+          grep level1 exported/Nova.txt
+          ls -l exported
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exported-from-${{ runner.os }}
+          path: |
+            exported/*.zip
+            exported/*.txt
+
+  # ...and a clean computer, without the repository or Orbit Engine, plays the ones for it.
+  play-exported:
+    needs: export
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: exported-from-*
+      - name: Play without a window, like motor-cli run
+        run: |
+          for from in Linux Windows macOS; do
+            for game in Nova minigame; do
+              dir="play/$from"
+              mkdir -p "$dir"
+              if [ "$RUNNER_OS" = macOS ]; then
+                ditto -xk "exported-from-$from/$game-macOS.zip" "$dir"
+                app="$dir/$game/$game.app"
+                codesign --verify --deep --strict --verbose=2 "$app"
+                program="$app/Contents/MacOS/motor-player"
+              else
+                unzip -q "exported-from-$from/$game-$RUNNER_OS.zip" -d "$dir"
+                program=$(ls "$dir/$game/$game".{exe,x86_64} 2>/dev/null || true)
+              fi
+              case $game in
+                Nova) script=(--ticks 900 --inputs "0-900:right,60-70:jump,300-310:jump") ;;
+                minigame) script=(--ticks 600 --inputs "0-500:right,60-70:jump") ;;
+              esac
+              "$program" --headless "${script[@]}" >"$dir/$game.txt"
+              diff --strip-trailing-cr "exported-from-$from/$game.txt" "$dir/$game.txt"
+              echo "$game exported from $from: same as motor-cli run"
+            done
+          done
+      - name: Install a screen and a graphics driver
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb mesa-vulkan-drivers libxkbcommon-x11-0 imagemagick x11-apps
+      - name: Open the window
+        run: |
+          case "$RUNNER_OS" in
+            Linux)
+              Xvfb :9 -screen 0 1280x720x24 & sleep 2
+              export DISPLAY=:9
+              play/macOS/Nova/Nova.x86_64 & game=$!
+              sleep 20
+              xwd -root -silent | convert xwd:- window.png
+              kill $game ;;
+            macOS)
+              open play/Windows/Nova/Nova.app
+              sleep 20
+              screencapture -x window.png || true
+              pkill -f Nova.app/Contents/MacOS/motor-player ;;
+          esac
+      - name: Open the window (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $exe = (Resolve-Path play\Linux\Nova\Nova.exe).Path
+          $details = (Get-Item $exe).VersionInfo
+          if ($details.FileDescription -ne "Nova") { throw "the program says it is $($details.FileDescription)" }
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          [System.Drawing.Icon]::ExtractAssociatedIcon($exe).ToBitmap().Save("$pwd\icon.png")
+          $game = Start-Process $exe -PassThru
+          Start-Sleep 20
+          $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $image = New-Object System.Drawing.Bitmap $screen.Width, $screen.Height
+          [System.Drawing.Graphics]::FromImage($image).CopyFromScreen(0, 0, 0, 0, $image.Size)
+          $image.Save("$pwd\window.png")
+          if ($game.HasExited) { throw "the game closed with code $($game.ExitCode)" }
+          Stop-Process $game
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: window-${{ runner.os }}
+          path: "*.png"
+          if-no-files-found: ignore
