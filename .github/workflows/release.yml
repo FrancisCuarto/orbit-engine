@@ -10,12 +10,35 @@ on:
   workflow_dispatch:
 
 jobs:
+  # Every installer carries the players of the three systems. As .tar, to keep the permissions.
+  player-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: packaging/macos/build.sh --player
+      - run: tar cf player-macos.tar target/players
+      - uses: actions/upload-artifact@v4
+        with:
+          name: player-macos
+          path: player-macos.tar
+
   linux-windows:
+    needs: player-macos
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: player-macos
+      - run: tar xf player-macos.tar
       - name: Build installers
         run: MEMORY=14g packaging/build.sh
+      - run: tar cf players.tar target/players
+      - uses: actions/upload-artifact@v4
+        with:
+          name: players
+          path: players.tar
       - uses: actions/upload-artifact@v4
         with:
           name: installers-linux-windows
@@ -23,6 +46,7 @@ jobs:
           if-no-files-found: error
 
   macos:
+    needs: linux-windows
     runs-on: macos-latest
     env:
       MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
@@ -32,6 +56,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/download-artifact@v4
+        with:
+          name: players
+      - run: tar xf players.tar
       - name: Import the signing certificate
         if: env.MACOS_SIGN_IDENTITY != ''
         env:
@@ -69,6 +97,10 @@ jobs:
           Start-Process .\OrbitEngine-Windows-Setup.exe /S -Wait
           $dir = "$env:LOCALAPPDATA\Programs\Orbit Engine"
           & "$dir\motor-cli.exe" run "$dir\examples\minigame.dsl" --ticks 600 --inputs "0-500:right,60-70:jump"
+          foreach ($system in "windows", "macos", "linux") {
+            & "$dir\motor-cli.exe" export "$dir\examples\minigame.dsl" --target $system --out games
+          }
+          & games\minigame\minigame.exe --headless --ticks 600 --inputs "0-500:right,60-70:jump" | Out-Host
           $studio = Start-Process "$dir\motor-studio.exe" "`"$dir\examples\nova\level1.dsl`"" -PassThru
           Start-Sleep 25
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -84,6 +116,7 @@ jobs:
           Start-Process "$dir\uninstall.exe" /S -Wait
           Start-Sleep 8
           if (Test-Path "$dir\motor-studio.exe") { throw "not uninstalled" }
+          if (Test-Path "$dir\players") { throw "the players were left behind" }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -104,6 +137,11 @@ jobs:
           app="/Applications/Orbit Engine Studio.app/Contents"
           lipo -info "$app/MacOS/motor-studio"
           "$app/MacOS/motor-cli" run "$app/Resources/examples/minigame.dsl" --ticks 600 --inputs "0-500:right,60-70:jump"
+          for system in windows macos linux; do
+            "$app/MacOS/motor-cli" export "$app/Resources/examples/minigame.dsl" --target $system --out games
+          done
+          codesign --verify --deep --strict games/minigame/minigame.app
+          games/minigame/minigame.app/Contents/MacOS/motor-player --headless --ticks 600 --inputs "0-500:right,60-70:jump"
           "$app/MacOS/motor-studio" "$app/Resources/examples/nova/level1.dsl" & studio=$!
           sleep 25
           screencapture -x studio-macos.png || true
@@ -116,9 +154,28 @@ jobs:
           path: studio-macos.png
           if-no-files-found: ignore
 
+  test-linux:
+    needs: linux-windows
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: installers-linux-windows
+      - name: Export and play with the .deb and the .AppImage
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ./OrbitEngine-Linux.deb
+          for system in windows macos linux; do
+            motor-cli export /usr/share/orbit-engine/examples/minigame.dsl --target $system --out games
+          done
+          games/minigame/minigame.x86_64 --headless --ticks 600 --inputs "0-500:right,60-70:jump"
+          chmod +x OrbitEngine-Linux.AppImage
+          ./OrbitEngine-Linux.AppImage --appimage-extract >/dev/null
+          squashfs-root/usr/bin/motor-cli export squashfs-root/usr/share/orbit-engine/examples/minigame.dsl --target macos --out from-appimage
+
   draft-release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [test-windows, test-macos]
+    needs: [test-linux, test-windows, test-macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write
