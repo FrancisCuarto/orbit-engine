@@ -294,7 +294,10 @@ fn write_zip(path: &Path, entries: &[Entry]) -> std::io::Result<()> {
         let mode = if entry.program { 0o755 } else { 0o644 };
         zip.start_file(
             &entry.path,
-            SimpleFileOptions::default().unix_permissions(mode),
+            // On Windows the default loses "this is a program", which macOS and Linux need.
+            SimpleFileOptions::default()
+                .system(zip::System::Unix)
+                .unix_permissions(mode),
         )?;
         zip.write_all(&entry.bytes)?;
     }
