@@ -43,7 +43,9 @@ En curso (PRs abiertos; no los toques ni los dupliques):
    El orden decidido por el dueño, al principio de esa sección, manda sobre todo lo anterior:
    nunca elijas una funcionalidad que ahí se hace a mano, ni planifiques de nuevo una que ya
    tiene issues abiertos. Si la elegida tiene una "Primera entrega", el diseño y los issues
-   cubren solo esa entrega; está hecha cuando sus issues están cerrados.
+   cubren solo esa entrega, y sus issues cerrados completan solo esa. La "Segunda entrega" es
+   otro plan, cuando el orden llegue a ella. Copia en los issues los `Depende de:` que la
+   sección 3 exige.
 2. Lee el código que esa funcionalidad tocará hasta poder explicar cómo funciona hoy.
 3. Si ya existe su diseño o plan en `docs/superpowers/specs/` o `docs/superpowers/plans/`,
    reutilízalo y complétalo. Si no, escribe ambos con el formato y el idioma (español) de los

@@ -177,17 +177,18 @@ Este orden manda sobre cualquier otro de este documento:
 2. **F2 Audio**, primera entrega.
 3. **F5 Interfaz en el juego**, primera entrega.
 4. **F6 Cámaras**, lo que falta: #59, #60 y #61. Ya tienen diseño, plan e issues: no se planifica
-   de nuevo ni se crean issues; se les devuelve la etiqueta `auto`.
+   de nuevo ni se crean issues. Primero se corrige #59 (firmas y archivos) para que la cámara vaya
+   en el código que comparten Studio y el juego exportado; luego se les devuelve la etiqueta `auto`.
 5. El resto de la fase A y las fases B y C, en el orden de la lista. Las segundas entregas de F2 y
    F5 van después de F26.
 
 F3, F4, F7 y F8 están hechas. F2 y F5 tienen una **primera entrega** y una **segunda**, escritas
-en su sección: se planifica solo la primera, y con sus issues cerrados se pasa al punto siguiente.
+en su sección. Primero se planifica solo la primera; con sus issues cerrados se pasa al punto
+siguiente. La segunda se planifica cuando le toca, al final de la fase A.
 
-F1 saca el bucle de Play de Studio a código que comparten Studio y el juego exportado. Los issues
-de F2 y F5 que se conectan a Play van los últimos de su plan y se construyen sobre ese código,
-nunca sobre una copia: si aún no está en `develop`, el plan lo dice y empieza por el DSL, el núcleo
-y Studio.
+F1 saca el bucle de Play de Studio al crate `motor-player`, que comparten Studio y el juego
+exportado (issue #91). Todo issue de F2, F5 o F6 que se conecte a Play va al final de su plan, lleva
+`Depende de: #91` y se construye sobre ese código, nunca sobre una copia ni solo en Studio.
 
 ```text
 Fase A (nivel 1) — poder hacer y publicar un juego
@@ -274,7 +275,7 @@ distancia). El menú de opciones con los volúmenes es de F26.
   la que compile sin dependencias raras en los tres sistemas).
 - La simulación emite `SimEvent::Sound { file, at, vol }`. Studio y el reproductor lo
   reproducen. `motor-cli run` y `simulate` lo listan como evento y no suenan.
-- Volumen general, de música y de efectos en el reproductor (F5, menú de opciones).
+- Volumen general, de música y de efectos en el reproductor (menú de opciones, F26).
 
 **Reglas.** El audio es cosmético (1.2). Si falta un archivo de sonido, no suena y se informa,
 pero el juego no falla. Sin sonido disponible (sin tarjeta de audio, CI), todo sigue
@@ -385,7 +386,10 @@ que ejecutan acciones; pantallas de inicio, pausa y fin con unos valores por def
 Todo se edita en Studio sin escribir DSL y se usa con teclado, ratón y mando. Funciona igual en el
 Play de Studio y en el juego exportado.
 
-**Segunda entrega (más tarde).** Diálogos con opciones (`dlg`, `talk`, `say`) y su editor.
+**Segunda entrega (más tarde).** Diálogos con opciones (`dlg`, `talk`, `say`) y su editor; elementos
+`image` y `panel`, `icon(...)` y fuente propia (`font=`).
+
+**Propuesta (de las dos entregas).**
 ```text
 ui vida_txt top-left text(Vida: {vida}/{vida.max})
 ui monedas top-right text({monedas} monedas) icon(moneda.png)
