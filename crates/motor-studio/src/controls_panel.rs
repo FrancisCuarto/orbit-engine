@@ -1,5 +1,5 @@
 //! "Controles" in the Escena panel: the keys, mouse and gamepad buttons of each input action.
-//! "＋" waits for the next key or button and adds it; every change is an `input` patch, so it
+//! "+" waits for the next key or button and adds it; every change is an `input` patch, so it
 //! can be undone.
 
 use egui::RichText;
@@ -144,7 +144,7 @@ pub fn ui(ui: &mut egui::Ui, session: &mut EditSession, status: &mut String, pre
                         capture = None;
                     }
                 } else if ui
-                    .small_button("＋")
+                    .small_button("+")
                     .on_hover_text(t("Add a key or a button", "Añadir una tecla o un botón"))
                     .clicked()
                 {
@@ -235,7 +235,7 @@ mod tests {
 
     #[test]
     fn capture_waits_for_a_new_press() {
-        // The click on "＋" is still down when the capture starts: it does not count.
+        // The click on "+" is still down when the capture starts: it does not count.
         let mut c = Capture::new("jump", &pressed(&["MouseLeft"]));
         assert_eq!(c.step(&pressed(&["MouseLeft"])), None);
         assert_eq!(c.step(&pressed(&[])), None);

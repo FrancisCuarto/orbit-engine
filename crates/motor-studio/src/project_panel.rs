@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use egui::RichText;
 use motor_core::project::{DirSource, ProjectIssue, SceneSource};
 use motor_core::{
-    parse_library, parse_project, serialize_project, validate_scene_ref, ElementDef, Project,
-    SceneMode, World, DEFAULT_LIBRARY, PROJECT_FILE,
+    library_in, parse_library, parse_project, serialize_project, validate_scene_ref, ElementDef,
+    Project, SceneMode, World, PROJECT_FILE,
 };
 
 use crate::i18n::{t, tf};
@@ -31,15 +31,17 @@ pub struct FolderView {
     pub source: DirSource,
     pub scenes: Vec<String>,
     pub issues: Vec<ProjectIssue>,
-    /// The elements of the folder's `elementos.dsl` (empty when there is none or it is broken).
+    /// The elements of the folder's shared elements file (empty when there is none or it is broken).
     pub shared: Vec<ElementDef>,
 }
 
 impl FolderView {
     pub fn read(source: DirSource) -> Self {
-        let shared = std::fs::read_to_string(source.dir().join(DEFAULT_LIBRARY))
-            .ok()
-            .and_then(|text| parse_library(DEFAULT_LIBRARY, &text).ok())
+        let shared = library_in(source.dir())
+            .and_then(|file| {
+                let text = std::fs::read_to_string(source.dir().join(file)).ok()?;
+                parse_library(file, &text).ok()
+            })
             .unwrap_or_default();
         Self {
             scenes: source.scenes(),
@@ -98,17 +100,13 @@ pub fn issue_text(i: &ProjectIssue) -> String {
     }
 }
 
-/// The text of a new, empty scene; `shared` adds the game's shared elements.
-pub fn new_scene_text(name: &str, mode: SceneMode, shared: bool) -> String {
+/// The text of a new, empty scene; `shared` is the game's shared elements file.
+pub fn new_scene_text(name: &str, mode: SceneMode, shared: Option<&str>) -> String {
     let mode = match mode {
         SceneMode::D2 => "2d",
         SceneMode::D3 => "3d",
     };
-    let use_line = if shared {
-        format!("use {DEFAULT_LIBRARY}\n")
-    } else {
-        String::new()
-    };
+    let use_line = shared.map_or(String::new(), |file| format!("use {file}\n"));
     format!("scene {name} mode={mode}\n{use_line}")
 }
 
@@ -154,7 +152,7 @@ pub fn create_scene(
             "Ya existe una escena llamada {name}"
         ));
     }
-    let shared = dir.join(DEFAULT_LIBRARY).is_file();
+    let shared = library_in(dir);
     std::fs::write(&path, new_scene_text(&name, mode, shared)).map_err(|e| {
         tf!(
             "Could not create {name}.dsl: {e}",
@@ -451,7 +449,7 @@ mod tests {
     #[test]
     fn new_scene_text_parses() {
         for mode in [SceneMode::D2, SceneMode::D3] {
-            let w = parse_dsl(&new_scene_text("nivel2", mode, false)).unwrap();
+            let w = parse_dsl(&new_scene_text("nivel2", mode, None)).unwrap();
             assert_eq!(w.config.name, "nivel2");
             assert_eq!(w.config.mode, mode);
         }
@@ -568,5 +566,15 @@ mod tests {
         let path = create_scene(&dir, "b", SceneMode::D2, Some("nivel1")).unwrap();
         let w = motor_core::read_scene_file(&path).unwrap();
         assert!(w.element("moneda").unwrap().shared);
+        std::fs::rename(dir.join("elementos.dsl"), dir.join("elements.dsl")).unwrap();
+        let path = create_scene(&dir, "c", SceneMode::D2, Some("nivel1")).unwrap();
+        let w = motor_core::read_scene_file(&path).unwrap();
+        assert!(w.element("moneda").unwrap().shared);
+        // Without elements it is still not a scene.
+        std::fs::write(dir.join("elements.dsl"), "").unwrap();
+        assert!(!DirSource::open(&dir)
+            .unwrap()
+            .scenes()
+            .contains(&"elements".to_string()));
     }
 }

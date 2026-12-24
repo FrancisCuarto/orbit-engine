@@ -1052,6 +1052,7 @@ impl StudioState {
         };
         match self.tab {
             Tab::Escena => {
+                self.assets.poll();
                 let pin_path = self.feedback_path(PIN_FEEDBACK_FILE);
                 let idle = !self.assistant.is_busy();
                 egui::SidePanel::left("scene_panel")
@@ -1419,7 +1420,10 @@ impl StudioState {
                 ui.separator();
                 ui.label(format!("tick {}", world.tick));
                 ui.separator();
-                ui.label(tf!("{} entities", "{} entidades", world.entities.len()));
+                ui.label(match world.entities.len() {
+                    1 => t("1 entity", "1 entidad").to_string(),
+                    n => tf!("{n} entities", "{n} entidades"),
+                });
                 ui.separator();
                 let game = crate::rules_panel::play_status(world);
                 if !game.is_empty() {
@@ -2348,6 +2352,98 @@ mod tests {
     }
 
     #[test]
+    fn sharing_in_english_names_the_file_in_english_and_keeps_an_existing_one() {
+        crate::i18n::set_lang(Lang::En);
+        let scene = "scene a mode=2d\ndef coin @circle(0.3)\n";
+        // (file the game already has, its text, where the coin goes)
+        for (name, old, text, expected) in [
+            ("en-new", None, "", "elements.dsl"),
+            (
+                "en-old",
+                Some("elementos.dsl"),
+                "def key @rect(1,1)\n",
+                "elementos.dsl",
+            ),
+            (
+                "en-has",
+                Some("elements.dsl"),
+                "def key @rect(1,1)\n",
+                "elements.dsl",
+            ),
+            (
+                "en-scene",
+                Some("elements.dsl"),
+                "scene elements\n",
+                "elementos.dsl",
+            ),
+        ] {
+            let dir = scene_dir(name);
+            let a = dir.join("a.dsl");
+            std::fs::write(&a, scene).unwrap();
+            if let Some(old) = old {
+                std::fs::write(dir.join(old), text).unwrap();
+            }
+            let mut state = StudioApp::new(Some(a.clone())).state;
+            state.session.apply("share coin").unwrap();
+            state.save_to(a.clone());
+            assert!(
+                state.scene_status.starts_with("Saved"),
+                "{}",
+                state.scene_status
+            );
+            let saved = std::fs::read_to_string(dir.join(expected)).unwrap();
+            assert!(saved.contains("def coin"), "{name}: {saved}");
+            assert_eq!(
+                saved.contains("def key"),
+                text.contains("def key"),
+                "{name}"
+            );
+            assert!(std::fs::read_to_string(&a)
+                .unwrap()
+                .contains(&format!("use {expected}")));
+            assert!(state.open_scene(a), "{name}: {}", state.scene_status);
+            assert!(!state.folder.as_ref().unwrap().shared.is_empty(), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_scene_saved_into_a_game_uses_its_shared_file() {
+        // The game got its file after the scene shared an element, or the scene had no folder.
+        for (lang, theirs, ours) in [
+            (Lang::En, "elementos.dsl", "elements.dsl"),
+            (Lang::Es, "elements.dsl", "elementos.dsl"),
+        ] {
+            crate::i18n::set_lang(lang);
+            let dir = scene_dir(&format!("into-{theirs}"));
+            let mut state = StudioApp::new(None).state;
+            state
+                .session
+                .apply("def coin @circle(0.3)\nshare coin")
+                .unwrap();
+            std::fs::write(dir.join(theirs), "def key @rect(1,1)\n").unwrap();
+            let a = dir.join("a.dsl");
+            for _ in 0..2 {
+                state.save_to(a.clone());
+                let saved = std::fs::read_to_string(dir.join(theirs)).unwrap();
+                assert!(saved.contains("def key") && saved.contains("def coin"));
+                assert!(!dir.join(ours).exists());
+            }
+            assert!(state.open_scene(a), "{}", state.scene_status);
+        }
+        // A scene that takes the name itself.
+        crate::i18n::set_lang(Lang::En);
+        let dir = scene_dir("named-elements");
+        let mut state = StudioApp::new(None).state;
+        state
+            .session
+            .apply("def coin @circle(0.3)\nshare coin")
+            .unwrap();
+        state.save_to(dir.join("elements.dsl"));
+        assert!(state.open_scene(dir.join("elements.dsl")));
+        assert!(state.session.world().element("coin").unwrap().shared);
+    }
+
+    #[test]
     fn save_error_for_a_clashing_element_gives_advice() {
         let path = Path::new("a.dsl");
         let text = save_error_text(
@@ -2633,6 +2729,27 @@ mod tests {
         }
     }
 
+    #[test]
+    fn scene_tab_finds_models_and_counts_one_entity() {
+        let dir = scene_dir("first-look");
+        let a = dir.join("a.dsl");
+        std::fs::write(&a, "scene a mode=2d\ne hero @rect(1,1) at(0,0)\n").unwrap();
+        std::fs::create_dir(dir.join("assets")).unwrap();
+        std::fs::write(dir.join("assets/boat.glb"), b"any").unwrap();
+        crate::i18n::set_lang(Lang::En);
+        let mut state = StudioApp::new(Some(a)).state;
+        let frame = egui::Context::default().run(Default::default(), |ctx| {
+            state.build_ui(ctx, egui::TextureId::default())
+        });
+        assert_eq!(state.assets.files().len(), 1);
+        let mut found = Vec::new();
+        frame
+            .shapes
+            .iter()
+            .for_each(|s| texts(&s.shape, &mut found));
+        assert!(found.iter().any(|t| t == "1 entity"), "{found:?}");
+    }
+
     /// Every text of one frame.
     fn texts(shape: &egui::Shape, out: &mut Vec<String>) {
         match shape {
@@ -2689,6 +2806,7 @@ mod tests {
         state.elements_tab.selected = Some("coin".to_string());
         state.assistant_open = true;
         let ctx = egui::Context::default();
+        theme::apply(&ctx);
         // Closed sections open too.
         ctx.memory_mut(|m| m.set_everything_is_visible(true));
         for tab in Tab::ALL {
@@ -2714,6 +2832,13 @@ mod tests {
             }
             assert!(found.len() > 15, "{tab:?}: {found:?}");
             for text in found {
+                ctx.fonts(|f| {
+                    let font = egui::FontId::proportional(14.0);
+                    assert!(
+                        f.has_glyphs(&font, &text),
+                        "{tab:?}: missing glyph in {text:?}"
+                    );
+                });
                 // The language menu names each language in itself.
                 assert!(
                     text == "Español" || !looks_spanish(&text),

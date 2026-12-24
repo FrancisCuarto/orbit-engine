@@ -9,6 +9,21 @@ use crate::types::{ElementDef, World};
 /// The file name Studio and the `share` patch use when a scene has no shared elements yet.
 pub const DEFAULT_LIBRARY: &str = "elementos.dsl";
 
+/// The default name in Studio in English.
+pub const ENGLISH_LIBRARY: &str = "elements.dsl";
+
+/// The shared elements file a game's folder already has, if it has one of the default names.
+pub fn library_in(dir: &Path) -> Option<&'static str> {
+    [DEFAULT_LIBRARY, ENGLISH_LIBRARY]
+        .into_iter()
+        .find(|name| has_library(dir, name))
+}
+
+fn has_library(dir: &Path, name: &str) -> bool {
+    let path = dir.join(name);
+    path.is_file() && is_library_file(name, &std::fs::read_to_string(path).unwrap_or_default())
+}
+
 /// Checks a shared elements file name: letters, digits, `_` and `-`, ending in `.dsl`, with
 /// no folders.
 pub fn validate_library_name(file: &str) -> Result<(), String> {
@@ -65,8 +80,8 @@ pub fn serialize_library(world: &World) -> Option<String> {
     )
 }
 
-/// Whether a `.dsl` file is a shared elements file rather than a scene: the default name, or
-/// a file with only `def` lines.
+/// Whether a `.dsl` file is a shared elements file rather than a scene: the default name,
+/// `elements.dsl` unless it starts like a scene, or a file with only `def` lines.
 pub fn is_library_file(name: &str, text: &str) -> bool {
     if name == DEFAULT_LIBRARY {
         return true;
@@ -76,6 +91,11 @@ pub fn is_library_file(name: &str, text: &str) -> bool {
         .map(str::trim)
         .filter(|l| !l.is_empty() && !l.starts_with('#'))
         .peekable();
+    if name == ENGLISH_LIBRARY {
+        return lines
+            .peek()
+            .is_none_or(|l| l.split_whitespace().next() != Some("scene"));
+    }
     lines.peek().is_some() && lines.all(|l| l.starts_with("def "))
 }
 
@@ -104,10 +124,30 @@ pub fn read_scene_file(path: &Path) -> Result<World, String> {
     .map_err(|e| e.to_string())
 }
 
+/// The shared elements file to write next to the scene at `path`: the one it was read with, or,
+/// if it has just started sharing, the one the game has or a new one (never a scene's name).
+pub fn library_file<'a>(path: &Path, world: &'a World) -> Option<&'a str> {
+    let lib = world.library.as_ref()?;
+    if !lib.new {
+        return Some(&lib.file);
+    }
+    let dir = folder_of(path);
+    let taken = dir.join(&lib.file).exists()
+        || path
+            .file_name()
+            .is_some_and(|name| name.eq_ignore_ascii_case(&lib.file));
+    Some(library_in(dir).unwrap_or(if taken { DEFAULT_LIBRARY } else { &lib.file }))
+}
+
 /// Writes a scene file and, if it has shared elements, their file next to it. The shared file
 /// keeps the elements other scenes put there (unless this scene deleted them); when both have
 /// an element with the same name, this scene's version wins.
 pub fn write_scene_file(path: &Path, world: &World) -> Result<(), String> {
+    let mut world = world.clone();
+    if let Some(file) = library_file(path, &world).map(str::to_string) {
+        world.library.as_mut().unwrap().file = file;
+    }
+    let world = &world;
     if let Some(lib) = &world.library {
         let lib_path = folder_of(path).join(&lib.file);
         let mut text = serialize_library(world).unwrap_or_default();

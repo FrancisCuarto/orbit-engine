@@ -37,7 +37,7 @@ pub struct PanelEnv<'a> {
     pub folder: Option<&'a FolderView>,
     /// The open scene's name (its file name without `.dsl`).
     pub current: Option<&'a str>,
-    /// Keys and buttons down now, for "＋" in Controles.
+    /// Keys and buttons down now, for "+" in Controles.
     pub pressed: &'a Pressed,
     /// Saved game slots currently stored for this game.
     pub saved: &'a [String],

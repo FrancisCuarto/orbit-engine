@@ -30,10 +30,10 @@ pub use input::{
     is_builtin_action, parse_input_tokens, BUILTIN_ACTIONS, KEY_NAMES, STICK_DEADZONE,
 };
 pub use library::{
-    parse_library, read_scene_file, serialize_library, validate_library_name, write_scene_file,
-    DEFAULT_LIBRARY,
+    library_file, library_in, parse_library, read_scene_file, serialize_library,
+    validate_library_name, write_scene_file, DEFAULT_LIBRARY, ENGLISH_LIBRARY,
 };
-pub use patch::apply_patch;
+pub use patch::{apply_patch, apply_patch_sharing_in};
 pub use probe::{
     check_overlaps, get_entity_state, inspect_world_summary, probe_spatial, status_str,
 };

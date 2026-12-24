@@ -222,6 +222,7 @@ fn parse_use(
     world.library = Some(Library {
         file: file.clone(),
         removed: Vec::new(),
+        new: false,
     });
     Ok(())
 }

@@ -407,7 +407,7 @@ impl ElementsTab {
                 egui::Button::new(t("Share with all scenes", "Compartir con todas las escenas")),
             )
             .on_hover_text(
-                t("Saves it in elementos.dsl, next to the scene: the scenes that use the shared elements will have it, and a change here shows up in all of them.", "Lo guarda en elementos.dsl, junto a la escena: las escenas del juego que usan los elementos compartidos lo tendrán, y un cambio aquí se ve en todas."),
+                t("Saves it in a file next to the scene: the scenes that use the shared elements will have it, and a change here shows up in all of them.", "Lo guarda en un archivo junto a la escena: las escenas del juego que usan los elementos compartidos lo tendrán, y un cambio aquí se ve en todas."),
             )
             .clicked()
         {

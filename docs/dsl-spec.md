@@ -97,8 +97,8 @@ an id.
 | `goto(scene [at=id])` | after this tick, the game moves to another scene of its folder (§3e) |
 | `save`, `save(<slot>)` | after this tick, save the game to `<slot>` (default `1`, written `save`; last one in a tick wins; §3h) |
 | `load`, `load(<slot>)` | after this tick, load the game from `<slot>` (default `1`, written `load`; last one in a tick wins; §3h) |
-| `camera(<id> [s])` | switch the active camera to `<id>` (`s` > 0 = transition in seconds; omitted = cut; no-op if already active; last one in a tick wins; §3j) |
-| `shake(<s>)` | shake the camera for `s` seconds (`s` > 0; cosmetic, never changes physics) |
+| `camera(<id> [s])` | switch the active camera to `<id>` (`s` > 0 = transition in seconds; omitted = cut; no-op if already active; last one in a tick wins; not drawn yet, §3j) |
+| `shake(<s>)` | shake the camera for `s` seconds (`s` > 0; cosmetic, never changes physics; not drawn yet, §3j) |
 
 An action that cannot run in the game (e.g. the entity was destroyed) is skipped and reported
 as `failed(<event>: <reason>)`; the game goes on.
@@ -243,8 +243,9 @@ def moneda @circle(0.3) col(#ffd54f)
 - The scene file is written as `scene`, `use`, `var`, `input`, `cam`, `def`, `e`, `on`. The agents' view
   (`get_dsl_slice`) shows every element and names the shared ones on the `use` line:
   `use elementos.dsl moneda pinchos`. Those names are optional and checked when parsing.
-- Patch `share <name>` moves an element to the shared file (`elementos.dsl` when the scene
-  has none yet). `def <name> ...` on a shared element replaces it in the shared file.
+- Patch `share <name>` moves an element to the shared file (when the scene has none
+  yet, saving uses the folder's `elementos.dsl` or `elements.dsl`, or else creates one).
+  `def <name> ...` on a shared element replaces it in the shared file.
 
 ## 3g. 3D Models (`mdl`)
 ```text
@@ -366,6 +367,9 @@ on press(dash) -> p(self at(4,0))
   changes a play-test.
 
 ## 3j. Cameras (`cam`)
+
+**Not drawn yet:** the game does not show these cameras, transitions or shakes in this version.
+Do not add `cam` lines, `camera(...)` or `shake(...)` to a game; keep the ones it already has.
 
 ```text
 cam principal follow=jugador dist=9 pitch=-25

@@ -1,8 +1,9 @@
 //! Shared elements: `use <file>.dsl`, the `share` patch and the scene/library split.
 
 use motor_core::{
-    apply_patch, parse_dsl, parse_dsl_with, serialize_dsl, serialize_dsl_filtered,
-    serialize_library, World,
+    apply_patch, apply_patch_sharing_in, library_in, parse_dsl, parse_dsl_with, read_scene_file,
+    serialize_dsl, serialize_dsl_filtered, serialize_library, write_scene_file, World,
+    ENGLISH_LIBRARY,
 };
 
 const LIB: &str = "def moneda @circle(0.3) col(#ffd54f)";
@@ -182,7 +183,6 @@ fn view_lists_shared_names() {
 // ---------------------------------------------------------------------------------------
 // Files
 
-use motor_core::library::{read_scene_file, write_scene_file};
 use motor_core::project::{DirSource, MemSource, SceneSource};
 
 fn temp_dir(tag: &str) -> std::path::PathBuf {
@@ -287,4 +287,91 @@ fn local_element_clashing_with_the_file_stops_the_save() {
     apply_patch(&mut b, "share llave").unwrap();
     write_scene_file(&dir.join("b.dsl"), &b).unwrap();
     assert!(read_scene_file(&dir.join("b.dsl")).is_ok());
+}
+
+/// A folder with these files, for `write_scene_file`.
+fn game(name: &str, files: &[(&str, &str)]) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("orbit_lib_{name}_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for (file, text) in files {
+        std::fs::write(dir.join(file), text).unwrap();
+    }
+    dir
+}
+
+const COIN: &str = "scene a mode=2d\nuse elements.dsl\n";
+
+#[test]
+fn a_damaged_shared_file_is_never_replaced_by_another() {
+    let dir = game(
+        "damaged",
+        &[("elements.dsl", "def coin @circle(0.3)\n"), ("a.dsl", COIN)],
+    );
+    let loaded = read_scene_file(&dir.join("a.dsl")).unwrap();
+    let mut new = parse_dsl("scene b\ndef box @rect(1,1)").unwrap();
+    apply_patch(&mut new, "share box").unwrap();
+
+    let damaged = "<<<<<<< mine\ndef coin @circle(0.3)\n";
+    std::fs::write(dir.join("elements.dsl"), damaged).unwrap();
+    for (scene, world) in [("a.dsl", &loaded), ("b.dsl", &new)] {
+        let err = write_scene_file(&dir.join(scene), world).unwrap_err();
+        assert!(err.contains("cannot update elements.dsl"), "{err}");
+    }
+    assert!(!dir.join("elementos.dsl").exists());
+    let kept = std::fs::read_to_string(dir.join("elements.dsl")).unwrap();
+    assert_eq!(kept, damaged);
+
+    // A tab is as good as a space.
+    std::fs::write(dir.join("elements.dsl"), "def\tcoin @circle(0.3)\n").unwrap();
+    write_scene_file(&dir.join("b.dsl"), &new).unwrap();
+    assert!(!dir.join("elementos.dsl").exists());
+}
+
+#[test]
+fn with_both_files_each_scene_keeps_its_own() {
+    let elements = "def coin @circle(0.3)\n";
+    let files = [
+        ("elements.dsl", elements),
+        ("elementos.dsl", "def key @rect(1,1)\n"),
+        ("a.dsl", COIN),
+    ];
+    let dir = game("both", &files);
+    let loaded = read_scene_file(&dir.join("a.dsl")).unwrap();
+    write_scene_file(&dir.join("a.dsl"), &loaded).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(dir.join("a.dsl"))
+            .unwrap()
+            .lines()
+            .nth(1),
+        Some("use elements.dsl")
+    );
+
+    // A scene that starts sharing goes where new scenes and Studio's button look.
+    let mut new = parse_dsl("scene b\ndef coin @rect(9,9)").unwrap();
+    apply_patch_sharing_in(&mut new, "share coin", ENGLISH_LIBRARY).unwrap();
+    write_scene_file(&dir.join("b.dsl"), &new).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(dir.join("elements.dsl")).unwrap(),
+        elements
+    );
+    assert!(read_scene_file(&dir.join("b.dsl"))
+        .unwrap()
+        .element("key")
+        .is_some());
+}
+
+#[test]
+fn a_scene_never_shares_into_its_own_file() {
+    for scene in ["elements.dsl", "Elements.dsl"] {
+        let dir = game("own", &[]);
+        let mut w = parse_dsl("scene b\ndef coin @rect(1,1)").unwrap();
+        apply_patch_sharing_in(&mut w, "share coin", ENGLISH_LIBRARY).unwrap();
+        write_scene_file(&dir.join(scene), &w).unwrap();
+        assert_eq!(library_in(&dir), Some("elementos.dsl"));
+        assert!(read_scene_file(&dir.join(scene))
+            .unwrap()
+            .element("coin")
+            .is_some());
+    }
 }

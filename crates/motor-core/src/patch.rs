@@ -27,13 +27,27 @@ use crate::types::{ElementDef, Library, Rule, World};
 /// - `scene <name> [mode=2d|3d] [bg=#rrggbb]` (update scene config)
 /// - `on <event> -> <action>[, <action>…]` / `on <event> -> none` (set/remove a rule)
 pub fn apply_patch(world: &mut World, patch: &str) -> Result<String, MotorError> {
+    apply_patch_sharing_in(world, patch, DEFAULT_LIBRARY)
+}
+
+/// [`apply_patch`], where `share` uses `library` as the shared elements file of a scene that
+/// has none yet.
+pub fn apply_patch_sharing_in(
+    world: &mut World,
+    patch: &str,
+    library: &str,
+) -> Result<String, MotorError> {
     let mut staged = world.clone();
-    let summary = apply_patch_in_place(&mut staged, patch)?;
+    let summary = apply_patch_in_place(&mut staged, patch, library)?;
     *world = staged;
     Ok(summary)
 }
 
-fn apply_patch_in_place(world: &mut World, patch: &str) -> Result<String, MotorError> {
+fn apply_patch_in_place(
+    world: &mut World,
+    patch: &str,
+    library: &str,
+) -> Result<String, MotorError> {
     let mut added: usize = 0;
     let mut patched: usize = 0;
     let mut deleted: usize = 0;
@@ -140,7 +154,7 @@ fn apply_patch_in_place(world: &mut World, patch: &str) -> Result<String, MotorE
                         msg: "share requires 'share <element>'".to_string(),
                     });
                 };
-                share_element(world, name)?;
+                share_element(world, name, library)?;
                 defs += 1;
             }
             "p" => {
@@ -234,17 +248,18 @@ fn apply_patch_in_place(world: &mut World, patch: &str) -> Result<String, MotorE
     }
 }
 
-/// Moves an element into the scene's shared elements file (`elementos.dsl` if the scene
-/// has none yet). Shared elements stay first, in order, so the scene reloads the same.
-fn share_element(world: &mut World, name: &str) -> Result<(), MotorError> {
+/// Moves an element into the scene's shared elements file (`file` if the scene has
+/// none yet). Shared elements stay first, in order, so the scene reloads the same.
+fn share_element(world: &mut World, name: &str, file: &str) -> Result<(), MotorError> {
     let idx = world
         .elements
         .iter()
         .position(|d| d.name == name)
         .ok_or_else(|| MotorError::ElementNotFound(name.to_string()))?;
     let library = world.library.get_or_insert_with(|| Library {
-        file: DEFAULT_LIBRARY.to_string(),
+        file: file.to_string(),
         removed: Vec::new(),
+        new: true,
     });
     library.removed.retain(|n| n != name);
     if world.elements[idx].shared {
