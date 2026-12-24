@@ -1941,6 +1941,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "motor-player"
+version = "0.3.0"
+dependencies = [
+ "egui",
+ "egui-wgpu",
+ "egui-winit",
+ "gilrs",
+ "glam",
+ "motor-core",
+ "motor-render",
+ "pollster 0.4.0",
+ "wgpu",
+ "winit",
+]
+
+[[package]]
 name = "motor-render"
 version = "0.3.0"
 dependencies = [
@@ -1960,23 +1976,19 @@ version = "0.3.0"
 dependencies = [
  "dirs",
  "egui",
- "egui-wgpu",
- "egui-winit",
- "gilrs",
  "glam",
  "image",
  "keyring",
  "motor-agent",
  "motor-core",
+ "motor-player",
  "motor-render",
  "motor-tools",
- "pollster 0.4.0",
  "rfd",
  "serde",
  "serde_json",
  "sys-locale",
  "thiserror 2.0.21",
- "wgpu",
  "winit",
  "winresource",
 ]

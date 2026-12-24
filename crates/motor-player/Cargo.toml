@@ -1,0 +1,19 @@
+[package]
+name = "motor-player"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Orbit Engine player: the Play loop, input, on-screen display and window that Studio and exported games share"
+
+[dependencies]
+motor-core.workspace = true
+motor-render.workspace = true
+wgpu.workspace = true
+winit.workspace = true
+egui.workspace = true
+egui-wgpu.workspace = true
+egui-winit.workspace = true
+glam.workspace = true
+pollster.workspace = true
+gilrs = "0.11"

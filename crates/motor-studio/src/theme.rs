@@ -56,20 +56,6 @@ pub const IDEA_REGLA: Color32 = WARNING;
 /// Ideas board colour for Estética cards (`#7c3aed`).
 pub const IDEA_ESTETICA: Color32 = Color32::from_rgb(0x7c, 0x3a, 0xed);
 
-/// In-game display (drawn over the game while playing, so it stays dark in both themes):
-/// the panel behind it.
-pub const HUD_PANEL: Color32 = Color32::from_rgba_premultiplied(8, 10, 20, 170);
-/// In-game display: a full heart.
-pub const HUD_HEART: Color32 = Color32::from_rgb(0xff, 0x4d, 0x6d);
-/// In-game display: an empty heart.
-pub const HUD_HEART_EMPTY: Color32 = Color32::from_rgb(0x4a, 0x4e, 0x69);
-/// In-game display: names.
-pub const HUD_TEXT: Color32 = Color32::from_rgb(0xf4, 0xf4, 0xf8);
-/// In-game display: values.
-pub const HUD_VALUE: Color32 = Color32::from_rgb(0xff, 0xd1, 0x66);
-/// In-game display: the "won" banner.
-pub const HUD_WON: Color32 = Color32::from_rgb(0x7c, 0xe0, 0x8a);
-
 const INTER_REGULAR: &[u8] = include_bytes!("../assets/fonts/Inter-Regular.ttf");
 const JETBRAINS_MONO_REGULAR: &[u8] = include_bytes!("../assets/fonts/JetBrainsMono-Regular.ttf");
 
