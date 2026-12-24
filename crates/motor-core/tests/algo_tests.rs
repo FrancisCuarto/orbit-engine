@@ -1900,3 +1900,214 @@ mod camera2d {
         near(camera.center(&camera.snap(target)), vec2(100.0, 0.0));
     }
 }
+
+// Ported from tests/scene/test_curve_2d.cpp.
+mod curve2d {
+    use super::*;
+    use glam::{vec2, Vec2};
+    use motor_core::algo::curve2d::{Curve2d, Point, DEFAULT_BAKE_INTERVAL};
+    use std::f32::consts::{FRAC_PI_2, PI};
+
+    fn curve(points: &[(Vec2, Vec2, Vec2)]) -> Curve2d {
+        let points = points
+            .iter()
+            .map(|&(position, control_in, control_out)| Point {
+                position,
+                control_in,
+                control_out,
+            })
+            .collect();
+        Curve2d { points }
+    }
+
+    fn polyline(points: &[Vec2]) -> Curve2d {
+        let points = points.iter().map(|&p| (p, Vec2::ZERO, Vec2::ZERO));
+        curve(&points.collect::<Vec<_>>())
+    }
+
+    /// Godot's `add_sample_curve_points`: an "S" from (0, 0) to (0, 50).
+    fn sample_curve() -> Curve2d {
+        curve(&[
+            (Vec2::ZERO, Vec2::ZERO, vec2(50.0, 0.0)),
+            (vec2(0.0, 50.0), vec2(-50.0, 0.0), Vec2::ZERO),
+        ])
+    }
+
+    fn straight_line() -> Curve2d {
+        polyline(&[Vec2::ZERO, vec2(0.0, 50.0)])
+    }
+
+    #[test]
+    fn empty_and_single_point_curves() {
+        let empty = Curve2d::default();
+        assert_eq!(empty.sample(0, 0.5), Vec2::ZERO);
+        assert_eq!(empty.samplef(0.5), Vec2::ZERO);
+        assert!(empty.tessellate(5, 4.0).is_empty());
+        assert!(empty.tessellate_even_length(5, 20.0).is_empty());
+        let baked = empty.bake(DEFAULT_BAKE_INTERVAL);
+        assert_eq!(baked.length(), 0.0);
+        assert!(baked.points().is_empty());
+        assert_eq!(baked.sample(1.0), Vec2::ZERO);
+        assert_eq!(baked.closest(Vec2::ONE), (0.0, Vec2::ZERO));
+
+        let p = vec2(3.0, 4.0);
+        let single = polyline(&[p]);
+        assert_eq!(single.sample(0, 0.5), p);
+        assert_eq!(single.tessellate(5, 4.0), [p]);
+        let baked = single.bake(DEFAULT_BAKE_INTERVAL);
+        assert_eq!(baked.length(), 0.0);
+        assert_eq!(baked.points(), [p]);
+        assert_eq!(baked.sample(1.0), p);
+        assert_eq!(baked.sample_cubic(1.0), p);
+        assert_eq!(baked.direction(1.0), Vec2::ZERO);
+        assert_eq!(baked.closest(Vec2::ONE), (0.0, p));
+    }
+
+    #[test]
+    fn baked() {
+        let line = straight_line().bake(DEFAULT_BAKE_INTERVAL);
+        check!(line.length(), 50.0);
+        assert_eq!(line.points().len(), 15);
+
+        let curve = sample_curve();
+        let fine = curve.bake(DEFAULT_BAKE_INTERVAL);
+        assert!(fine.length() > 50.0);
+        let coarse = curve.bake(10.0);
+        assert!(coarse.length() < fine.length());
+        assert!(coarse.points().len() < fine.points().len());
+    }
+
+    #[test]
+    fn sample_and_samplef() {
+        let curve = straight_line();
+        for (t, y) in [(0.0, 0.0), (0.5, 25.0), (1.0, 50.0)] {
+            assert_eq!(curve.sample(0, t), vec2(0.0, y));
+            assert_eq!(curve.samplef(t), vec2(0.0, y));
+        }
+        // Outside the curve: its ends.
+        assert_eq!(curve.sample(7, 0.5), vec2(0.0, 50.0));
+        assert_eq!(curve.samplef(-1.0), Vec2::ZERO);
+        assert_eq!(curve.samplef(9.5), vec2(0.0, 50.0));
+    }
+
+    #[test]
+    fn sample_baked() {
+        let baked = straight_line().bake(DEFAULT_BAKE_INTERVAL);
+        for y in [0.0, 25.0, 50.0] {
+            let p = vec2(0.0, y);
+            assert_eq!(baked.sample(baked.closest(p).0), p);
+            assert_eq!(baked.sample_cubic(baked.closest(p).0), p);
+        }
+        // Outside the curve: its ends. Not finite: zero.
+        assert_eq!(baked.sample(-10.0), Vec2::ZERO);
+        assert_eq!(baked.sample(80.0), vec2(0.0, 50.0));
+        assert_eq!(baked.sample(f32::NAN), Vec2::ZERO);
+    }
+
+    #[test]
+    fn sample_baked_with_rotation() {
+        for (end, angle) in [
+            (vec2(50.0, 0.0), 0.0),
+            (vec2(0.0, 50.0), FRAC_PI_2),
+            (vec2(-50.0, 0.0), PI),
+            (vec2(0.0, -50.0), -FRAC_PI_2),
+        ] {
+            let baked = polyline(&[Vec2::ZERO, end]).bake(DEFAULT_BAKE_INTERVAL);
+            assert_eq!(baked.sample(25.0), end / 2.0);
+            assert_eq!(baked.sample_cubic(25.0), end / 2.0);
+            check!(baked.direction(25.0).to_angle(), angle);
+        }
+    }
+
+    #[test]
+    fn direction_turns_along_the_curve() {
+        // A "C" that leaves to the right and comes back.
+        let baked = curve(&[
+            (Vec2::ZERO, Vec2::ZERO, vec2(50.0, 0.0)),
+            (vec2(0.0, 50.0), vec2(50.0, 0.0), Vec2::ZERO),
+        ])
+        .bake(DEFAULT_BAKE_INTERVAL);
+        for (offset, expected) in [
+            (0.0, Vec2::X),
+            (baked.length() / 2.0, Vec2::Y),
+            (baked.length(), Vec2::NEG_X),
+        ] {
+            let direction = baked.direction(offset);
+            assert!(direction.abs_diff_eq(expected, 1e-3), "{direction}");
+        }
+    }
+
+    #[test]
+    fn closest_point() {
+        let baked = straight_line().bake(DEFAULT_BAKE_INTERVAL);
+        for (to, y) in [
+            (vec2(0.0, 0.0), 0.0),
+            (vec2(0.0, 25.0), 25.0),
+            (vec2(50.0, 25.0), 25.0),
+            (vec2(0.0, 50.0), 50.0),
+            (vec2(50.0, 50.0), 50.0),
+            (vec2(0.0, 100.0), 50.0),
+        ] {
+            assert_eq!(baked.closest(to), (y, vec2(0.0, y)));
+        }
+    }
+
+    /// Godot divides by zero here and answers NaN.
+    #[test]
+    fn repeated_points_do_not_break_sampling() {
+        let (a, b) = (Vec2::ZERO, vec2(0.0, 50.0));
+        let baked = polyline(&[a, a, b, b]).bake(DEFAULT_BAKE_INTERVAL);
+        assert_eq!(baked.closest(vec2(9.0, 25.0)), (25.0, vec2(0.0, 25.0)));
+        assert_eq!(baked.sample(0.0), a);
+        assert_eq!(baked.sample(50.0), b);
+        assert_eq!(baked.direction(25.0), Vec2::Y);
+    }
+
+    /// Regression test for Godot issue #88923.
+    #[test]
+    fn linear_curve_with_crossed_controls() {
+        let baked = curve(&[
+            (Vec2::ZERO, vec2(-2.0, 0.0), vec2(1.0, 0.0)),
+            (vec2(1.0, 0.0), vec2(-1.0, 0.0), vec2(2.0, 0.0)),
+        ])
+        .bake(0.5);
+        assert!(baked.points().len() >= 3);
+        let offset = baked.closest(vec2(0.5, 0.0)).0;
+        assert!(baked.sample(offset).abs_diff_eq(vec2(0.5, 0.0), 1e-5));
+        assert!(baked.direction(offset).abs_diff_eq(Vec2::X, 1e-5));
+    }
+
+    #[test]
+    fn tessellation() {
+        let mut curve = sample_curve();
+        let default_size = curve.tessellate(5, 4.0).len();
+        assert!(curve.tessellate(6, 4.0).len() > default_size);
+        assert!(curve.tessellate(4, 4.0).len() < default_size);
+        assert!(curve.tessellate(5, 5.0).len() < default_size);
+        assert!(curve.tessellate(5, 3.0).len() > default_size);
+
+        // A straight segment only adds its last point.
+        curve.points.push(Point {
+            position: vec2(0.0, 100.0),
+            ..Default::default()
+        });
+        let points = curve.tessellate(5, 4.0);
+        assert_eq!(points.len(), default_size + 1);
+        assert_eq!(
+            points[default_size - 1..],
+            [vec2(0.0, 50.0), vec2(0.0, 100.0)]
+        );
+    }
+
+    /// Unlike `tessellate`, straight segments are divided too.
+    #[test]
+    fn even_length_tessellation() {
+        let mut curve = sample_curve();
+        let default_size = curve.tessellate_even_length(5, 20.0).len();
+        curve.points.push(Point {
+            position: vec2(0.0, 150.0),
+            ..Default::default()
+        });
+        assert!(curve.tessellate_even_length(5, 20.0).len() > default_size + 5);
+    }
+}
