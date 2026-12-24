@@ -339,6 +339,29 @@ impl FilePicker {
         });
     }
 
+    /// Native "open file" dialog for the icon of an exported game.
+    pub fn open_icon(&mut self) {
+        self.spawn(|| {
+            rfd::FileDialog::new()
+                .set_title(t("Choose the game's icon", "Elige el icono del juego"))
+                .add_filter(t("PNG images", "Imágenes PNG"), &["png", "PNG"])
+                .pick_file()
+                .into_iter()
+                .collect()
+        });
+    }
+
+    /// Native dialog to choose where an exported game goes.
+    pub fn open_folder(&mut self) {
+        self.spawn(|| {
+            rfd::FileDialog::new()
+                .set_title(t("Choose a folder", "Elige una carpeta"))
+                .pick_folder()
+                .into_iter()
+                .collect()
+        });
+    }
+
     fn spawn(&mut self, choose: impl FnOnce() -> Vec<PathBuf> + Send + 'static) {
         if self.rx.is_some() {
             return;

@@ -10,6 +10,7 @@ mod controls;
 mod controls_panel;
 mod edit;
 mod elements_tab;
+mod export_window;
 mod help_tab;
 mod i18n;
 mod intent_board;

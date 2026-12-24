@@ -2038,6 +2038,7 @@ dependencies = [
  "keyring",
  "motor-agent",
  "motor-core",
+ "motor-export",
  "motor-player",
  "motor-render",
  "motor-tools",

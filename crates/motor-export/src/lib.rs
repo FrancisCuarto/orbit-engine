@@ -115,6 +115,8 @@ pub struct Exported {
     pub zip: PathBuf,
     /// The same, ready to try, when it is for this computer's system.
     pub folder: Option<PathBuf>,
+    /// What to open in that folder.
+    pub program: Option<PathBuf>,
     /// False when the name, icon and id could not be kept in the project's folder: the next
     /// version would not find the players' saved games.
     pub remembered: bool,
@@ -196,6 +198,9 @@ pub fn export(request: &Export) -> Result<Exported, ExportError> {
             &png_bytes(&icon.resize(512, 512, FILTER)),
         );
     Ok(Exported {
+        program: folder
+            .as_ref()
+            .map(|f| f.join(bundle::program_name(request.target, &info))),
         zip,
         folder,
         remembered: kept && icon_kept,
