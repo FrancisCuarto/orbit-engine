@@ -34,7 +34,7 @@ pub fn play(files: GameFiles, saves: Box<dyn SaveStore>, dir: &Path) -> Result<(
     let mut app = App {
         screen: None,
         error: None,
-        icon: window_icon(&dir.join("icon.png")),
+        icon: window_icon(&dir.join(motor_core::EXPORT_ICON)),
         assets: dir.join("assets"),
         game: Game::new(files, saves, world),
         last_frame: Instant::now(),

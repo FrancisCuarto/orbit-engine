@@ -26,7 +26,9 @@ pub use dsl::{
 };
 pub use element::{has_overrides, override_tokens, validate_element_name};
 pub use error::MotorError;
-pub use export_info::{parse_export_info, serialize_export_info, ExportInfo, EXPORT_FILE};
+pub use export_info::{
+    parse_export_info, serialize_export_info, ExportInfo, EXPORT_FILE, EXPORT_ICON,
+};
 pub use input::{
     canonical_key, check_script_actions, effective_bindings, format_input, has_action,
     is_builtin_action, parse_input_tokens, BUILTIN_ACTIONS, KEY_NAMES, STICK_DEADZONE,

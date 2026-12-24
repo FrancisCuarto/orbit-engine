@@ -48,10 +48,10 @@ lista cerrada, nunca la carpeta entera; ideas, notas para la IA, claves y ajuste
   de reglas (`p(x img(...))`, `spawn`). Lo demás de `assets/` no se copia. Se limpian: a los PNG se
   les quitan los textos y EXIF, y a los `.glb` los `extras`, los nombres de imágenes y lo mismo
   en sus PNG y JPEG, porque hay programas que guardan ahí la ruta del archivo original.
-- **`exportar.orbit`**, en la carpeta del proyecto: título, icono e identificador del juego. Se crea
-  al exportar por primera vez y se recuerda para la siguiente. El título es texto libre y va
-  aparte del nombre de `proyecto.orbit`. En `data/` va sin el icono y marca la carpeta como hecha
-  por Orbit Engine.
+- **`exportar.orbit`**, en la carpeta del proyecto: título e identificador del juego; el icono se
+  guarda al lado como `exportar.png`. Se crean al exportar por primera vez y se recuerdan para la
+  siguiente. El título es texto libre y va aparte del nombre de `proyecto.orbit`. En `data/`,
+  `exportar.orbit` marca además la carpeta como hecha por Orbit Engine.
 - **Nombre de archivo:** el título sin los caracteres que algún sistema no admite, ni puntos o
   espacios al final, ni nombres reservados (`CON`). Si no queda nada, `Juego`.
 

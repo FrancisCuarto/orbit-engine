@@ -3,6 +3,8 @@
 
 /// Name of the file, in the folder of the game's scenes.
 pub const EXPORT_FILE: &str = "exportar.orbit";
+/// The game's icon, next to it.
+pub const EXPORT_ICON: &str = "exportar.png";
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ExportInfo {
@@ -11,11 +13,9 @@ pub struct ExportInfo {
     /// Tells this game from others with the same name (saved games, macOS bundle). Kept between
     /// versions.
     pub id: String,
-    /// PNG of the icon, as a path from the game's folder. Not in exported games.
-    pub icon: Option<String>,
 }
 
-/// Parses `title <text>`, `id <letters and digits>` and `icon <path>` lines, `#` comments.
+/// Parses `title <text>` and `id <letters and digits>` lines, `#` comments.
 pub fn parse_export_info(src: &str) -> Result<ExportInfo, String> {
     let mut info = ExportInfo::default();
     for (i, raw) in src.lines().enumerate() {
@@ -30,10 +30,9 @@ pub fn parse_export_info(src: &str) -> Result<ExportInfo, String> {
             "id" if !value.is_empty() && value.chars().all(|c| c.is_ascii_alphanumeric()) => {
                 info.id = value;
             }
-            "icon" if !value.is_empty() => info.icon = Some(value),
             _ => {
                 return Err(format!(
-                    "{EXPORT_FILE} line {}: expected 'title <text>', 'id <letters and digits>' or 'icon <file.png>'",
+                    "{EXPORT_FILE} line {}: expected 'title <text>' or 'id <letters and digits>'",
                     i + 1
                 ))
             }
@@ -46,11 +45,7 @@ pub fn parse_export_info(src: &str) -> Result<ExportInfo, String> {
 }
 
 pub fn serialize_export_info(info: &ExportInfo) -> String {
-    let mut out = format!("title {}\nid {}\n", info.title, info.id);
-    if let Some(icon) = &info.icon {
-        out.push_str(&format!("icon {icon}\n"));
-    }
-    out
+    format!("title {}\nid {}\n", info.title, info.id)
 }
 
 #[cfg(test)]
@@ -62,14 +57,8 @@ mod tests {
         let info = ExportInfo {
             title: "Nova: ¡el viaje! = 冒険 #1".into(),
             id: "a1B2".into(),
-            icon: Some("../mis iconos/nova.png".into()),
         };
-        assert_eq!(
-            parse_export_info(&serialize_export_info(&info)),
-            Ok(info.clone())
-        );
-        let plain = ExportInfo { icon: None, ..info };
-        assert_eq!(parse_export_info(&serialize_export_info(&plain)), Ok(plain));
+        assert_eq!(parse_export_info(&serialize_export_info(&info)), Ok(info));
         for bad in [
             "",
             "title x",
