@@ -65,15 +65,18 @@ background, while it prints `pending` (and `missing` or an error, up to 5 min). 
 - The rebase stops at a conflict: don't judge it by eye. Before editing or `git add`, at every stop, run
   `s=$(git show origin/develop:scripts/only-adds.py) && python3 -I -c "$s"`. It compares each side of every conflict
   with their common base (the version both started from).
-  - Exit 0 and a `both sides only add` line for every conflicted file: both sides only add. Keep both in any file the path gate (step 1) allows: develop's
-    lines first, then the PR's, repeating a shared closing line such as `}` if both need it; one
-    `use` line gets the names of both. Write nothing else, `git add`, `git rebase --continue`.
+  - Exit 0 and a `both sides only add` line for every conflicted file: both sides only add. Keep both in
+    any file the path gate (step 1) allows. `git checkout --conflict=diff3 -- <file>` shows the base
+    between `|||||||` and `=======`. Each base line stays exactly once, in its place, with the
+    additions of both sides around it: at the same spot, develop's first, then the PR's. Git may leave
+    a closing line such as `}` outside the markers: give each added block its own. One `use` line gets
+    the names of both. Write nothing else, `git add`, `git rebase --continue`.
   - Anything else: `git rebase --abort` and "Leave for a human", quoting its output. Only exception:
     all the conflicts are in `PORTING.md`, `algo/mod.rs` or `algo_tests.rs` and both sides only add their own
     port; keep both.
 - After resolving any conflict, always: rerun fmt/clippy/tests, `git push --force-with-lease`, and go back
   to step 2. The new head needs a NEW review (tell the reviewer which files conflicted and to check with
-  `git range-diff` that neither side lost anything) and green CI on all three systems.
+  `git range-diff` that neither side lost anything and no base line is duplicated) and green CI on all three systems.
 - Reply with the PR link and "merged".
 
 ## Leave for a human
