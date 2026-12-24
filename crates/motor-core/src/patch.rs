@@ -1,3 +1,4 @@
+use crate::camera::{apply_cam, parse_cam_tokens, validate_cams};
 use crate::dsl::{
     apply_look_token, parse_def_tokens, parse_entity_tokens, parse_f32, parse_hex_color, parse_pos,
     parse_scene_tokens, parse_vec3, strip_func, tokenize_line,
@@ -22,16 +23,31 @@ use crate::types::{ElementDef, Library, Rule, World};
 /// - `var <name>=<n> [max=<n>]` / `var <name> none` (set or remove a scene variable)
 /// - `input <action>=<key>,<key>…` / `input <action>=` (set an action's keys; with no keys,
 ///   remove a custom action or reset a built-in one)
+/// - `cam <id> ...` / `cam <id> none` (set or remove a game camera)
 /// - `scene <name> [mode=2d|3d] [bg=#rrggbb]` (update scene config)
 /// - `on <event> -> <action>[, <action>…]` / `on <event> -> none` (set/remove a rule)
 pub fn apply_patch(world: &mut World, patch: &str) -> Result<String, MotorError> {
+    apply_patch_sharing_in(world, patch, DEFAULT_LIBRARY)
+}
+
+/// [`apply_patch`], where `share` uses `library` as the shared elements file of a scene that
+/// has none yet.
+pub fn apply_patch_sharing_in(
+    world: &mut World,
+    patch: &str,
+    library: &str,
+) -> Result<String, MotorError> {
     let mut staged = world.clone();
-    let summary = apply_patch_in_place(&mut staged, patch)?;
+    let summary = apply_patch_in_place(&mut staged, patch, library)?;
     *world = staged;
     Ok(summary)
 }
 
-fn apply_patch_in_place(world: &mut World, patch: &str) -> Result<String, MotorError> {
+fn apply_patch_in_place(
+    world: &mut World,
+    patch: &str,
+    library: &str,
+) -> Result<String, MotorError> {
     let mut added: usize = 0;
     let mut patched: usize = 0;
     let mut deleted: usize = 0;
@@ -40,6 +56,7 @@ fn apply_patch_in_place(world: &mut World, patch: &str) -> Result<String, MotorE
     let mut defs: usize = 0;
     let mut vars: usize = 0;
     let mut inputs: usize = 0;
+    let mut cams: usize = 0;
 
     for (idx, raw_line) in patch.lines().enumerate() {
         let line_num = idx + 1;
@@ -106,6 +123,18 @@ fn apply_patch_in_place(world: &mut World, patch: &str) -> Result<String, MotorE
                 })?;
                 inputs += 1;
             }
+            "cam" => {
+                let line =
+                    parse_cam_tokens(&tokens[1..]).map_err(|msg| MotorError::InvalidPatch {
+                        line: line_num,
+                        msg,
+                    })?;
+                apply_cam(world, line).map_err(|msg| MotorError::InvalidPatch {
+                    line: line_num,
+                    msg,
+                })?;
+                cams += 1;
+            }
             "def" => {
                 let def =
                     parse_def_tokens(&tokens[1..]).map_err(|msg| MotorError::InvalidPatch {
@@ -125,7 +154,7 @@ fn apply_patch_in_place(world: &mut World, patch: &str) -> Result<String, MotorE
                         msg: "share requires 'share <element>'".to_string(),
                     });
                 };
-                share_element(world, name)?;
+                share_element(world, name, library)?;
                 defs += 1;
             }
             "p" => {
@@ -180,6 +209,7 @@ fn apply_patch_in_place(world: &mut World, patch: &str) -> Result<String, MotorE
         }
     }
 
+    validate_cams(world).map_err(MotorError::RuleError)?;
     validate_rules(world).map_err(MotorError::RuleError)?;
 
     let mut summary = Vec::new();
@@ -207,6 +237,9 @@ fn apply_patch_in_place(world: &mut World, patch: &str) -> Result<String, MotorE
     if inputs > 0 {
         summary.push(format!("inputs:{inputs}"));
     }
+    if cams > 0 {
+        summary.push(format!("cams:{cams}"));
+    }
 
     if summary.is_empty() {
         Ok("ok: no-op".to_string())
@@ -215,17 +248,18 @@ fn apply_patch_in_place(world: &mut World, patch: &str) -> Result<String, MotorE
     }
 }
 
-/// Moves an element into the scene's shared elements file (`elementos.dsl` if the scene
-/// has none yet). Shared elements stay first, in order, so the scene reloads the same.
-fn share_element(world: &mut World, name: &str) -> Result<(), MotorError> {
+/// Moves an element into the scene's shared elements file (`file` if the scene has
+/// none yet). Shared elements stay first, in order, so the scene reloads the same.
+fn share_element(world: &mut World, name: &str, file: &str) -> Result<(), MotorError> {
     let idx = world
         .elements
         .iter()
         .position(|d| d.name == name)
         .ok_or_else(|| MotorError::ElementNotFound(name.to_string()))?;
     let library = world.library.get_or_insert_with(|| Library {
-        file: DEFAULT_LIBRARY.to_string(),
+        file: file.to_string(),
         removed: Vec::new(),
+        new: true,
     });
     library.removed.retain(|n| n != name);
     if world.elements[idx].shared {

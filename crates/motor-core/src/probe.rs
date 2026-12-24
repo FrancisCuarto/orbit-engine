@@ -1,3 +1,4 @@
+use crate::camera::active_cam;
 use crate::dsl::fmt_f32;
 use crate::sim::{aabb_overlap, broadphase_pairs, OUT_OF_BOUNDS_Y};
 use crate::types::{GameStatus, SceneMode, Shape, World};
@@ -63,6 +64,21 @@ pub fn inspect_world_summary(world: &World) -> String {
             .map(|v| format!("{}={}", v.name, fmt_f32(v.value)))
             .collect();
         out.push_str(&format!(" vars:{}", vars.join(",")));
+    }
+    if !world.cams.is_empty() {
+        let active = active_cam(world).map(|c| c.id.as_str());
+        let cams: Vec<String> = world
+            .cams
+            .iter()
+            .map(|c| {
+                if Some(c.id.as_str()) == active {
+                    format!("{}*", c.id)
+                } else {
+                    c.id.clone()
+                }
+            })
+            .collect();
+        out.push_str(&format!(" cams:{}", cams.join(",")));
     }
     if world.status != GameStatus::Playing {
         out.push_str(&format!(" status:{}", status_str(world.status)));

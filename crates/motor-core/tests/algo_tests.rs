@@ -1084,3 +1084,1030 @@ mod astar_grid {
         }
     }
 }
+
+// Ported from tests/core/math/test_astar.cpp, plus tests for what it doesn't cover.
+mod astar {
+    use glam::{vec3, Vec3};
+    use motor_core::algo::{astar::AStar, rng::Rng};
+
+    const A: u32 = 0;
+    const B: u32 = 1;
+    const C: u32 = 2;
+    const X: u32 = 3;
+
+    fn abcx() -> AStar {
+        let mut g = AStar::default();
+        g.add_point(A, Vec3::ZERO, 1.0);
+        g.add_point(B, Vec3::X, 1.0);
+        g.add_point(C, Vec3::Y, 1.0);
+        g.add_point(X, Vec3::Z, 1.0);
+        for (a, b) in [(A, B), (A, C), (B, C), (X, A)] {
+            assert!(g.connect(a, b, true));
+        }
+        g
+    }
+
+    fn abcx_cost(from: u32, to: u32) -> f32 {
+        if (from, to) == (A, C) {
+            1000.0
+        } else {
+            100.0
+        }
+    }
+
+    fn connections(g: &AStar, id: u32) -> Vec<u32> {
+        g.point(id).unwrap().connections().collect()
+    }
+
+    fn positions(g: &AStar, path: Option<Vec<u32>>) -> Option<Vec<Vec3>> {
+        let path = path?;
+        Some(
+            path.iter()
+                .map(|&id| g.point(id).unwrap().position)
+                .collect(),
+        )
+    }
+
+    /// Two different numbers in `0..5`, as Godot's random tests pick them.
+    fn random_pair(rng: &mut Rng) -> (u32, u32) {
+        let (u, v) = (rng.randi() % 5, rng.randi() % 4);
+        (u, if u == v { 4 } else { v })
+    }
+
+    #[test]
+    fn abc_path() {
+        let path = abcx().find_path_with_cost(A, C, false, abcx_cost);
+        assert_eq!(path, Some(vec![A, B, C]));
+    }
+
+    #[test]
+    fn abcx_path() {
+        let path = abcx().find_path_with_cost(X, C, false, abcx_cost);
+        assert_eq!(path, Some(vec![X, A, B, C]));
+    }
+
+    #[test]
+    fn add_and_remove() {
+        let mut a = AStar::default();
+        a.add_point(1, vec3(0.0, 0.0, 0.0), 1.0);
+        a.add_point(2, vec3(0.0, 1.0, 0.0), 1.0);
+        a.add_point(3, vec3(1.0, 1.0, 0.0), 1.0);
+        a.add_point(4, vec3(2.0, 0.0, 0.0), 1.0);
+        a.connect(1, 2, true);
+        a.connect(1, 3, true);
+        a.connect(1, 4, false);
+
+        assert!(a.are_connected(2, 1, true));
+        assert!(a.are_connected(4, 1, true));
+        assert!(a.are_connected(2, 1, false));
+        assert!(!a.are_connected(4, 1, false));
+
+        a.disconnect(1, 2, true);
+        assert_eq!(connections(&a, 1), [3, 4]);
+        assert!(connections(&a, 2).is_empty());
+
+        a.disconnect(4, 1, false);
+        assert_eq!(connections(&a, 1), [3, 4]);
+        assert!(connections(&a, 4).is_empty());
+
+        a.disconnect(4, 1, true);
+        assert_eq!(connections(&a, 1), [3]);
+        assert!(connections(&a, 4).is_empty());
+
+        a.connect(2, 3, false);
+        assert_eq!(connections(&a, 2), [3]);
+        assert_eq!(connections(&a, 3), [1]);
+
+        a.connect(2, 3, true);
+        assert_eq!(connections(&a, 2), [3]);
+        assert_eq!(connections(&a, 3), [1, 2]);
+
+        a.disconnect(2, 3, false);
+        assert!(connections(&a, 2).is_empty());
+        assert_eq!(connections(&a, 3), [1, 2]);
+
+        a.connect(4, 3, true);
+        assert_eq!(connections(&a, 3), [1, 2, 4]);
+        assert_eq!(connections(&a, 4), [3]);
+
+        a.disconnect(3, 4, false);
+        assert_eq!(connections(&a, 3), [1, 2]);
+        assert_eq!(connections(&a, 4), [3]);
+
+        a.remove_point(3);
+        assert!(connections(&a, 1).is_empty());
+        assert!(connections(&a, 2).is_empty());
+        assert!(connections(&a, 4).is_empty());
+
+        a.add_point(0, vec3(0.0, -1.0, 0.0), 1.0);
+        a.add_point(3, vec3(2.0, 1.0, 0.0), 1.0);
+        let closest = |a: &AStar, x, y, expected| {
+            let found = a.closest_position_in_segment(vec3(x, y, 0.0)).unwrap();
+            assert!(found.abs_diff_eq(expected, 1e-5), "{found} != {expected}");
+        };
+        a.connect(2, 3, true);
+        closest(&a, 0.5, 0.5, vec3(0.5, 1.0, 0.0));
+
+        a.connect(3, 4, true);
+        a.connect(0, 3, true);
+        a.connect(1, 4, true);
+        a.disconnect(1, 4, false);
+        a.disconnect(4, 3, false);
+        a.disconnect(3, 4, false);
+        // Remaining edges: <2, 3>, <0, 3>, <1, 4> (directed).
+        closest(&a, 2.0, 0.5, vec3(1.75, 0.75, 0.0));
+        closest(&a, -1.0, 0.2, vec3(0.0, 0.0, 0.0));
+        closest(&a, 3.0, 2.0, vec3(2.0, 1.0, 0.0));
+
+        let mut rng = Rng::new(0);
+        for _ in 0..20000 {
+            let (u, v) = random_pair(&mut rng);
+            let connect = rng.randi() % 2 == 1;
+            if connect {
+                a.connect(u, v, false);
+            } else {
+                a.disconnect(u, v, false);
+            }
+            assert_eq!(a.are_connected(u, v, false), connect);
+        }
+
+        for _ in 0..20000 {
+            let mut a = AStar::default();
+            for id in 0..5 {
+                a.add_point(id, Vec3::ZERO, 1.0);
+            }
+            for _ in 0..10 {
+                let (u, v) = random_pair(&mut rng);
+                if rng.randi() % 2 == 1 {
+                    a.connect(u, v, false);
+                } else {
+                    a.disconnect(u, v, false);
+                }
+            }
+            a.remove_point(0);
+            assert!((1..5).all(|id| !a.are_connected(0, id, true)));
+        }
+    }
+
+    #[test]
+    fn path_from_disabled_point_is_empty() {
+        let (p1, p2) = (Vec3::ZERO, Vec3::Y);
+        let mut a = AStar::default();
+        a.add_point(1, p1, 1.0);
+        a.add_point(2, p2, 1.0);
+        a.connect(1, 2, true);
+
+        assert_eq!(a.find_path(1, 1, false), Some(vec![1]));
+        assert_eq!(a.find_path(1, 2, false), Some(vec![1, 2]));
+        assert_eq!(positions(&a, a.find_path(1, 1, false)), Some(vec![p1]));
+        assert_eq!(positions(&a, a.find_path(1, 2, false)), Some(vec![p1, p2]));
+
+        a.point_mut(1).unwrap().disabled = true;
+        for allow_partial in [false, true] {
+            assert_eq!(a.find_path(1, 1, allow_partial), None);
+            assert_eq!(a.find_path(1, 2, allow_partial), None);
+        }
+    }
+
+    /// 0 - 1 - 3 is the short way, 0 - 2 - 3 the long one.
+    fn two_ways() -> AStar {
+        let mut g = AStar::default();
+        g.add_point(0, Vec3::ZERO, 1.0);
+        g.add_point(1, vec3(1.0, 1.0, 0.0), 1.0);
+        g.add_point(2, vec3(1.0, -2.0, 0.0), 1.0);
+        g.add_point(3, vec3(2.0, 0.0, 0.0), 1.0);
+        for (a, b) in [(0, 1), (0, 2), (1, 3), (2, 3)] {
+            g.connect(a, b, true);
+        }
+        g
+    }
+
+    #[test]
+    fn weights_disabled_points_and_infinite_costs_change_the_way() {
+        let mut g = two_ways();
+        assert_eq!(g.find_path(0, 3, false), Some(vec![0, 1, 3]));
+
+        let filter = |from, to| {
+            if (from, to) == (1, 3) {
+                f32::INFINITY
+            } else {
+                1.0
+            }
+        };
+        let filtered = g.find_path_with_cost(0, 3, false, filter);
+        assert_eq!(filtered, Some(vec![0, 2, 3]));
+
+        g.point_mut(1).unwrap().weight_scale = 5.0;
+        assert_eq!(g.find_path(0, 3, false), Some(vec![0, 2, 3]));
+
+        g.point_mut(1).unwrap().weight_scale = -5.0; // counts as 0
+        assert_eq!(g.find_path(0, 3, false), Some(vec![0, 1, 3]));
+
+        g.point_mut(1).unwrap().disabled = true;
+        assert_eq!(g.find_path(0, 3, false), Some(vec![0, 2, 3]));
+    }
+
+    #[test]
+    fn partial_path_ends_at_the_closest_reachable_point() {
+        let mut g = two_ways();
+        g.point_mut(3).unwrap().disabled = true;
+        assert_eq!(g.find_path(0, 3, false), None);
+        assert_eq!(g.find_path(0, 3, true), Some(vec![0, 1]));
+        assert_eq!(g.find_path(0, 9, true), None);
+        assert_eq!(g.find_path(9, 0, true), None);
+    }
+
+    #[test]
+    fn one_way_connections_are_only_walked_forward() {
+        let mut g = AStar::default();
+        g.add_point(0, Vec3::ZERO, 1.0);
+        g.add_point(1, Vec3::X, 1.0);
+        g.connect(0, 1, false);
+        assert_eq!(g.find_path(0, 1, false), Some(vec![0, 1]));
+        assert_eq!(g.find_path(1, 0, false), None);
+        assert!(!g.connect(0, 0, true));
+        assert!(!g.connect(0, 9, true));
+        assert_eq!(connections(&g, 0), [1]);
+    }
+
+    #[test]
+    fn closest_point_skips_disabled_and_ties_go_to_the_lowest_id() {
+        let mut g = AStar::default();
+        assert_eq!(g.closest_point(Vec3::ZERO, true), None);
+        assert_eq!(g.closest_position_in_segment(Vec3::ZERO), None);
+        g.add_point(7, Vec3::X, 1.0);
+        g.add_point(4, Vec3::NEG_X, 1.0);
+        g.add_point(5, Vec3::ZERO, 1.0);
+        g.point_mut(5).unwrap().disabled = true;
+        assert_eq!(g.closest_point(Vec3::ZERO, false), Some(4));
+        assert_eq!(g.closest_point(Vec3::ZERO, true), Some(5));
+    }
+
+    #[test]
+    fn ids_are_reused_and_adding_again_keeps_connections() {
+        let mut g = abcx();
+        assert_eq!(g.available_id(), 4);
+        g.remove_point(B);
+        assert_eq!(g.available_id(), B);
+        assert_eq!(g.ids().collect::<Vec<_>>(), [A, C, X]);
+
+        g.point_mut(A).unwrap().disabled = true;
+        g.add_point(A, Vec3::ONE, 2.0);
+        let a = g.point(A).unwrap();
+        assert_eq!((a.position, a.weight_scale), (Vec3::ONE, 2.0));
+        assert!(a.disabled);
+        assert_eq!(connections(&g, A), [C, X]);
+    }
+
+    /// Paths are as short as brute-force relaxation says, on random graphs.
+    #[test]
+    fn random_paths_are_the_shortest() {
+        const N: u32 = 12;
+        let mut rng = Rng::new(7);
+        for round in 0..300 {
+            let mut g = AStar::default();
+            for id in 0..N {
+                let mut coord = || rng.randf_range(-5.0, 5.0);
+                let position = vec3(coord(), coord(), coord());
+                g.add_point(id, position, rng.randf_range(1.0, 3.0));
+                g.point_mut(id).unwrap().disabled = id != 0 && rng.randi().is_multiple_of(6);
+            }
+            for _ in 0..20 {
+                let (a, b) = (rng.randi() % N, rng.randi() % N);
+                g.connect(a, b, rng.randi().is_multiple_of(2));
+            }
+            let cost = |a: u32, b: u32| {
+                let (p, q) = (g.point(a).unwrap(), g.point(b).unwrap());
+                let open = g.are_connected(a, b, false) && !p.disabled && !q.disabled;
+                open.then(|| p.position.distance(q.position) * q.weight_scale)
+            };
+
+            let mut dist = [f32::INFINITY; N as usize];
+            dist[0] = 0.0;
+            for _ in 0..N {
+                for a in 0..N {
+                    for b in 0..N {
+                        if let Some(c) = cost(a, b) {
+                            dist[b as usize] = dist[b as usize].min(dist[a as usize] + c);
+                        }
+                    }
+                }
+            }
+
+            for to in 0..N {
+                let path = g.find_path(0, to, false);
+                let shortest = dist[to as usize];
+                assert_eq!(path.is_some(), shortest.is_finite(), "round {round}");
+                if let Some(path) = path {
+                    assert_eq!((path[0], path[path.len() - 1]), (0, to));
+                    let total: f32 = path.windows(2).map(|w| cost(w[0], w[1]).unwrap()).sum();
+                    assert!((total - shortest).abs() < 1e-3, "round {round}");
+                }
+            }
+        }
+    }
+}
+
+// Ported from tests/scene/test_curve.cpp, plus tests for what it doesn't cover.
+mod curve {
+    use super::*;
+    use glam::{vec2, Vec2};
+    use motor_core::algo::curve::{Curve, Point, Tangent, DEFAULT_BAKE_RESOLUTION};
+
+    fn point(x: f32, y: f32, mode: Tangent) -> Point {
+        Point {
+            position: vec2(x, y),
+            left_mode: mode,
+            right_mode: mode,
+            ..Default::default()
+        }
+    }
+
+    /// "Sawtooth" curve with an open ending towards the end of the domain.
+    fn sawtooth(domain: [f32; 2], mode: Tangent) -> Curve {
+        let mut curve = Curve::default();
+        curve.set_domain(domain[0], domain[1]);
+        for (i, (t, y)) in [(0.0, 0.0), (0.25, 1.0), (0.5, 0.0), (0.75, 1.0)]
+            .into_iter()
+            .enumerate()
+        {
+            let x = domain[0] + t * (domain[1] - domain[0]);
+            assert_eq!(curve.add_point(point(x, y, mode)), i);
+        }
+        curve
+    }
+
+    /// Checks `sample` and the baked curve at offsets given as fractions of the domain.
+    fn check_samples(curve: &Curve, resolution: usize, expected: &[(f32, f32)]) {
+        let [min, max] = curve.domain();
+        let baked = curve.bake(resolution);
+        for &(t, y) in expected {
+            let x = t * (max - min) + min;
+            check!(curve.sample(x), y);
+            check!(baked.sample(x), y);
+        }
+    }
+
+    fn positions(curve: &Curve) -> Vec<Vec2> {
+        curve.points().iter().map(|p| p.position).collect()
+    }
+
+    #[test]
+    fn default_curve_is_empty_and_zero() {
+        let curve = Curve::default();
+        assert!(curve.points().is_empty());
+        check_samples(
+            &curve,
+            DEFAULT_BAKE_RESOLUTION,
+            &[(0.0, 0.0), (0.5, 0.0), (1.0, 0.0)],
+        );
+    }
+
+    #[test]
+    fn free_tangents() {
+        for domain in [[0.0, 1.0], [-100.0, 100.0]] {
+            let mut curve = sawtooth(domain, Tangent::Free);
+            let first = curve.points()[0];
+            assert_eq!((first.left_tangent, first.right_tangent), (0.0, 0.0));
+            assert_eq!(first.left_mode, Tangent::Free);
+            assert_eq!(first.right_mode, Tangent::Free);
+            assert_eq!(curve.points().len(), 4);
+            check_samples(
+                &curve,
+                11,
+                &[
+                    (-0.5, 0.0),
+                    (-0.1, 0.0),
+                    (0.1, 0.352),
+                    (0.4, 0.352),
+                    (0.7, 0.896),
+                    (1.0, 1.0),
+                    (2.0, 1.0),
+                ],
+            );
+
+            assert!(curve.remove_point(1).is_some());
+            check_samples(&curve, 11, &[(0.1, 0.0)]);
+
+            while curve.remove_point(0).is_some() {}
+            check_samples(&curve, 11, &[(0.6, 0.0)]);
+        }
+    }
+
+    #[test]
+    fn linear_tangents() {
+        for (domain, slope) in [([0.0, 1.0], 4.0), ([-100.0, 100.0], 1.0 / 50.0)] {
+            let mut curve = sawtooth(domain, Tangent::Linear);
+            let last = curve.points()[3];
+            check!(last.left_tangent, slope);
+            assert_eq!(last.right_tangent, 0.0);
+            assert_eq!(last.left_mode, Tangent::Linear);
+            assert_eq!(last.right_mode, Tangent::Linear);
+            assert_eq!(curve.points().len(), 4);
+            let expected = [
+                (-0.1, 0.0),
+                (0.1, 0.4),
+                (0.4, 0.4),
+                (0.7, 0.8),
+                (1.0, 1.0),
+                (2.0, 1.0),
+            ];
+            check_samples(&curve, DEFAULT_BAKE_RESOLUTION, &expected);
+
+            // Invalid indices change nothing.
+            assert!(curve.remove_point(10).is_none());
+            assert!(curve.set_point(300, Point::default()).is_none());
+            check_samples(&curve, DEFAULT_BAKE_RESOLUTION, &expected);
+        }
+    }
+
+    #[test]
+    fn straight_line_baked_end_differs_from_just_before_it() {
+        let mut curve = Curve::default();
+        curve.add_point(point(0.0, 0.0, Tangent::Free));
+        curve.add_point(point(1.0, 1.0, Tangent::Free));
+        let baked = curve.bake(DEFAULT_BAKE_RESOLUTION);
+        let before = 1.0 - 0.5 / DEFAULT_BAKE_RESOLUTION as f32;
+        assert_ne!(baked.sample(before), baked.sample(1.0));
+    }
+
+    #[test]
+    fn points_stay_sorted_and_inside_the_limits() {
+        let mut curve = Curve::default();
+        assert_eq!(curve.add_point(point(2.0, -3.0, Tangent::Free)), 0);
+        assert_eq!(curve.add_point(point(-1.0, 5.0, Tangent::Free)), 0);
+        assert_eq!(curve.add_point(point(0.5, 0.5, Tangent::Free)), 1);
+        let expected = [vec2(0.0, 1.0), vec2(0.5, 0.5), vec2(1.0, 0.0)];
+        assert_eq!(positions(&curve), expected);
+    }
+
+    #[test]
+    fn limits_never_leave_points_out_nor_collapse() {
+        let mut curve = sawtooth([0.0, 1.0], Tangent::Free);
+        curve.set_domain(0.4, 0.5);
+        curve.set_value_range(0.4, 0.5);
+        assert_eq!(curve.domain(), [0.0, 0.75]);
+        assert_eq!(curve.value_range(), [0.0, 1.0]);
+
+        let mut curve = Curve::default();
+        curve.set_domain(3.0, 2.0);
+        curve.set_value_range(3.0, 3.0);
+        assert_eq!(curve.domain(), [3.0, 3.01]);
+        assert_eq!(curve.value_range(), [3.0, 3.01]);
+    }
+
+    #[test]
+    fn linear_tangents_follow_edits() {
+        let straight = |curve: &Curve| {
+            for pair in curve.points().windows(2) {
+                let middle = (pair[0].position + pair[1].position) / 2.0;
+                check!(curve.sample(middle.x), middle.y);
+            }
+        };
+        let mut curve = sawtooth([0.0, 1.0], Tangent::Linear);
+        // Moved without passing another point: same index.
+        assert_eq!(
+            curve.set_point(1, point(0.3, 0.6, Tangent::Linear)),
+            Some(1)
+        );
+        straight(&curve);
+        // Moved past the others, in both directions.
+        assert_eq!(
+            curve.set_point(1, point(0.9, 0.2, Tangent::Linear)),
+            Some(3)
+        );
+        straight(&curve);
+        assert_eq!(
+            curve.set_point(3, point(0.1, 0.7, Tangent::Linear)),
+            Some(1)
+        );
+        straight(&curve);
+        curve.remove_point(1);
+        straight(&curve);
+    }
+
+    #[test]
+    fn two_points_at_one_offset_make_a_step() {
+        let mut curve = Curve::default();
+        for (x, y) in [(0.0, 0.2), (0.5, 0.2), (0.5, 0.8), (1.0, 0.8)] {
+            curve.add_point(point(x, y, Tangent::Linear));
+        }
+        for (x, y) in [(0.0, 0.2), (0.49, 0.2), (0.5, 0.8), (0.51, 0.8), (1.0, 0.8)] {
+            check!(curve.sample(x), y);
+        }
+        // Editing one side of the step keeps the order.
+        assert_eq!(
+            curve.set_point(1, point(0.5, 0.4, Tangent::Linear)),
+            Some(1)
+        );
+        check!(curve.sample(0.25), 0.3);
+        check!(curve.sample(0.75), 0.8);
+    }
+
+    #[test]
+    fn baked_edge_cases() {
+        let curve = sawtooth([0.0, 1.0], Tangent::Free);
+        // A single baked value is the last one.
+        check!(curve.bake(1).sample(0.0), 1.0);
+        assert_eq!(curve.bake(0), curve.bake(1));
+        let baked = curve.bake(11);
+        check!(baked.sample(f32::MAX), 1.0);
+        check!(baked.sample(f32::MIN), 0.0);
+        for offset in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            assert_eq!(baked.sample(offset), 0.0);
+        }
+    }
+}
+
+// Ported from tests/scene/test_gradient.cpp.
+mod gradient {
+    use super::*;
+    use glam::{vec4, Vec4};
+    use motor_core::algo::gradient::*;
+
+    fn rgb(r: f32, g: f32, b: f32) -> Vec4 {
+        vec4(r, g, b, 1.0)
+    }
+
+    fn gradient(points: &[(f32, Vec4)]) -> Gradient {
+        Gradient::new(
+            points
+                .iter()
+                .map(|&(offset, color)| Point { offset, color }),
+        )
+    }
+
+    #[track_caller]
+    fn samples(gradient: &Gradient, expected: &[(f32, Vec4)]) {
+        for &(offset, color) in expected {
+            let got = gradient.sample(offset);
+            assert!(
+                (0..4).all(|i| approx(got[i], color[i])),
+                "at {offset}: {got}, expected {color}"
+            );
+        }
+    }
+
+    #[test]
+    fn default_gradient() {
+        let gradient = Gradient::default();
+        assert_eq!(gradient.points().len(), 2);
+        samples(
+            &gradient,
+            &[
+                (0.0, rgb(0.0, 0.0, 0.0)),
+                (0.4, rgb(0.4, 0.4, 0.4)),
+                (0.8, rgb(0.8, 0.8, 0.8)),
+                (1.0, rgb(1.0, 1.0, 1.0)),
+                // Out of bounds.
+                (-1.0, rgb(0.0, 0.0, 0.0)),
+                (1234.0, rgb(1.0, 1.0, 1.0)),
+            ],
+        );
+    }
+
+    #[test]
+    fn points_in_order() {
+        // Red-yellow-green, with overbright green.
+        let mut gradient = gradient(&[
+            (0.0, rgb(1.0, 0.0, 0.0)),
+            (0.5, rgb(1.0, 1.0, 0.0)),
+            (1.0, rgb(0.0, 2.0, 0.0)),
+        ]);
+        assert_eq!(gradient.points().len(), 3);
+        samples(
+            &gradient,
+            &[
+                (0.0, rgb(1.0, 0.0, 0.0)),
+                (0.25, rgb(1.0, 0.5, 0.0)),
+                (0.5, rgb(1.0, 1.0, 0.0)),
+                (0.75, rgb(0.5, 1.5, 0.0)),
+                (1.0, rgb(0.0, 2.0, 0.0)),
+            ],
+        );
+        gradient.remove_point(1);
+        assert_eq!(gradient.points().len(), 2);
+        samples(&gradient, &[(0.5, rgb(0.5, 1.0, 0.0))]);
+    }
+
+    #[test]
+    fn points_out_of_order() {
+        let mut gradient = gradient(&[
+            (0.2, rgb(1.0, 0.0, 0.0)),
+            (0.0, rgb(1.0, 1.0, 0.0)),
+            (0.8, rgb(0.0, 1.0, 0.0)),
+            (0.4, rgb(0.0, 1.0, 1.0)),
+            (1.0, rgb(0.0, 0.0, 1.0)),
+            (0.6, rgb(1.0, 0.0, 1.0)),
+        ]);
+        assert_eq!(gradient.points().len(), 6);
+        samples(
+            &gradient,
+            &[
+                (0.0, rgb(1.0, 1.0, 0.0)),
+                (0.3, rgb(0.5, 0.5, 0.5)),
+                (0.6, rgb(1.0, 0.0, 1.0)),
+                (1.0, rgb(0.0, 0.0, 1.0)),
+            ],
+        );
+        gradient.remove_point(0);
+        assert_eq!(gradient.points().len(), 5);
+        // Flat before the first point, which is now at 0.2.
+        samples(&gradient, &[(0.1, rgb(1.0, 0.0, 0.0))]);
+    }
+
+    // Not in Godot's tests.
+    #[test]
+    fn constant_and_cubic() {
+        let mut gradient = gradient(&[
+            (0.0, vec4(0.0, 0.0, 0.0, 0.0)),
+            (0.5, vec4(1.0, 0.0, 0.0, 1.0)),
+            (1.0, vec4(0.0, 0.0, 0.0, 1.0)),
+        ]);
+        gradient.interpolation = Interpolation::Constant;
+        samples(
+            &gradient,
+            &[
+                (0.49, vec4(0.0, 0.0, 0.0, 0.0)),
+                (0.5, vec4(1.0, 0.0, 0.0, 1.0)),
+                (0.99, vec4(1.0, 0.0, 0.0, 1.0)),
+                (1.0, vec4(0.0, 0.0, 0.0, 1.0)),
+            ],
+        );
+        gradient.interpolation = Interpolation::Cubic;
+        samples(
+            &gradient,
+            &[
+                (0.0, vec4(0.0, 0.0, 0.0, 0.0)),
+                (0.25, vec4(0.5625, 0.0, 0.0, 0.5)),
+                (0.5, vec4(1.0, 0.0, 0.0, 1.0)),
+                (0.75, vec4(0.5625, 0.0, 0.0, 1.0625)),
+                (1.0, vec4(0.0, 0.0, 0.0, 1.0)),
+            ],
+        );
+    }
+
+    // Not in Godot's tests.
+    #[test]
+    fn edge_cases() {
+        let mut gradient = gradient(&[]);
+        samples(&gradient, &[(0.5, rgb(0.0, 0.0, 0.0))]);
+        assert_eq!(gradient.remove_point(0), None);
+
+        let (red, green, blue) = (rgb(1.0, 0.0, 0.0), rgb(0.0, 1.0, 0.0), rgb(0.0, 0.0, 1.0));
+        let mut add = |offset, color| gradient.add_point(Point { offset, color });
+        // Two points at one offset make a hard edge, in the order they were added.
+        assert_eq!(add(0.5, red), 0);
+        assert_eq!(add(0.5, blue), 1);
+        assert_eq!(add(0.0, green), 0);
+        for interpolation in [
+            Interpolation::Linear,
+            Interpolation::Constant,
+            Interpolation::Cubic,
+        ] {
+            gradient.interpolation = interpolation;
+            samples(&gradient, &[(0.0, green), (0.5, blue), (0.6, blue)]);
+        }
+        gradient.interpolation = Interpolation::Linear;
+        samples(&gradient, &[(0.25, rgb(0.5, 0.5, 0.0))]);
+    }
+}
+
+mod camera2d {
+    use glam::{vec2, Vec2};
+    use motor_core::algo::camera2d::{Camera2d, State};
+
+    const DT: f32 = 1.0 / 60.0;
+
+    /// The 400×200 viewport of Godot's tests.
+    fn camera() -> Camera2d {
+        Camera2d::new(vec2(400.0, 200.0))
+    }
+
+    #[track_caller]
+    fn near(actual: Vec2, expected: Vec2) {
+        assert!(
+            actual.abs_diff_eq(expected, 1e-3),
+            "{actual} is not {expected}"
+        );
+    }
+
+    // "Camera positioning": anchor mode (drag center) and limits.
+    #[test]
+    fn limits() {
+        let mut camera = camera();
+        let state = camera.snap(Vec2::ZERO);
+        near(camera.center(&state), Vec2::ZERO);
+
+        camera.limits.0 = vec2(100.0, 50.0);
+        near(camera.center(&state), vec2(300.0, 150.0));
+        near(state.pos, Vec2::ZERO);
+
+        camera.limits.0 = Vec2::ZERO;
+        near(camera.center(&state), vec2(200.0, 100.0));
+        near(state.pos, Vec2::ZERO);
+    }
+
+    // "Camera positioning": drag. Godot's left and top are the min side, right and bottom the max.
+    #[test]
+    fn drag_margins() {
+        let mut camera = camera();
+        let mut state = camera.snap(Vec2::ZERO);
+        let mut go = |camera: &Camera2d, target, expected| {
+            state = camera.update(state, target, DT);
+            near(state.pos, expected);
+            near(camera.center(&state), expected);
+        };
+
+        camera.drag_min.x = 0.2;
+        camera.drag_max.x = 0.5;
+        go(&camera, vec2(100.0, 100.0), vec2(0.0, 100.0));
+        go(&camera, vec2(101.0, 101.0), vec2(1.0, 101.0));
+
+        // Godot's `align`.
+        near(camera.snap(Vec2::ZERO).pos, Vec2::ZERO);
+        go(&camera, vec2(-39.0, 0.0), vec2(1.0, 0.0));
+
+        camera.drag_min = vec2(0.0, 0.3);
+        camera.drag_max = vec2(0.0, 0.2);
+        go(&camera, vec2(200.0, -20.0), vec2(200.0, 0.0));
+        go(&camera, vec2(250.0, -55.0), vec2(250.0, -25.0));
+    }
+
+    // "Transforms": zoom, seen here through the size of the view and of the drag margins.
+    #[test]
+    fn zoom() {
+        let mut camera = camera();
+        camera.limits.0 = Vec2::ZERO;
+        for (zoom, half_view) in [
+            (vec2(0.5, 2.0), vec2(400.0, 50.0)),
+            (vec2(10.0, 10.0), vec2(20.0, 10.0)),
+            (vec2(1.0, 1.0), vec2(200.0, 100.0)),
+        ] {
+            camera.zoom = zoom;
+            near(camera.center(&camera.snap(Vec2::ZERO)), half_view);
+
+            camera.drag_max = Vec2::splat(0.5);
+            let state = camera.update(camera.snap(Vec2::ZERO), half_view, DT);
+            near(state.pos, half_view * 0.5);
+        }
+    }
+
+    // The rest is not in Godot's tests.
+    #[test]
+    fn far_limits_and_a_level_smaller_than_the_view() {
+        let mut camera = camera();
+        camera.limits = (Vec2::ZERO, vec2(1000.0, 150.0));
+        let center = |target| camera.center(&camera.snap(target));
+        near(center(vec2(5000.0, 0.0)), vec2(800.0, 75.0));
+        near(center(vec2(500.0, 900.0)), vec2(500.0, 75.0));
+    }
+
+    #[test]
+    fn position_smoothing() {
+        let mut camera = camera();
+        camera.smoothing_speed = Some(5.0);
+        let target = vec2(100.0, 0.0);
+        let state = camera.update(camera.snap(Vec2::ZERO), target, 0.1);
+        near(state.pos, target);
+        near(camera.center(&state), vec2(50.0, 0.0));
+        let state = camera.update(state, target, 0.1);
+        near(camera.center(&state), vec2(75.0, 0.0));
+        // A long frame arrives, it doesn't overshoot.
+        near(camera.center(&camera.update(state, target, 10.0)), target);
+    }
+
+    #[test]
+    fn limit_smoothing() {
+        let mut camera = camera();
+        camera.smoothing_speed = Some(5.0);
+        camera.limits.1.x = 300.0;
+        let start = State {
+            pos: Vec2::ZERO,
+            smoothed: Vec2::ZERO,
+        };
+        let target = vec2(400.0, 0.0);
+        // Without it the view goes at full speed and stops dead at the limit.
+        near(
+            camera.center(&camera.update(start, target, 0.1)),
+            vec2(100.0, 0.0),
+        );
+        // With it the limit is what the view glides to.
+        camera.limit_smoothing = true;
+        let state = camera.update(start, target, 0.1);
+        near(state.pos, vec2(100.0, 0.0));
+        near(camera.center(&state), vec2(50.0, 0.0));
+        near(camera.center(&camera.snap(target)), vec2(100.0, 0.0));
+    }
+}
+
+// Ported from tests/scene/test_curve_2d.cpp.
+mod curve2d {
+    use super::*;
+    use glam::{vec2, Vec2};
+    use motor_core::algo::curve2d::{Curve2d, Point, DEFAULT_BAKE_INTERVAL};
+    use std::f32::consts::{FRAC_PI_2, PI};
+
+    fn curve(points: &[(Vec2, Vec2, Vec2)]) -> Curve2d {
+        let points = points
+            .iter()
+            .map(|&(position, control_in, control_out)| Point {
+                position,
+                control_in,
+                control_out,
+            })
+            .collect();
+        Curve2d { points }
+    }
+
+    fn polyline(points: &[Vec2]) -> Curve2d {
+        let points = points.iter().map(|&p| (p, Vec2::ZERO, Vec2::ZERO));
+        curve(&points.collect::<Vec<_>>())
+    }
+
+    /// Godot's `add_sample_curve_points`: an "S" from (0, 0) to (0, 50).
+    fn sample_curve() -> Curve2d {
+        curve(&[
+            (Vec2::ZERO, Vec2::ZERO, vec2(50.0, 0.0)),
+            (vec2(0.0, 50.0), vec2(-50.0, 0.0), Vec2::ZERO),
+        ])
+    }
+
+    fn straight_line() -> Curve2d {
+        polyline(&[Vec2::ZERO, vec2(0.0, 50.0)])
+    }
+
+    #[test]
+    fn empty_and_single_point_curves() {
+        let empty = Curve2d::default();
+        assert_eq!(empty.sample(0, 0.5), Vec2::ZERO);
+        assert_eq!(empty.samplef(0.5), Vec2::ZERO);
+        assert!(empty.tessellate(5, 4.0).is_empty());
+        assert!(empty.tessellate_even_length(5, 20.0).is_empty());
+        let baked = empty.bake(DEFAULT_BAKE_INTERVAL);
+        assert_eq!(baked.length(), 0.0);
+        assert!(baked.points().is_empty());
+        assert_eq!(baked.sample(1.0), Vec2::ZERO);
+        assert_eq!(baked.closest(Vec2::ONE), (0.0, Vec2::ZERO));
+
+        let p = vec2(3.0, 4.0);
+        let single = polyline(&[p]);
+        assert_eq!(single.sample(0, 0.5), p);
+        assert_eq!(single.tessellate(5, 4.0), [p]);
+        let baked = single.bake(DEFAULT_BAKE_INTERVAL);
+        assert_eq!(baked.length(), 0.0);
+        assert_eq!(baked.points(), [p]);
+        assert_eq!(baked.sample(1.0), p);
+        assert_eq!(baked.sample_cubic(1.0), p);
+        assert_eq!(baked.direction(1.0), Vec2::ZERO);
+        assert_eq!(baked.closest(Vec2::ONE), (0.0, p));
+    }
+
+    #[test]
+    fn baked() {
+        let line = straight_line().bake(DEFAULT_BAKE_INTERVAL);
+        check!(line.length(), 50.0);
+        assert_eq!(line.points().len(), 15);
+
+        let curve = sample_curve();
+        let fine = curve.bake(DEFAULT_BAKE_INTERVAL);
+        assert!(fine.length() > 50.0);
+        let coarse = curve.bake(10.0);
+        assert!(coarse.length() < fine.length());
+        assert!(coarse.points().len() < fine.points().len());
+    }
+
+    #[test]
+    fn sample_and_samplef() {
+        let curve = straight_line();
+        for (t, y) in [(0.0, 0.0), (0.5, 25.0), (1.0, 50.0)] {
+            assert_eq!(curve.sample(0, t), vec2(0.0, y));
+            assert_eq!(curve.samplef(t), vec2(0.0, y));
+        }
+        // Outside the curve: its ends.
+        assert_eq!(curve.sample(7, 0.5), vec2(0.0, 50.0));
+        assert_eq!(curve.samplef(-1.0), Vec2::ZERO);
+        assert_eq!(curve.samplef(9.5), vec2(0.0, 50.0));
+    }
+
+    #[test]
+    fn sample_baked() {
+        let baked = straight_line().bake(DEFAULT_BAKE_INTERVAL);
+        for y in [0.0, 25.0, 50.0] {
+            let p = vec2(0.0, y);
+            assert_eq!(baked.sample(baked.closest(p).0), p);
+            assert_eq!(baked.sample_cubic(baked.closest(p).0), p);
+        }
+        // Outside the curve: its ends. Not finite: zero.
+        assert_eq!(baked.sample(-10.0), Vec2::ZERO);
+        assert_eq!(baked.sample(80.0), vec2(0.0, 50.0));
+        assert_eq!(baked.sample(f32::NAN), Vec2::ZERO);
+    }
+
+    #[test]
+    fn sample_baked_with_rotation() {
+        for (end, angle) in [
+            (vec2(50.0, 0.0), 0.0),
+            (vec2(0.0, 50.0), FRAC_PI_2),
+            (vec2(-50.0, 0.0), PI),
+            (vec2(0.0, -50.0), -FRAC_PI_2),
+        ] {
+            let baked = polyline(&[Vec2::ZERO, end]).bake(DEFAULT_BAKE_INTERVAL);
+            assert_eq!(baked.sample(25.0), end / 2.0);
+            assert_eq!(baked.sample_cubic(25.0), end / 2.0);
+            check!(baked.direction(25.0).to_angle(), angle);
+        }
+    }
+
+    #[test]
+    fn direction_turns_along_the_curve() {
+        // A "C" that leaves to the right and comes back.
+        let baked = curve(&[
+            (Vec2::ZERO, Vec2::ZERO, vec2(50.0, 0.0)),
+            (vec2(0.0, 50.0), vec2(50.0, 0.0), Vec2::ZERO),
+        ])
+        .bake(DEFAULT_BAKE_INTERVAL);
+        for (offset, expected) in [
+            (0.0, Vec2::X),
+            (baked.length() / 2.0, Vec2::Y),
+            (baked.length(), Vec2::NEG_X),
+        ] {
+            let direction = baked.direction(offset);
+            assert!(direction.abs_diff_eq(expected, 1e-3), "{direction}");
+        }
+    }
+
+    #[test]
+    fn closest_point() {
+        let baked = straight_line().bake(DEFAULT_BAKE_INTERVAL);
+        for (to, y) in [
+            (vec2(0.0, 0.0), 0.0),
+            (vec2(0.0, 25.0), 25.0),
+            (vec2(50.0, 25.0), 25.0),
+            (vec2(0.0, 50.0), 50.0),
+            (vec2(50.0, 50.0), 50.0),
+            (vec2(0.0, 100.0), 50.0),
+        ] {
+            assert_eq!(baked.closest(to), (y, vec2(0.0, y)));
+        }
+    }
+
+    /// Godot divides by zero here and answers NaN.
+    #[test]
+    fn repeated_points_do_not_break_sampling() {
+        let (a, b) = (Vec2::ZERO, vec2(0.0, 50.0));
+        let baked = polyline(&[a, a, b, b]).bake(DEFAULT_BAKE_INTERVAL);
+        assert_eq!(baked.closest(vec2(9.0, 25.0)), (25.0, vec2(0.0, 25.0)));
+        assert_eq!(baked.sample(0.0), a);
+        assert_eq!(baked.sample(50.0), b);
+        assert_eq!(baked.direction(25.0), Vec2::Y);
+    }
+
+    /// Regression test for Godot issue #88923.
+    #[test]
+    fn linear_curve_with_crossed_controls() {
+        let baked = curve(&[
+            (Vec2::ZERO, vec2(-2.0, 0.0), vec2(1.0, 0.0)),
+            (vec2(1.0, 0.0), vec2(-1.0, 0.0), vec2(2.0, 0.0)),
+        ])
+        .bake(0.5);
+        assert!(baked.points().len() >= 3);
+        let offset = baked.closest(vec2(0.5, 0.0)).0;
+        assert!(baked.sample(offset).abs_diff_eq(vec2(0.5, 0.0), 1e-5));
+        assert!(baked.direction(offset).abs_diff_eq(Vec2::X, 1e-5));
+    }
+
+    #[test]
+    fn tessellation() {
+        let mut curve = sample_curve();
+        let default_size = curve.tessellate(5, 4.0).len();
+        assert!(curve.tessellate(6, 4.0).len() > default_size);
+        assert!(curve.tessellate(4, 4.0).len() < default_size);
+        assert!(curve.tessellate(5, 5.0).len() < default_size);
+        assert!(curve.tessellate(5, 3.0).len() > default_size);
+
+        // A straight segment only adds its last point.
+        curve.points.push(Point {
+            position: vec2(0.0, 100.0),
+            ..Default::default()
+        });
+        let points = curve.tessellate(5, 4.0);
+        assert_eq!(points.len(), default_size + 1);
+        assert_eq!(
+            points[default_size - 1..],
+            [vec2(0.0, 50.0), vec2(0.0, 100.0)]
+        );
+    }
+
+    /// Unlike `tessellate`, straight segments are divided too.
+    #[test]
+    fn even_length_tessellation() {
+        let mut curve = sample_curve();
+        let default_size = curve.tessellate_even_length(5, 20.0).len();
+        curve.points.push(Point {
+            position: vec2(0.0, 150.0),
+            ..Default::default()
+        });
+        assert!(curve.tessellate_even_length(5, 20.0).len() > default_size + 5);
+    }
+}

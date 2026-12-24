@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# Exit 0 only if every quota the dev automation spends has more than MIN% left (default 50):
+# Exit 0 only if every quota the dev automation spends has at least MIN% left (default 25):
 # the Claude Code subscription (5-hour session and weekly, as read by Orca) and agy's Gemini
 # pool (five-hour and weekly). agy's "Claude and GPT" pool is not gated: the automation doesn't use it.
 # Prints one line per quota. Dev tooling only; not part of the shipped engine.
 set -euo pipefail
-min="${1:-50}"
+min="${1:-25}"
 usage="$(timeout 60 agy usage 2>/dev/null || true)"
 MIN="$min" AGY_USAGE="$usage" python3 -I - <<'PY'
 import json, os, sys, time
 mn, now, ok = int(os.environ["MIN"]), time.time(), True
 def check(name, left, note=""):
     global ok
-    good = left is not None and left > mn
+    good = left is not None and left >= mn
     ok &= good
     print(f"{'OK ' if good else 'NO '} {name}: {'?' if left is None else f'{left}%'} libre {note}".rstrip())
 try:

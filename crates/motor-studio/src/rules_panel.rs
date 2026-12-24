@@ -146,6 +146,19 @@ fn action_sentence(a: &RuleAction) -> String {
             "load the game from slot {slot}",
             "cargar la partida de la ranura {slot}"
         ),
+        RuleAction::Camera { id, seconds } if *seconds <= 0.0 => {
+            tf!("switch to camera {id}", "cambiar a la cámara {id}")
+        }
+        RuleAction::Camera { id, seconds } => tf!(
+            "switch to camera {id} in {} s",
+            "cambiar a la cámara {id} en {} s",
+            fmt_f32(*seconds)
+        ),
+        RuleAction::Shake(s) => tf!(
+            "shake the camera for {} s",
+            "temblar la cámara {} s",
+            fmt_f32(*s)
+        ),
     }
 }
 
@@ -253,9 +266,11 @@ enum ActionKind {
     Goto,
     Save,
     Load,
+    Camera,
+    Shake,
 }
 
-const ACTION_KINDS: [(ActionKind, Tr); 13] = [
+const ACTION_KINDS: [(ActionKind, Tr); 15] = [
     (ActionKind::Win, Tr("win", "ganar")),
     (ActionKind::Lose, Tr("lose", "perder")),
     (
@@ -284,7 +299,21 @@ const ACTION_KINDS: [(ActionKind, Tr); 13] = [
     ),
     (ActionKind::Save, Tr("save the game", "guardar la partida")),
     (ActionKind::Load, Tr("load the game", "cargar la partida")),
+    (ActionKind::Camera, Tr("switch camera", "cambiar de cámara")),
+    (
+        ActionKind::Shake,
+        Tr("shake the camera", "temblar la cámara"),
+    ),
 ];
+
+/// The actions to choose from: Play does not draw cameras or shakes yet, so only a rule that
+/// already has one shows it.
+// #59: when Play uses the scene's cameras, delete this and list ACTION_KINDS again.
+fn offered(current: ActionKind) -> impl Iterator<Item = (ActionKind, Tr)> {
+    ACTION_KINDS
+        .into_iter()
+        .filter(move |(k, _)| *k == current || !matches!(k, ActionKind::Camera | ActionKind::Shake))
+}
 
 #[derive(Debug, Clone)]
 struct ActionDraft {
@@ -299,6 +328,8 @@ struct ActionDraft {
     at: String,
     /// `save` / `load`: optional slot (empty means the default slot `"1"`).
     slot: String,
+    /// `camera`: camera id.
+    camera: String,
 }
 
 impl ActionDraft {
@@ -321,6 +352,7 @@ impl ActionDraft {
             scene: String::new(),
             at: String::new(),
             slot: String::new(),
+            camera: world.cams.first().map(|c| c.id.clone()).unwrap_or_default(),
         }
     }
 
@@ -388,6 +420,15 @@ impl ActionDraft {
                 } else {
                     slot.clone()
                 };
+            }
+            RuleAction::Camera { id, seconds } => {
+                d.kind = ActionKind::Camera;
+                d.camera = id.clone();
+                d.amount = *seconds;
+            }
+            RuleAction::Shake(seconds) => {
+                d.kind = ActionKind::Shake;
+                d.amount = *seconds;
             }
         }
         d
@@ -474,6 +515,27 @@ impl ActionDraft {
                     })?;
                     format!("{verb}({slot})")
                 }
+            }
+            ActionKind::Camera => {
+                let id = self.camera.trim();
+                if id.is_empty() {
+                    return Err(t("Choose a camera", "Elige una cámara").to_string());
+                }
+                if self.amount > 0.0 {
+                    format!("camera({id} {})", fmt_f32(self.amount))
+                } else {
+                    format!("camera({id})")
+                }
+            }
+            ActionKind::Shake => {
+                if self.amount <= 0.0 {
+                    return Err(t(
+                        "The seconds must be more than 0",
+                        "Los segundos tienen que ser más de 0",
+                    )
+                    .to_string());
+                }
+                format!("shake({})", fmt_f32(self.amount))
             }
         })
     }
@@ -579,7 +641,7 @@ impl Draft {
             } else {
                 Err(t(
                     "The seconds must be more than 0",
-                    "Los segundos tienen que ser más que 0",
+                    "Los segundos tienen que ser más de 0",
                 )
                 .to_string())
             }
@@ -710,6 +772,7 @@ fn draft_editor(
 ) -> Option<bool> {
     let vars: Vec<String> = world.vars.iter().map(|v| v.name.clone()).collect();
     let elements: Vec<String> = world.elements.iter().map(|d| d.name.clone()).collect();
+    let cams: Vec<String> = world.cams.iter().map(|c| c.id.clone()).collect();
     let mut result = None;
     egui::Frame::group(ui.style()).show(ui, |ui| {
         let current = EVENT_KINDS
@@ -800,13 +863,21 @@ fn draft_editor(
                     .iter()
                     .find(|(k, _)| *k == a.kind)
                     .map_or("", |(_, l)| l.get());
+                let prev_kind = a.kind;
                 egui::ComboBox::from_id_salt((i, "action_kind"))
                     .selected_text(current)
                     .show_ui(ui, |ui| {
-                        for (k, label) in ACTION_KINDS {
+                        for (k, label) in offered(prev_kind) {
                             ui.selectable_value(&mut a.kind, k, label.get());
                         }
                     });
+                if a.kind != prev_kind {
+                    match a.kind {
+                        ActionKind::Camera => a.amount = 0.0,
+                        ActionKind::Shake => a.amount = 0.3,
+                        _ => {}
+                    }
+                }
                 match a.kind {
                     ActionKind::Set | ActionKind::Add => {
                         text_combo(ui, (i, "action_var"), &mut a.var, &vars);
@@ -869,6 +940,30 @@ fn draft_editor(
                         .on_hover_text(
                             t("Empty: uses slot 1. You can type another name (for example, 2 or auto).", "Vacío: usa la ranura 1. Puedes escribir otro nombre (por ejemplo, 2 o auto)."),
                         );
+                    }
+                    ActionKind::Camera => {
+                        text_combo(ui, (i, "action_cam"), &mut a.camera, &cams);
+                        ui.label(t("in", "en"));
+                        ui.add(
+                            egui::DragValue::new(&mut a.amount)
+                                .speed(0.1)
+                                .range(0.0..=60.0)
+                                .clamp_existing_to_range(false),
+                        )
+                        .on_hover_text(t(
+                            "0 = instant cut; more than 0 = smooth transition in seconds",
+                            "0 = corte directo; más de 0 = transición suave en segundos",
+                        ));
+                        ui.label(t("seconds", "segundos"));
+                    }
+                    ActionKind::Shake => {
+                        ui.add(
+                            egui::DragValue::new(&mut a.amount)
+                                .speed(0.05)
+                                .range(0.05..=60.0)
+                                .clamp_existing_to_range(false),
+                        );
+                        ui.label(t("seconds", "segundos"));
                     }
                     ActionKind::Win | ActionKind::Lose => {}
                 }
@@ -1039,7 +1134,7 @@ mod tests {
     use motor_core::logic::format_rule as rule_line;
     use motor_core::parse_dsl;
 
-    const BASE: &str = "scene s mode=2d\nvar monedas=0\ndef heroe @rect(1,1)\ndef moneda @circle(0.3)\ndef murcielago @rect(1,1)\ne heroe1 :heroe at(0,0)\ne puerta @rect(1,2) at(5,1) +col";
+    const BASE: &str = "scene s mode=2d\nvar monedas=0\ncam faro at(10,6)\ndef heroe @rect(1,1)\ndef moneda @circle(0.3)\ndef murcielago @rect(1,1)\ne heroe1 :heroe at(0,0)\ne puerta @rect(1,2) at(5,1) +col";
 
     fn rule(line: &str) -> motor_core::Rule {
         parse_dsl(&format!("{BASE}\n{line}"))
@@ -1101,6 +1196,48 @@ mod tests {
             sentence(&rule("on interact(:heroe puerta) -> load(auto)")),
             "Cuando un heroe interactúe con puerta: cargar la partida de la ranura auto"
         );
+        assert_eq!(
+            sentence(&rule("on start -> camera(faro)")),
+            "Al empezar: cambiar a la cámara faro"
+        );
+        assert_eq!(
+            sentence(&rule("on start -> camera(faro 2)")),
+            "Al empezar: cambiar a la cámara faro en 2 s"
+        );
+        assert_eq!(
+            sentence(&rule("on start -> shake(0.3)")),
+            "Al empezar: temblar la cámara 0.3 s"
+        );
+    }
+
+    #[test]
+    fn camera_and_shake_draft_roundtrip() {
+        let world = parse_dsl(BASE).unwrap();
+        let cut = ActionDraft::from_action(
+            &RuleAction::Camera {
+                id: "faro".into(),
+                seconds: 0.0,
+            },
+            &world,
+        );
+        assert_eq!(cut.to_dsl().unwrap(), "camera(faro)");
+
+        let mut trans = ActionDraft::from_action(
+            &RuleAction::Camera {
+                id: "faro".into(),
+                seconds: 2.0,
+            },
+            &world,
+        );
+        assert_eq!(trans.to_dsl().unwrap(), "camera(faro 2)");
+
+        trans.camera.clear();
+        assert_eq!(trans.to_dsl().unwrap_err(), "Elige una cámara");
+
+        let mut shake = ActionDraft::from_action(&RuleAction::Shake(0.3), &world);
+        assert_eq!(shake.to_dsl().unwrap(), "shake(0.3)");
+        shake.amount = 0.0;
+        assert!(shake.to_dsl().is_err());
     }
 
     #[test]
@@ -1183,11 +1320,42 @@ mod tests {
             "on goal -> save",
             "on start -> save(2), load(auto)",
             "on oob -> load",
+            "on start -> camera(faro 2), shake(0.3)",
+            "on goal -> camera(faro)",
         ] {
             let r = rule(line);
             let draft = Draft::from_rule(&r, &world);
             assert_eq!(draft.patch().unwrap(), line);
         }
+    }
+
+    #[test]
+    fn camera_and_shake_are_not_offered_but_rules_with_them_stay_as_they_are() {
+        let is_camera = |k| matches!(k, ActionKind::Camera | ActionKind::Shake);
+        assert!(!offered(ActionKind::Win).any(|(k, _)| is_camera(k)));
+        for kind in [ActionKind::Camera, ActionKind::Shake] {
+            assert!(offered(kind).any(|(k, _)| k == kind));
+        }
+
+        let world = parse_dsl(BASE).unwrap();
+        // Also with values outside what dragging allows.
+        let line = "on start -> camera(faro 90), shake(0.01), camera(faro), shake(0.3)";
+        let mut draft = Draft::from_rule(&rule(line), &world);
+        for _ in 0..3 {
+            let _ = egui::Context::default().run(Default::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    draft_editor(ui, &mut draft, &world, &[]);
+                });
+            });
+        }
+        assert_eq!(draft.patch().unwrap(), line);
+        // Editing something else in the rule keeps them.
+        draft
+            .actions
+            .push(ActionDraft::from_action(&RuleAction::Win, &world));
+        assert_eq!(draft.patch().unwrap(), format!("{line}, win"));
+        draft.actions[1].amount = 0.5;
+        assert!(draft.patch().unwrap().contains("shake(0.5)"));
     }
 
     #[test]

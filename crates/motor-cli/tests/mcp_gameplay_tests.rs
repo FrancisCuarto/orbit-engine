@@ -240,3 +240,22 @@ fn save_scene_writes_the_library() {
         .unwrap()
         .contains("def "));
 }
+
+#[test]
+fn share_uses_the_shared_file_the_game_has() {
+    let dir = std::env::temp_dir().join(format!("orbit_mcp_lib_en_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("elements.dsl"), "def coin @circle(0.3)\n").unwrap();
+
+    // A new scene, never loaded from the game's folder.
+    let mut s = Session::start();
+    s.rpc("initialize", json!({}));
+    let patch = "scene a mode=2d\ndef box @rect(1,1)\nshare box";
+    s.call_text("apply_patch", json!({ "patch_str": patch }));
+    let text = s.call_text("save_scene", json!({ "path": dir.join("a.dsl") }));
+    assert!(text.contains("elements.dsl"), "{text}");
+    let lib = std::fs::read_to_string(dir.join("elements.dsl")).unwrap();
+    assert_eq!(lib, "def box @rect(1,1)\ndef coin @circle(0.3)\n");
+    assert!(!dir.join("elementos.dsl").exists());
+}

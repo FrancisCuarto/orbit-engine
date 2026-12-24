@@ -2,6 +2,7 @@
 
 pub mod algo;
 pub mod assets;
+pub mod camera;
 pub mod dsl;
 pub mod element;
 pub mod error;
@@ -17,6 +18,7 @@ pub mod save;
 pub mod sim;
 pub mod types;
 
+pub use camera::{active_cam, format_cam};
 pub use dsl::{
     fmt_f32, format_def, format_hex_color, format_hp, format_model, format_shape, format_sprite,
     parse_dsl, parse_dsl_with, serialize_dsl, serialize_dsl_filtered,
@@ -28,10 +30,10 @@ pub use input::{
     is_builtin_action, parse_input_tokens, BUILTIN_ACTIONS, KEY_NAMES, STICK_DEADZONE,
 };
 pub use library::{
-    parse_library, read_scene_file, serialize_library, validate_library_name, write_scene_file,
-    DEFAULT_LIBRARY,
+    library_file, library_in, parse_library, read_scene_file, serialize_library,
+    validate_library_name, write_scene_file, DEFAULT_LIBRARY, ENGLISH_LIBRARY,
 };
-pub use patch::apply_patch;
+pub use patch::{apply_patch, apply_patch_sharing_in};
 pub use probe::{
     check_overlaps, get_entity_state, inspect_world_summary, probe_spatial, status_str,
 };

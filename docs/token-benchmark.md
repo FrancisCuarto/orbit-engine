@@ -51,3 +51,17 @@ A whole mechanic is one line: `on touch(:heroe :moneda) -> destroy(other), add(m
 is 59 bytes (~15 tokens). `simulate` lists rule effects, not every contact: touches are left
 out and each variable shows only its last value, e.g.
 `destroyed(moneda1), hurt(jugador 2/3), spawned(moneda_1), var(monedas=3)`.
+
+## 5. Cameras (`cam`)
+
+Measured when `cam` lines were added (same ~4 bytes/token estimate):
+
+| What | Before | After |
+| --- | ---: | ---: |
+| Scene without `cam` | unchanged | unchanged (byte for byte) |
+| `apply_patch` tool description (sent every turn, cached) | 2,553 B (~638 tok) | 2,800 B (~700 tok) |
+| `docs/dsl-spec.md` (in the Studio assistant's system prompt, cached) | 26,921 B (~6.7k tok) | 29,598 B (~7.4k tok) |
+
+A default follow camera is `cam a follow=h` (**14 bytes**, ~4 tokens); a typical 3D
+third-person camera (`cam principal follow=jugador dist=9 pitch=-25`) is **43 bytes** (~11
+tokens). `inspect_world_summary` only adds ` cams:...` when the scene declares cameras.
