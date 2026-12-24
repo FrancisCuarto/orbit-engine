@@ -175,7 +175,7 @@ gamepad buttons for each one:
 | interact | E, Gamepad Y |
 | pause | Esc, Gamepad Start |
 
-- **＋** adds a key: press the key or gamepad button you want, or click on the scene for a mouse
+- **+** adds a key: press the key or gamepad button you want, or click on the scene for a mouse
   button. **Cancel** stops waiting.
 - Click a key with **×** to remove it (each action keeps at least one).
 - **Restore** gives a built-in action its default keys back.
@@ -258,7 +258,7 @@ the coin's color and it changes in every level.
 
 - In the **Elements** tab, choose an element and press **Share with all scenes**. From then on it says
   **Shared with all the game's scenes**, and the list shows "· shared". When you save, Studio writes it
-  in `elementos.dsl`, next to the scene.
+  in `elements.dsl`, next to the scene (`elementos.dsl` in games that already have it).
 - In another scene that does not use them yet, press **Use the game's shared elements** (above the list
   of Elements). If that scene had an element with the same name, it takes the shared version; each copy
   keeps its own settings.

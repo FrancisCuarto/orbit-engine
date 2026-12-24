@@ -28,7 +28,7 @@ struct WorldHost {
 impl ToolHost for WorldHost {
     fn call(&mut self, name: &str, input: &Value) -> ToolOutcome {
         let result = match name {
-            "apply_patch" => motor_tools::apply_patch(&mut self.world, input),
+            "apply_patch" => motor_tools::apply_patch(&mut self.world, input, "elementos.dsl"),
             "get_dsl_slice" => Ok(motor_tools::get_dsl_slice(&self.world, input)),
             "get_entity" => motor_tools::get_entity(&self.world, input),
             "probe_spatial" => Ok(motor_tools::probe(&self.world)),

@@ -306,6 +306,15 @@ const ACTION_KINDS: [(ActionKind, Tr); 15] = [
     ),
 ];
 
+/// The actions to choose from: Play does not draw cameras or shakes yet, so only a rule that
+/// already has one shows it.
+// #59: when Play uses the scene's cameras, delete this and list ACTION_KINDS again.
+fn offered(current: ActionKind) -> impl Iterator<Item = (ActionKind, Tr)> {
+    ACTION_KINDS
+        .into_iter()
+        .filter(move |(k, _)| *k == current || !matches!(k, ActionKind::Camera | ActionKind::Shake))
+}
+
 #[derive(Debug, Clone)]
 struct ActionDraft {
     kind: ActionKind,
@@ -858,7 +867,7 @@ fn draft_editor(
                 egui::ComboBox::from_id_salt((i, "action_kind"))
                     .selected_text(current)
                     .show_ui(ui, |ui| {
-                        for (k, label) in ACTION_KINDS {
+                        for (k, label) in offered(prev_kind) {
                             ui.selectable_value(&mut a.kind, k, label.get());
                         }
                     });
@@ -938,7 +947,8 @@ fn draft_editor(
                         ui.add(
                             egui::DragValue::new(&mut a.amount)
                                 .speed(0.1)
-                                .range(0.0..=60.0),
+                                .range(0.0..=60.0)
+                                .clamp_existing_to_range(false),
                         )
                         .on_hover_text(t(
                             "0 = instant cut; more than 0 = smooth transition in seconds",
@@ -950,7 +960,8 @@ fn draft_editor(
                         ui.add(
                             egui::DragValue::new(&mut a.amount)
                                 .speed(0.05)
-                                .range(0.05..=60.0),
+                                .range(0.05..=60.0)
+                                .clamp_existing_to_range(false),
                         );
                         ui.label(t("seconds", "segundos"));
                     }
@@ -1316,6 +1327,35 @@ mod tests {
             let draft = Draft::from_rule(&r, &world);
             assert_eq!(draft.patch().unwrap(), line);
         }
+    }
+
+    #[test]
+    fn camera_and_shake_are_not_offered_but_rules_with_them_stay_as_they_are() {
+        let is_camera = |k| matches!(k, ActionKind::Camera | ActionKind::Shake);
+        assert!(!offered(ActionKind::Win).any(|(k, _)| is_camera(k)));
+        for kind in [ActionKind::Camera, ActionKind::Shake] {
+            assert!(offered(kind).any(|(k, _)| k == kind));
+        }
+
+        let world = parse_dsl(BASE).unwrap();
+        // Also with values outside what dragging allows.
+        let line = "on start -> camera(faro 90), shake(0.01), camera(faro), shake(0.3)";
+        let mut draft = Draft::from_rule(&rule(line), &world);
+        for _ in 0..3 {
+            let _ = egui::Context::default().run(Default::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    draft_editor(ui, &mut draft, &world, &[]);
+                });
+            });
+        }
+        assert_eq!(draft.patch().unwrap(), line);
+        // Editing something else in the rule keeps them.
+        draft
+            .actions
+            .push(ActionDraft::from_action(&RuleAction::Win, &world));
+        assert_eq!(draft.patch().unwrap(), format!("{line}, win"));
+        draft.actions[1].amount = 0.5;
+        assert!(draft.patch().unwrap().contains("shake(0.5)"));
     }
 
     #[test]

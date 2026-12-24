@@ -183,7 +183,7 @@ botones del ratón y del mando de cada una:
 | interactuar | E, Mando Y |
 | pausa | Esc, Mando Start |
 
-- **＋** añade una tecla: pulsa la tecla o el botón del mando que quieras, o haz clic sobre
+- **+** añade una tecla: pulsa la tecla o el botón del mando que quieras, o haz clic sobre
   la escena para un botón del ratón. **Cancelar** deja de esperar.
 - Pulsa una tecla con **×** para quitarla (cada acción conserva al menos una).
 - **Restablecer** devuelve una acción de serie a sus teclas de siempre.
@@ -272,7 +272,8 @@ para todas sus escenas. Así, si cambias el color de la moneda, cambia en todos 
 
 - En la pestaña **Elementos**, elige un elemento y pulsa **Compartir con todas las escenas**.
   Desde entonces dice **Compartido con todas las escenas del juego**, y en la lista aparece
-  "· compartido". Al guardar, Studio lo escribe en `elementos.dsl`, junto a la escena.
+  "· compartido". Al guardar, Studio lo escribe en `elementos.dsl`, junto a la escena (`elements.dsl` si el juego
+  ya lo tiene, o si lo creas con Studio en inglés).
 - En otra escena del juego que todavía no los usa, pulsa **Usar los elementos compartidos del
   juego** (arriba de la lista de Elementos). Si esa escena tenía un elemento con el mismo
   nombre, toma la forma del compartido; cada copia conserva sus propios ajustes.

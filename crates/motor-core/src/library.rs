@@ -9,6 +9,16 @@ use crate::types::{ElementDef, World};
 /// The file name Studio and the `share` patch use when a scene has no shared elements yet.
 pub const DEFAULT_LIBRARY: &str = "elementos.dsl";
 
+/// The default name in Studio in English.
+pub const ENGLISH_LIBRARY: &str = "elements.dsl";
+
+/// The shared elements file a game's folder already has, if it has one of the default names.
+pub fn library_in(dir: &Path) -> Option<&'static str> {
+    [DEFAULT_LIBRARY, ENGLISH_LIBRARY].into_iter().find(|name| {
+        std::fs::read_to_string(dir.join(name)).is_ok_and(|text| is_library_file(name, &text))
+    })
+}
+
 /// Checks a shared elements file name: letters, digits, `_` and `-`, ending in `.dsl`, with
 /// no folders.
 pub fn validate_library_name(file: &str) -> Result<(), String> {
@@ -66,7 +76,7 @@ pub fn serialize_library(world: &World) -> Option<String> {
 }
 
 /// Whether a `.dsl` file is a shared elements file rather than a scene: the default name, or
-/// a file with only `def` lines.
+/// a file with only `def` lines (none at all in `elements.dsl`, once its elements are deleted).
 pub fn is_library_file(name: &str, text: &str) -> bool {
     if name == DEFAULT_LIBRARY {
         return true;
@@ -76,7 +86,7 @@ pub fn is_library_file(name: &str, text: &str) -> bool {
         .map(str::trim)
         .filter(|l| !l.is_empty() && !l.starts_with('#'))
         .peekable();
-    lines.peek().is_some() && lines.all(|l| l.starts_with("def "))
+    (name == ENGLISH_LIBRARY || lines.peek().is_some()) && lines.all(|l| l.starts_with("def "))
 }
 
 fn folder_of(path: &Path) -> &Path {
