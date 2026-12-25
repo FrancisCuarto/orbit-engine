@@ -17,3 +17,12 @@ egui-winit.workspace = true
 glam.workspace = true
 pollster.workspace = true
 gilrs = "0.11"
+# The program.
+motor-tools.workspace = true
+image.workspace = true
+rfd.workspace = true
+dirs = "7"
+sys-locale = "0.3"
+
+[build-dependencies]
+winresource = "0.1"

@@ -1944,16 +1944,22 @@ dependencies = [
 name = "motor-player"
 version = "0.3.0"
 dependencies = [
+ "dirs",
  "egui",
  "egui-wgpu",
  "egui-winit",
  "gilrs",
  "glam",
+ "image",
  "motor-core",
  "motor-render",
+ "motor-tools",
  "pollster 0.4.0",
+ "rfd",
+ "sys-locale",
  "wgpu",
  "winit",
+ "winresource",
 ]
 
 [[package]]

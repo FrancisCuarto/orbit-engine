@@ -1,8 +1,28 @@
 //! The game's on-screen display while playing: the player's hearts, the game's numbers
 //! (variables) and a banner when the game is won or lost. Drawn over the viewport only.
 
-use egui::{Align2, Color32, CornerRadius, FontId, Painter, Pos2, Rect, Stroke, Vec2};
+use std::sync::Arc;
+
+use egui::{
+    Align2, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Painter, Pos2,
+    Rect, Stroke, Vec2,
+};
 use motor_core::{fmt_f32, GameStatus, World};
+
+/// The font of the display: Inter, with egui's fonts for the symbols it lacks.
+pub fn fonts() -> FontDefinitions {
+    let inter = include_bytes!("../assets/fonts/Inter-Regular.ttf");
+    let mut fonts = FontDefinitions::default();
+    fonts
+        .font_data
+        .insert("Inter".into(), Arc::new(FontData::from_static(inter)));
+    fonts
+        .families
+        .entry(FontFamily::Proportional)
+        .or_default()
+        .insert(0, "Inter".into());
+    fonts
+}
 
 /// What the display shows, read from the running game.
 #[derive(Debug, Clone, PartialEq)]
