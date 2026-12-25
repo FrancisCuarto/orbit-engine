@@ -154,7 +154,12 @@ pub fn export(request: &Export) -> Result<Exported, ExportError> {
         return Err(ExportError::NoPlayer(request.target));
     }
     let icon = match request.icon.as_deref().or(old_icon.as_deref()) {
-        Some(path) => read_icon(path)?,
+        Some(path) => {
+            if request.icon.is_none() {
+                collect::inside(dir, EXPORT_ICON)?;
+            }
+            read_icon(path)?
+        }
         None => image::load_from_memory(include_bytes!(
             "../../../packaging/assets/orbit-engine-1024.png"
         ))

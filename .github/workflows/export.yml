@@ -156,7 +156,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb mesa-vulkan-drivers libxkbcommon-x11-0 imagemagick x11-apps
+          sudo apt-get install -y xvfb mesa-vulkan-drivers libxkbcommon-x11-0 imagemagick x11-apps x11-utils
       - name: Open the window
         run: |
           case "$RUNNER_OS" in

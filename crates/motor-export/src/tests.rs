@@ -267,6 +267,13 @@ fn never_replaces_without_asking_nor_what_is_not_an_export() {
     assert_ne!(fs::read(&second.zip).unwrap(), before);
     let kept = fs::read_to_string(case.game.join("exportar.orbit")).unwrap();
     assert_eq!(kept, info, "the id does not change between versions");
+    // What an export that failed had to keep is not touched by the next one.
+    let kept = format!(".orbit-export-{}-0", std::process::id());
+    fs::create_dir(case.out.join(&kept)).unwrap();
+    fs::write(case.out.join(&kept).join("old0"), "").unwrap();
+    export(&request).unwrap();
+    assert!(case.out.join(&kept).join("old0").exists());
+    fs::remove_dir_all(case.out.join(&kept)).unwrap();
     let left = fs::read_dir(&case.out).unwrap().count();
     assert_eq!(left, 1 + usize::from(first.folder.is_some()));
 
@@ -323,13 +330,17 @@ fn links_never_take_out_what_is_outside_the_game() {
         "scene b mode=2d\ne x @rect(1,1) at(0,0) img(d/clave.png)\n",
     );
     symlink(&private, case.game.join("assets/d")).unwrap();
-    outside("assets/d/clave.png");
+    outside("d/clave.png");
     case.put("b.dsl", "scene b mode=2d\n");
     fs::remove_file(&asset).unwrap();
     symlink(private.join("clave.png"), &asset).unwrap();
-    outside("assets/on.png");
+    outside("on.png");
 
-    // A link to another file of the game is fine.
+    fs::remove_file(&asset).unwrap();
+    symlink(case.game.join("claves.txt"), &asset).unwrap();
+    outside("on.png");
+
+    // A link to another image of the game is fine.
     fs::remove_file(&asset).unwrap();
     symlink(case.game.join("assets/heroe.png"), &asset).unwrap();
     // Remembering the name never writes through a link.
@@ -337,6 +348,12 @@ fn links_never_take_out_what_is_outside_the_game() {
     let done = export(&case.request(Target::Linux)).unwrap();
     assert!(!done.remembered);
     assert!(!private.join("nuevo").exists());
+
+    let picture = DynamicImage::new_rgba8(4, 2);
+    fs::write(private.join("foto.png"), png_bytes(&picture)).unwrap();
+    symlink(private.join("foto.png"), case.game.join("exportar.png")).unwrap();
+    fs::remove_file(case.game.join("exportar.orbit")).unwrap();
+    outside("exportar.png");
 }
 
 #[cfg(unix)]

@@ -122,7 +122,7 @@ fn cannot_read(path: &Path, e: std::io::Error) -> ExportError {
 
 /// The real place of a file of the game. A link that leads out of its folder would publish
 /// something private of whoever exports.
-fn inside(dir: &Path, file: &str) -> Result<PathBuf, ExportError> {
+pub fn inside(dir: &Path, file: &str) -> Result<PathBuf, ExportError> {
     let path = dir.join(file);
     let real = path.canonicalize().map_err(|e| cannot_read(&path, e))?;
     let root = dir.canonicalize().map_err(|e| cannot_read(dir, e))?;
@@ -223,6 +223,7 @@ fn read_asset(dir: &Path, asset: &str, used_in: String) -> Result<Vec<u8>, Expor
         }
         path.push(part);
     }
-    let path = inside(dir, &format!("assets/{asset}"))?;
+    // Only the images and models: a link to another file of the project would publish it too.
+    let path = inside(&inside(dir, "assets")?, asset)?;
     fs::read(&path).map_err(|e| cannot_read(&path, e))
 }

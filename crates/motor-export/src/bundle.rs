@@ -237,11 +237,13 @@ pub fn write(
         msg: e.to_string(),
     };
     fs::create_dir_all(out).map_err(|e| cannot(out, e))?;
-    let mut aside = Aside {
-        dir: out.join(format!(".orbit-export-{}", std::process::id())),
-        keep: false,
-    };
-    fs::create_dir_all(&aside.dir).map_err(|e| cannot(out, e))?;
+    // A new folder each time: an old one may hold the only copy of an earlier export.
+    let dir = (0..)
+        .map(|n| out.join(format!(".orbit-export-{}-{n}", std::process::id())))
+        .find(|dir| !dir.exists())
+        .expect("some number is free");
+    fs::create_dir(&dir).map_err(|e| cannot(out, e))?;
+    let mut aside = Aside { dir, keep: false };
 
     let new_zip = aside.dir.join("new.zip");
     write_zip(&new_zip, entries).map_err(|e| cannot(out, e))?;
