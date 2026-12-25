@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 use image::{DynamicImage, ImageFormat};
 use motor_core::{parse_export_info, serialize_export_info, ExportInfo, EXPORT_FILE, EXPORT_ICON};
 
+pub use bundle::file_name;
 pub use error::ExportError;
 
 /// The system a game is exported for.

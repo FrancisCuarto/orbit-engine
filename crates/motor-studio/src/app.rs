@@ -33,6 +33,8 @@ use crate::edit::{reload_action, valid_selection, EditSession, ReloadAction};
 use crate::elements_tab::{import_into_library, ElementsAction, ElementsTab};
 use crate::export_window::{ExportAction, ExportWindow};
 use crate::intent_board::IntentBoard;
+use crate::projects::Projects;
+use crate::projects_screen::{ProjectsAction, ProjectsScreen};
 use crate::theme;
 
 const HOT_RELOAD_INTERVAL: Duration = Duration::from_millis(250);
@@ -80,7 +82,19 @@ impl Tab {
     }
 }
 
+/// Where to go once the unsaved changes are settled.
+#[derive(Debug, Clone, PartialEq)]
+enum Next {
+    Scene(PathBuf),
+    /// The list of projects.
+    Projects,
+}
+
 pub struct StudioState {
+    /// The games of this computer.
+    projects: Projects,
+    /// The list of projects, while it is shown instead of the editor.
+    projects_screen: Option<ProjectsScreen>,
     session: EditSession,
     selected: Option<String>,
     tab: Tab,
@@ -98,8 +112,8 @@ pub struct StudioState {
     saves: Box<dyn SaveStore>,
     /// Cached list of saved slot names, refreshed when saves or the folder change.
     saved_slots: Vec<String>,
-    /// A scene picked in "Escenas del juego" while there were unsaved edits.
-    pending_open: Option<PathBuf>,
+    /// Where the person wanted to go while there were unsaved edits.
+    pending_open: Option<Next>,
     last_mtime: Option<SystemTime>,
     last_poll: Instant,
     scene_status: String,
@@ -192,27 +206,11 @@ pub struct StudioApp {
 
 impl StudioApp {
     pub fn new(cli_scene_path: Option<PathBuf>) -> Self {
-        let resolved_path = match cli_scene_path {
-            Some(p) => Some(p),
-            None => {
-                let default = PathBuf::from("scene.dsl");
-                if default.exists() {
-                    Some(default)
-                } else {
-                    None
-                }
-            }
-        };
-
         let mut world = demo_world();
         let mut last_mtime = None;
-        let mut scene_status = t(
-            "Demo scene (no file)",
-            "Escena de demostración (sin archivo)",
-        )
-        .to_string();
+        let mut scene_status = demo_status();
 
-        if let Some(path) = &resolved_path {
+        if let Some(path) = &cli_scene_path {
             match load_world_from_file(path) {
                 Ok((loaded, mtime)) => {
                     world = loaded;
@@ -227,7 +225,7 @@ impl StudioApp {
 
         let camera = Camera::for_mode(world.config.mode);
         let mut assets = AssetLibrary::default();
-        assets.set_dir(scene_assets_dir(resolved_path.as_deref()));
+        assets.set_dir(scene_assets_dir(cli_scene_path.as_deref()));
 
         // Tests never read or write the person's real settings.
         let ai_settings_path = if cfg!(test) {
@@ -240,9 +238,14 @@ impl StudioApp {
             .map(AssistantSettings::load)
             .unwrap_or_default();
 
+        let projects = Projects::open_default();
         let mut app = Self {
             gpu: None,
             state: StudioState {
+                projects_screen: cli_scene_path
+                    .is_none()
+                    .then(|| ProjectsScreen::new(&projects)),
+                projects,
                 session: EditSession::new(world),
                 selected: None,
                 tab: Tab::Escena,
@@ -255,7 +258,7 @@ impl StudioApp {
                 saves: Box::new(MemSaves::default()),
                 saved_slots: Vec::new(),
                 pending_open: None,
-                scene_path: resolved_path,
+                scene_path: cli_scene_path,
                 last_mtime,
                 last_poll: Instant::now(),
                 scene_status,
@@ -285,6 +288,9 @@ impl StudioApp {
             },
         };
         app.state.refresh_folder();
+        if app.state.last_mtime.is_some() {
+            app.state.remember_project();
+        }
         app
     }
 
@@ -594,17 +600,63 @@ impl StudioState {
         }
     }
 
-    /// Opens a scene picked in "Escenas del juego", asking first when there are unsaved edits.
-    fn open_from_project(&mut self, path: PathBuf) {
+    /// Goes to another scene or to the list, asking first when there are unsaved edits.
+    fn leave_scene(&mut self, next: Next) {
         if self.session.is_dirty() {
-            self.pending_open = Some(path);
+            self.pending_open = Some(next);
         } else {
-            self.open_scene(path);
+            self.go_to(next);
         }
     }
 
+    fn go_to(&mut self, next: Next) {
+        match next {
+            Next::Scene(path) => {
+                self.open_scene(path);
+            }
+            Next::Projects => self.show_projects(),
+        }
+    }
+
+    /// Closes the scene and shows the list of projects.
+    fn show_projects(&mut self) {
+        if self.blocked_by_assistant() {
+            return;
+        }
+        self.show_world(demo_world(), None, None);
+        self.scene_status = demo_status();
+        self.tab = Tab::Escena;
+        self.save_dialog = None;
+        self.open_dialog = None;
+        self.projects_screen = Some(ProjectsScreen::new(&self.projects));
+    }
+
+    /// The open scene's game goes to the top of the list of projects.
+    fn remember_project(&mut self) {
+        if let Some(folder) = &self.folder {
+            if folder.source.project().is_some() {
+                self.projects.opened(folder.source.dir());
+            }
+        }
+    }
+
+    fn projects_ui(&mut self, ctx: &egui::Context) {
+        let Some(screen) = &mut self.projects_screen else {
+            return;
+        };
+        match screen.ui(ctx, &mut self.projects) {
+            Some(ProjectsAction::Open(path)) => {
+                self.open_scene(path);
+            }
+            Some(ProjectsAction::OpenFile) => self.show_open_dialog(),
+            Some(ProjectsAction::Demo) => self.projects_screen = None,
+            None => {}
+        }
+        self.open_window(ctx);
+    }
+
     fn pending_open_window(&mut self, ctx: &egui::Context) {
-        let Some(path) = self.pending_open.clone() else {
+        let Some(next) = self.pending_open.clone() else {
             return;
         };
         let mut choice = None;
@@ -617,14 +669,21 @@ impl StudioState {
                     "This scene has unsaved changes.",
                     "Tienes cambios sin guardar en esta escena.",
                 ));
+                let (save, discard) = match next {
+                    Next::Scene(_) => (
+                        t("Save and open", "Guardar y abrir"),
+                        t("Open without saving", "Abrir sin guardar"),
+                    ),
+                    Next::Projects => (
+                        t("Save and go to projects", "Guardar e ir a proyectos"),
+                        t("Go without saving", "Ir sin guardar"),
+                    ),
+                };
                 ui.horizontal(|ui| {
-                    if ui.button(t("Save and open", "Guardar y abrir")).clicked() {
+                    if ui.button(save).clicked() {
                         choice = Some(true);
                     }
-                    if ui
-                        .button(t("Open without saving", "Abrir sin guardar"))
-                        .clicked()
-                    {
+                    if ui.button(discard).clicked() {
                         choice = Some(false);
                     }
                     if ui.button(t("Cancel", "Cancelar")).clicked() {
@@ -636,14 +695,14 @@ impl StudioState {
             Some(true) => {
                 self.save();
                 self.pending_open = None;
-                // Open only if the save went through.
+                // Leave only if the save went through.
                 if !self.session.is_dirty() {
-                    self.open_scene(path);
+                    self.go_to(next);
                 }
             }
             Some(false) => {
                 self.pending_open = None;
-                self.open_scene(path);
+                self.go_to(next);
             }
             None => {}
         }
@@ -745,21 +804,10 @@ impl StudioState {
         }
         match load_world_from_file(&path) {
             Ok((loaded, mtime)) => {
-                self.camera = Camera::for_mode(loaded.config.mode);
-                self.session.replace_world(loaded);
-                self.last_mtime = mtime;
-                self.playing = false;
-                self.play = PlayLoop::default();
-                self.reload_prompt = false;
-                self.selected = None;
-                self.elements_tab = ElementsTab::default();
-                self.missing_assets.clear();
-                self.assets.set_dir(scene_assets_dir(Some(&path)));
                 self.scene_status = tf!("Loaded: {}", "Cargado: {}", path.display());
-                self.scene_path = Some(path);
-                self.export_window = None; // it was about the other game
-                self.refresh_folder();
-                self.assistant.new_conversation(&mut self.session);
+                self.show_world(loaded, Some(path), mtime);
+                self.remember_project();
+                self.projects_screen = None;
                 true
             }
             Err(err) => {
@@ -768,9 +816,30 @@ impl StudioState {
                     "No se pudo abrir {}: {err}",
                     path.display()
                 );
+                if let Some(screen) = &mut self.projects_screen {
+                    screen.message = self.scene_status.clone();
+                }
                 false
             }
         }
+    }
+
+    /// Starts editing `world`, which is in `path` (nowhere for the demo scene).
+    fn show_world(&mut self, world: World, path: Option<PathBuf>, mtime: Option<SystemTime>) {
+        self.camera = Camera::for_mode(world.config.mode);
+        self.session.replace_world(world);
+        self.last_mtime = mtime;
+        self.playing = false;
+        self.play = PlayLoop::default();
+        self.reload_prompt = false;
+        self.selected = None;
+        self.elements_tab = ElementsTab::default();
+        self.missing_assets.clear();
+        self.assets.set_dir(scene_assets_dir(path.as_deref()));
+        self.scene_path = path;
+        self.export_window = None; // it was about the other game
+        self.refresh_folder();
+        self.assistant.new_conversation(&mut self.session);
     }
 
     fn reload_scene_from_disk(&mut self) {
@@ -849,6 +918,10 @@ impl StudioState {
     }
 
     fn build_ui(&mut self, ctx: &egui::Context, viewport_tex_id: egui::TextureId) {
+        if self.projects_screen.is_some() {
+            self.projects_ui(ctx);
+            return;
+        }
         self.capture_input(ctx);
         if self.playing && !ctx.wants_keyboard_input() {
             swallow_activation_keys(ctx);
@@ -914,7 +987,7 @@ impl StudioState {
                             self.tab = Tab::Elementos;
                         }
                         match project_action {
-                            Some(ProjectAction::Open(path)) => self.open_from_project(path),
+                            Some(ProjectAction::Open(path)) => self.leave_scene(Next::Scene(path)),
                             Some(ProjectAction::Changed) => self.refresh_folder(),
                             Some(ProjectAction::ClearSaves) => self.clear_saves(),
                             None => {}
@@ -1036,6 +1109,18 @@ impl StudioState {
         egui::TopBottomPanel::top("top_bar").show(ctx, |ui| {
             ui.horizontal_wrapped(|ui| {
                 let idle = !self.assistant.is_busy();
+                if ui
+                    .add_enabled(idle, egui::Button::new(t("Projects", "Proyectos")))
+                    .on_hover_text(t(
+                        "Back to the list of projects",
+                        "Volver a la lista de proyectos",
+                    ))
+                    .on_disabled_hover_text(ASSISTANT_BUSY.get())
+                    .clicked()
+                {
+                    self.leave_scene(Next::Projects);
+                }
+                ui.separator();
                 for tab in Tab::ALL {
                     if ui.selectable_label(self.tab == tab, tab.label()).clicked() {
                         self.tab = tab;
@@ -1759,6 +1844,14 @@ fn window_icon() -> Option<winit::window::Icon> {
     let image = image::load_from_memory(PNG).ok()?.into_rgba8();
     let (w, h) = image.dimensions();
     winit::window::Icon::from_rgba(image.into_raw(), w, h).ok()
+}
+
+fn demo_status() -> String {
+    t(
+        "Demo scene (no file)",
+        "Escena de demostración (sin archivo)",
+    )
+    .to_string()
 }
 
 fn demo_world() -> World {
@@ -2588,8 +2681,12 @@ mod tests {
         // Closed sections open too.
         ctx.memory_mut(|m| m.set_everything_is_visible(true));
         state.open_export_window();
-        for tab in Tab::ALL {
-            state.tab = tab;
+        // The tabs, and last the list of projects.
+        for tab in Tab::ALL.map(Some).into_iter().chain([None]) {
+            match tab {
+                Some(tab) => state.tab = tab,
+                None => state.projects_screen = Some(ProjectsScreen::new(&state.projects)),
+            }
             let input = egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
@@ -2609,7 +2706,7 @@ mod tests {
                     .iter()
                     .for_each(|s| texts(&s.shape, &mut found));
             }
-            assert!(found.len() > 15, "{tab:?}: {found:?}");
+            assert!(found.len() > 10, "{tab:?}: {found:?}");
             for text in found {
                 ctx.fonts(|f| {
                     let font = egui::FontId::proportional(14.0);
@@ -2628,6 +2725,43 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_list_opens_games_and_comes_back() {
+        let dir = scene_dir("list");
+        let a = dir.join("a.dsl");
+        std::fs::write(&a, "scene a mode=2d\n").unwrap();
+        std::fs::write(dir.join("b.dsl"), "scene b mode=2d\n").unwrap();
+        std::fs::write(dir.join(PROJECT_FILE), "game J start=a\n").unwrap();
+
+        // With a file, straight to it.
+        let mut state = StudioApp::new(Some(a.clone())).state;
+        assert!(state.projects_screen.is_none());
+        assert_eq!(state.projects.rows("").len(), 1);
+
+        // Without one, the list; a scene that can't be read leaves it there, with the reason.
+        let mut list = StudioApp::new(None).state;
+        assert!(!list.open_scene(dir.join("nada.dsl")));
+        assert!(!list.projects_screen.as_ref().unwrap().message.is_empty());
+        assert!(list.open_scene(a.clone()));
+        assert!(list.projects_screen.is_none());
+        assert_eq!(list.projects.rows("").len(), 1);
+
+        // Unsaved changes: it asks, and only leaves when told to.
+        state.session.apply("e nueva @rect(1,1) at(0,0)").unwrap();
+        state.leave_scene(Next::Projects);
+        assert_eq!(state.pending_open, Some(Next::Projects));
+        assert!(state.projects_screen.is_none());
+        assert_eq!(state.scene_path.as_ref(), Some(&a));
+        state.pending_open = None;
+        state.save();
+        state.leave_scene(Next::Projects);
+        assert!(state.projects_screen.is_some());
+        assert_eq!(state.scene_path, None);
+        assert!(!state.session.is_dirty());
+        assert!(std::fs::read_to_string(&a).unwrap().contains("nueva"));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

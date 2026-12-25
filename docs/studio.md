@@ -22,16 +22,60 @@ Descarga el instalador de tu sistema desde
 
 La primera vez, Studio crea la carpeta **Orbit Engine** en tus documentos: ahí te propone guardar
 tus juegos y ahí tienes los **Ejemplos**, que puedes cambiar sin miedo. Para jugar a la demo, pulsa
-**Abrir…** y elige `Ejemplos/nova-es/inicio.dsl`. Desinstalar Orbit Engine no borra esa carpeta.
+**Nova (nova-es)** en los ejemplos de la lista de [proyectos](#proyectos). Desinstalar Orbit Engine no borra esa carpeta.
 
 Si compilas el código, abre Studio con `cargo run -p motor-studio -- examples/minigame.dsl`. Si no
-indicas un archivo, Studio abre `scene.dsl` de la carpeta actual o, si no existe, una escena de
-demostración.
+indicas un archivo, Studio muestra la lista de [proyectos](#proyectos).
 
 ### Idioma
 
 Studio está en español e inglés. La primera vez usa el idioma de tu computadora; cámbialo cuando
 quieras con el menú de la barra de arriba.
+
+## Proyectos
+
+Al abrir Studio ves los juegos que hay en tu computadora. Un proyecto es una carpeta con un archivo
+`proyecto.orbit`. Cada fila muestra el nombre del juego, su carpeta y cuándo cambió por última vez.
+Primero van los que abriste hace poco.
+
+- **Abrir un juego:** haz doble clic, o elígelo y pulsa **Abrir** o Enter. Se abre en su escena de
+  inicio.
+- **Buscar:** escribe parte del nombre o de la carpeta. Con la flecha abajo pasas a la lista.
+- **Nuevo proyecto…** crea una carpeta con una primera escena vacía, en 2D o 3D.
+- **Abrir escena…** abre cualquier archivo `.dsl`, aunque no esté en un proyecto.
+- **Agregar carpeta…** añade un proyecto a mano. Si la carpeta no es un proyecto, Studio busca
+  dentro de ella, ahora y las próximas veces.
+- **Quitar de la lista** solo lo oculta: nunca borra archivos. Para verlo otra vez, usa **Agregar
+  carpeta…** o abre una de sus escenas.
+- **Escena de demostración** abre una escena de prueba sin archivo.
+- Abajo están los **ejemplos** que vienen con Studio.
+
+Para volver desde el editor, pulsa **Proyectos** en la barra de arriba. Si tienes cambios sin
+guardar, Studio pregunta antes. Si abres un archivo `.dsl` con doble clic o desde la terminal, Studio
+va directo a esa escena.
+
+### Cómo busca Studio los proyectos
+
+Studio busca solo, sin frenar la ventana, y recuerda la lista para la próxima vez. **Volver a buscar**
+lo repite cuando quieras.
+
+- Mira tu carpeta personal y los discos conectados, hasta 8 carpetas de profundidad. Si un juego está
+  más adentro, usa **Agregar carpeta…**.
+- Solo lee: no cambia nada y nada sale de tu computadora.
+- No entra en carpetas ocultas o del sistema, discos de red, enlaces, ni carpetas de archivos
+  generados como `node_modules` o `target`. Tampoco muestra los juegos ya exportados.
+- En **macOS**, el sistema pide permiso para leer el Escritorio, Documentos, Descargas y los discos
+  externos. Por eso Studio solo mira ahí si pulsas **Buscar en más lugares**.
+
+| Si ves… | Qué significa |
+| --- | --- |
+| "La carpeta no está" | El juego se movió, se borró o está en un disco que no está conectado. Conecta el disco, o quítalo de la lista. |
+| "Su archivo proyecto.orbit está dañado" | Studio no puede saber en qué escena empieza. Usa **Abrir escena…** para abrir una de sus escenas. |
+
+Si usas git: un juego que está en varias copias del mismo repositorio hechas con `git worktree`
+aparece una sola vez, el de la carpeta principal. Si solo está en las copias, aparece la que cambió
+más recientemente. Una copia que abriste o agregaste a mano siempre tiene su propia fila. Los clones
+separados cuentan como proyectos distintos.
 
 ## Las pestañas
 
