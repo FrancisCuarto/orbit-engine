@@ -127,6 +127,7 @@ Orbit Engine is organized as a modular 6-crate Cargo workspace (internal crates 
 | **[`motor-agent`](crates/motor-agent)** | Headless multi-provider AI runtime (Anthropic + OpenAI-compatible APIs, and the person's own Claude Code or Codex), SSE streaming, retries, and tool-execution loop (no GPU/UI dependency). |
 | **[`motor-cli`](crates/motor-cli)** | Headless CLI runner (`motor-cli run`) with deterministic `--inputs` play-testing and `--saves <dir>` persistence, plus a native **MCP** server over `stdio` (`motor-cli mcp`). |
 | **[`motor-player`](crates/motor-player)** | What Studio's Play and exported games share: the fixed-step Play loop, follow camera, keyboard, mouse and gamepad input, on-screen display and window. Its program is the exported game. |
+| **[`motor-export`](crates/motor-export)** | Turns a project into a game that opens with a double click on Windows, macOS or Linux, from any of the three (`motor-cli export`). |
 | **[`motor-studio`](crates/motor-studio)** | Native desktop app (`winit 0.30` + `egui 0.31` + `wgpu 24`) with visual scene editing, reusable elements, Intent Board, viewport pinning, undo/redo, and `.dsl` hot-reload. |
 
 ---

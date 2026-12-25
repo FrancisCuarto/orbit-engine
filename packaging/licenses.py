@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Writes the licence notices of every crate inside the binaries (shipped with the installers).
 
-Usage: licenses.py <target triple> <output file>
+Usage: licenses.py <target triple> <output file> [program...] (default: motor-cli motor-studio)
 Fails if a crate has a licence outside ALLOWED, so nothing unexpected gets shipped.
 """
 import json, re, subprocess, sys
@@ -25,13 +25,13 @@ def allowed(expr):
     return eval(code, {"__builtins__": {}})  # only True/False/and/or/() are left
 
 
-def main(target, out):
+def main(target, out, *programs):
     meta = json.loads(subprocess.check_output(
         ["cargo", "metadata", "--locked", "--format-version", "1", "--filter-platform", target]))
     packages = {p["id"]: p for p in meta["packages"]}
     nodes = {n["id"]: n for n in meta["resolve"]["nodes"]}
     todo = [i for i in meta["workspace_members"]
-            if packages[i]["name"] in ("motor-cli", "motor-studio")]
+            if packages[i]["name"] in (programs or ("motor-cli", "motor-studio"))]
     seen = set(todo)
     while todo:  # normal dependencies only: build and test crates are not in the binaries
         for dep in nodes[todo.pop()]["deps"]:
