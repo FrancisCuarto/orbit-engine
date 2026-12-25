@@ -100,7 +100,7 @@ jobs:
           foreach ($system in "windows", "macos", "linux") {
             & "$dir\motor-cli.exe" export "$dir\examples\minigame.dsl" --target $system --out games
           }
-          & games\minigame\minigame.exe --headless --ticks 600 --inputs "0-500:right,60-70:jump" | Out-Host
+          & games\minigame-Windows\minigame.exe --headless --ticks 600 --inputs "0-500:right,60-70:jump" | Out-Host
           $studio = Start-Process "$dir\motor-studio.exe" "`"$dir\examples\nova\level1.dsl`"" -PassThru
           Start-Sleep 25
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -140,8 +140,8 @@ jobs:
           for system in windows macos linux; do
             "$app/MacOS/motor-cli" export "$app/Resources/examples/minigame.dsl" --target $system --out games
           done
-          codesign --verify --deep --strict games/minigame/minigame.app
-          games/minigame/minigame.app/Contents/MacOS/motor-player --headless --ticks 600 --inputs "0-500:right,60-70:jump"
+          codesign --verify --deep --strict games/minigame-macOS/minigame.app
+          games/minigame-macOS/minigame.app/Contents/MacOS/motor-player --headless --ticks 600 --inputs "0-500:right,60-70:jump"
           "$app/MacOS/motor-studio" "$app/Resources/examples/nova/level1.dsl" & studio=$!
           sleep 25
           screencapture -x studio-macos.png || true
@@ -168,7 +168,7 @@ jobs:
           for system in windows macos linux; do
             motor-cli export /usr/share/orbit-engine/examples/minigame.dsl --target $system --out games
           done
-          games/minigame/minigame.x86_64 --headless --ticks 600 --inputs "0-500:right,60-70:jump"
+          games/minigame-Linux/minigame.x86_64 --headless --ticks 600 --inputs "0-500:right,60-70:jump"
           chmod +x OrbitEngine-Linux.AppImage
           ./OrbitEngine-Linux.AppImage --appimage-extract >/dev/null
           squashfs-root/usr/bin/motor-cli export squashfs-root/usr/share/orbit-engine/examples/minigame.dsl --target macos --out from-appimage

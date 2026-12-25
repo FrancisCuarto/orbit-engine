@@ -23,7 +23,9 @@ universal() {
     done
 }
 
-if [ ! -d target/players/macos ]; then
+# LICENSES.txt is the last file of a finished player.
+if [ "${1:-}" = --player ] || [ ! -f target/players/macos/LICENSES.txt ]; then
+    rm -rf target/players/macos
     universal motor-player
     packaging/player.sh macos aarch64-apple-darwin "$work/motor-player" target/players
 fi
