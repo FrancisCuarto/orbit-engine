@@ -641,6 +641,12 @@ impl StudioState {
     }
 
     fn projects_ui(&mut self, ctx: &egui::Context) {
+        egui::TopBottomPanel::top("projects_top").show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                ui.heading(t("Projects", "Proyectos"));
+                self.language_menu(ui);
+            });
+        });
         let Some(screen) = &mut self.projects_screen else {
             return;
         };

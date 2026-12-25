@@ -113,8 +113,6 @@ impl ProjectsScreen {
             if self.new_game.is_some() {
                 ui.disable();
             }
-            ui.heading(t("Projects", "Proyectos"));
-            ui.add_space(4.0);
             action = self.top(ui, projects);
             ui.add_space(6.0);
 
