@@ -140,7 +140,9 @@ jobs:
                 codesign --verify --deep --strict --verbose=2 "$app"
                 program="$app/Contents/MacOS/motor-player"
               else
-                unzip -q "exported-from-$from/$game-$RUNNER_OS.zip" -d "$dir"
+                zip="exported-from-$from/$game-$RUNNER_OS.zip"
+                # Git Bash has no unzip.
+                if [ "$RUNNER_OS" = Windows ]; then 7z x "$zip" "-o$dir" >/dev/null; else unzip -q "$zip" -d "$dir"; fi
                 program=$(ls "$dir/$game/$game".{exe,x86_64} 2>/dev/null || true)
               fi
               case $game in
