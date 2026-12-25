@@ -12,6 +12,7 @@ on:
       - crates/motor-export/**
       - crates/motor-player/**
       - crates/motor-render/**
+      - crates/motor-tools/src/exec.rs
       - crates/motor-cli/src/main.rs
       - crates/motor-core/src/assets.rs
       - crates/motor-core/src/export_info.rs
@@ -164,12 +165,16 @@ jobs:
               export DISPLAY=:9
               play/macOS/Nova/Nova.x86_64 & game=$!
               sleep 20
+              # Not the message of a game that can't start, which is a window too.
+              xwininfo -root -tree | grep '"Nova"'
               xwd -root -silent | convert xwd:- window.png
               kill $game ;;
             macOS)
-              open play/Windows/Nova/Nova.app
+              open --stderr errors.txt play/Windows/Nova/Nova.app
               sleep 20
               screencapture -x window.png || true
+              cat errors.txt
+              if grep -E "could not be used|damaged|missing" errors.txt; then exit 1; fi
               pkill -f Nova.app/Contents/MacOS/motor-player ;;
           esac
       - name: Open the window (Windows)
@@ -189,6 +194,8 @@ jobs:
           [System.Drawing.Graphics]::FromImage($image).CopyFromScreen(0, 0, 0, 0, $image.Size)
           $image.Save("$pwd\window.png")
           if ($game.HasExited) { throw "the game closed with code $($game.ExitCode)" }
+          $game.Refresh()
+          if ($game.MainWindowTitle -ne "Nova") { throw "the window is '$($game.MainWindowTitle)'" }
           Stop-Process $game
       - uses: actions/upload-artifact@v4
         if: always()

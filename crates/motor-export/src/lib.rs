@@ -167,7 +167,14 @@ pub fn export(request: &Export) -> Result<Exported, ExportError> {
                 .map_err(ExportError::BrokenProject)?
                 .id
         }
-        Err(_) => new_id(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => new_id(),
+        // With another id, the players' saved games would be lost.
+        Err(e) => {
+            return Err(ExportError::CannotRead {
+                path: info_file,
+                msg: e.to_string(),
+            })
+        }
     };
     let info = ExportInfo { title, id };
 
@@ -177,13 +184,12 @@ pub fn export(request: &Export) -> Result<Exported, ExportError> {
 
     let text = serialize_export_info(&info);
     let kept = fs::read_to_string(&info_file).is_ok_and(|old| old == text)
-        || fs::write(&info_file, text).is_ok();
+        || write_here(&info_file, text.as_bytes());
     let icon_kept = request.icon.is_none()
-        || fs::write(
-            dir.join(EXPORT_ICON),
-            png_bytes(&icon.resize(512, 512, FILTER)),
-        )
-        .is_ok();
+        || write_here(
+            &dir.join(EXPORT_ICON),
+            &png_bytes(&icon.resize(512, 512, FILTER)),
+        );
     Ok(Exported {
         zip,
         folder,
@@ -212,6 +218,11 @@ fn png_bytes(image: &DynamicImage) -> Vec<u8> {
         .write_to(&mut out, ImageFormat::Png)
         .expect("a PNG in memory can always be written");
     out.into_inner()
+}
+
+/// Writes a file of the game's folder; never through a link, which may lead anywhere.
+fn write_here(path: &Path, bytes: &[u8]) -> bool {
+    !path.is_symlink() && fs::write(path, bytes).is_ok()
 }
 
 /// Eight hexadecimal digits nobody else has. (`RandomState` is seeded by the system.)

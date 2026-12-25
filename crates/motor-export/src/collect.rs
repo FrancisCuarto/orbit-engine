@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use motor_core::assets::asset_refs;
 use motor_core::project::{scene_name_for, DirSource, SceneSource};
@@ -12,6 +12,7 @@ use motor_core::{
     PROJECT_FILE,
 };
 
+use crate::bundle::works_on_windows;
 use crate::clean::clean;
 use crate::ExportError;
 
@@ -28,8 +29,9 @@ pub fn game_files(
     info: &ExportInfo,
 ) -> Result<BTreeMap<String, Vec<u8>>, ExportError> {
     let dir = folder_of(game);
+    fs::read(game).map_err(|e| cannot_read(game, e))?;
     let source = DirSource::open(dir).map_err(ExportError::BrokenProject)?;
-    let names = file_names(dir);
+    let names = file_names(dir)?;
     let (project, scenes) = match source.project() {
         Some(project) => {
             for file in names.iter().filter(|n| n.ends_with(".dsl")) {
@@ -79,37 +81,69 @@ pub fn game_files(
         if !names.contains(&file) {
             return Err(missing(file, "the game".into(), &names));
         }
-        let text = without_comments(&read_text(&dir.join(&file))?);
+        let text = without_comments(&read_text(&inside(dir, &file)?)?);
         for asset in asset_refs(&text) {
             used.entry(asset).or_insert_with(|| file.clone());
         }
         files.insert(file, text.into_bytes());
     }
     for (asset, used_in) in used {
-        let bytes = read_asset(&dir.join("assets"), &asset, used_in)?;
+        let bytes = read_asset(dir, &asset, used_in)?;
         files.insert(format!("assets/{asset}"), clean(&asset, bytes));
     }
     files.insert(PROJECT_FILE.into(), serialize_project(&project).into());
     files.insert(EXPORT_FILE.into(), serialize_export_info(info).into());
 
     let mut seen: BTreeMap<String, &String> = BTreeMap::new();
-    for file in files.keys() {
-        if let Some(other) = seen.insert(file.to_lowercase(), file) {
-            return Err(ExportError::SameName(other.clone(), file.clone()));
+    let paths: BTreeSet<String> = files.keys().flat_map(|file| with_folders(file)).collect();
+    for path in &paths {
+        if !path.split('/').all(works_on_windows) {
+            return Err(ExportError::BadFileName(path.clone()));
+        }
+        if let Some(other) = seen.insert(path.to_lowercase(), path) {
+            return Err(ExportError::SameName(other.clone(), path.clone()));
         }
     }
     Ok(files)
 }
 
+/// `a/b/c.png` -> `a`, `a/b`, `a/b/c.png`.
+fn with_folders(file: &str) -> impl Iterator<Item = String> + '_ {
+    let folders = file.match_indices('/').map(|(at, _)| &file[..at]);
+    folders.chain([file]).map(String::from)
+}
+
+fn cannot_read(path: &Path, e: std::io::Error) -> ExportError {
+    ExportError::CannotRead {
+        path: path.to_path_buf(),
+        msg: e.to_string(),
+    }
+}
+
+/// The real place of a file of the game. A link that leads out of its folder would publish
+/// something private of whoever exports.
+fn inside(dir: &Path, file: &str) -> Result<PathBuf, ExportError> {
+    let path = dir.join(file);
+    let real = path.canonicalize().map_err(|e| cannot_read(&path, e))?;
+    let root = dir.canonicalize().map_err(|e| cannot_read(dir, e))?;
+    if real.starts_with(root) {
+        Ok(real)
+    } else {
+        Err(ExportError::Outside(file.to_string()))
+    }
+}
+
 /// The names in a folder exactly as they are: Windows and macOS open `A.png` as `a.png`, but the
 /// exported game may run on Linux.
-fn file_names(dir: &Path) -> BTreeSet<String> {
-    fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|entry| entry.file_name().into_string().ok())
-        .collect()
+fn file_names(dir: &Path) -> Result<BTreeSet<String>, ExportError> {
+    match fs::read_dir(dir) {
+        Ok(entries) => Ok(entries
+            .flatten()
+            .filter_map(|entry| entry.file_name().into_string().ok())
+            .collect()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(BTreeSet::new()),
+        Err(e) => Err(cannot_read(dir, e)),
+    }
 }
 
 fn load(source: &DirSource, scene: &str) -> Result<World, ExportError> {
@@ -151,10 +185,7 @@ fn reachable(
 }
 
 fn read_text(path: &Path) -> Result<String, ExportError> {
-    fs::read_to_string(path).map_err(|e| ExportError::CannotRead {
-        path: path.to_path_buf(),
-        msg: e.to_string(),
-    })
+    fs::read_to_string(path).map_err(|e| cannot_read(path, e))
 }
 
 /// The same scene without the comments of whoever wrote it. The rest of the text stays as it is.
@@ -177,10 +208,10 @@ fn missing(file: String, used_in: String, names: &BTreeSet<String>) -> ExportErr
     }
 }
 
-fn read_asset(assets: &Path, asset: &str, used_in: String) -> Result<Vec<u8>, ExportError> {
-    let mut path = assets.to_path_buf();
+fn read_asset(dir: &Path, asset: &str, used_in: String) -> Result<Vec<u8>, ExportError> {
+    let mut path = dir.join("assets");
     for part in asset.split('/') {
-        let names = file_names(&path);
+        let names = file_names(&path)?;
         if !names.contains(part) {
             return Err(match missing(part.into(), used_in, &names) {
                 ExportError::MissingFile { used_in, .. } => ExportError::MissingFile {
@@ -192,8 +223,6 @@ fn read_asset(assets: &Path, asset: &str, used_in: String) -> Result<Vec<u8>, Ex
         }
         path.push(part);
     }
-    fs::read(&path).map_err(|e| ExportError::CannotRead {
-        path,
-        msg: e.to_string(),
-    })
+    let path = inside(dir, &format!("assets/{asset}"))?;
+    fs::read(&path).map_err(|e| cannot_read(&path, e))
 }

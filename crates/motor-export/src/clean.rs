@@ -34,6 +34,10 @@ fn png(bytes: &[u8]) -> Option<Vec<u8>> {
         ) {
             out.extend_from_slice(chunk);
         }
+        // Anything after the end is not the picture.
+        if &chunk[4..8] == b"IEND" {
+            break;
+        }
         rest = next;
     }
     Some(out)
@@ -151,7 +155,8 @@ mod tests {
 
     #[test]
     fn png_keeps_the_picture_and_loses_the_texts() {
-        let dirty = png_with_secret();
+        let mut dirty = png_with_secret();
+        dirty.extend_from_slice(b"\0after the end");
         assert!(has_secret(&dirty));
         let cleaned = clean("a.PNG", dirty);
         assert!(!has_secret(&cleaned));
@@ -178,15 +183,16 @@ mod tests {
     #[test]
     fn glb_loses_extras_names_and_the_texts_of_its_images() {
         let mut picture = png_with_secret();
-        let real = picture.len();
-        picture.resize(real.next_multiple_of(4), 0);
+        // Some programs count the padding as part of the picture.
+        picture.resize(picture.len().next_multiple_of(4) + 4, 0);
         let secret = String::from_utf8_lossy(SECRET);
         let mut json = format!(
             r#"{{"asset":{{"version":"2.0","copyright":"Ana"}},"extras":{{"f":"{secret}"}},
             "images":[{{"name":"{secret}","bufferView":0}}],
-            "bufferViews":[{{"buffer":0,"byteLength":{real}}}],
+            "bufferViews":[{{"buffer":0,"byteLength":{}}}],
             "nodes":[{{"name":"casa","extras":"{secret}"}}],
             "buffers":[{{"byteLength":{}}}]}}"#,
+            picture.len(),
             picture.len()
         )
         .into_bytes();

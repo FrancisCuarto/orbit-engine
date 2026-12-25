@@ -205,6 +205,26 @@ fn says_what_is_wrong_and_leaves_nothing() {
         fs::rename(assets.join("heroe.png"), assets.join("Heroe.png")).unwrap();
     });
     assert!(matches!(error, OtherCase { found, .. } if found == "Heroe.png"));
+    let error = fails("sin-assets", &|c| {
+        fs::remove_dir_all(c.game.join("assets")).unwrap();
+    });
+    assert!(matches!(error, MissingFile { .. }), "{error}");
+    // Windows itself can't create this one.
+    if cfg!(unix) {
+        let error = fails("reservado", &|c| {
+            c.put("aux.dsl", "scene aux\n");
+        });
+        assert_eq!(error, BadFileName("aux.dsl".into()));
+    }
+    let error = fails("carpetas", &|c| {
+        for folder in ["arte", "Arte"] {
+            let _ = fs::create_dir(c.game.join("assets").join(folder));
+        }
+        // On Windows and macOS both are the same folder: nothing to tell apart.
+        c.png("assets/arte/a.png").png("assets/Arte/b.png");
+        c.put("b.dsl", "scene b mode=2d\ne x @rect(1,1) at(0,0) img(arte/a.png)\ne y @rect(1,1) at(0,0) img(Arte/b.png)\n");
+    });
+    assert!(matches!(error, SameName(..) | OtherCase { .. }), "{error}");
     let error = fails("rota", &|c| {
         c.put("b.dsl", "scene b\nnada\n");
     });
@@ -268,6 +288,55 @@ fn the_icon_has_to_be_a_png_and_is_remembered() {
     let (_, remembered) = suggested(&request.game);
     let square = image::open(remembered.unwrap()).unwrap();
     assert_eq!((square.width(), square.height()), (512, 512));
+}
+
+#[test]
+fn a_game_file_that_is_not_there_is_said() {
+    let case = full_game("errata");
+    let mut request = case.request(Target::Linux);
+    request.game = case.game.join("errata.dsl");
+    let error = export(&request).unwrap_err();
+    assert!(matches!(error, ExportError::CannotRead { .. }), "{error}");
+}
+
+#[cfg(unix)]
+#[test]
+fn links_never_take_out_what_is_outside_the_game() {
+    use std::os::unix::fs::symlink;
+    let case = full_game("enlaces");
+    let private = case.game.with_file_name("privado");
+    fs::create_dir_all(&private).unwrap();
+    fs::write(private.join("clave.png"), "clave privada").unwrap();
+    fs::write(private.join("b.dsl"), "scene b mode=2d\n").unwrap();
+    let outside = |file: &str| {
+        let error = export(&case.request(Target::Linux)).unwrap_err();
+        assert_eq!(error, ExportError::Outside(file.into()));
+    };
+
+    let (scene, asset) = (case.game.join("b.dsl"), case.game.join("assets/on.png"));
+    fs::remove_file(&scene).unwrap();
+    symlink(private.join("b.dsl"), &scene).unwrap();
+    outside("b.dsl");
+    fs::remove_file(&scene).unwrap();
+    case.put(
+        "b.dsl",
+        "scene b mode=2d\ne x @rect(1,1) at(0,0) img(d/clave.png)\n",
+    );
+    symlink(&private, case.game.join("assets/d")).unwrap();
+    outside("assets/d/clave.png");
+    case.put("b.dsl", "scene b mode=2d\n");
+    fs::remove_file(&asset).unwrap();
+    symlink(private.join("clave.png"), &asset).unwrap();
+    outside("assets/on.png");
+
+    // A link to another file of the game is fine.
+    fs::remove_file(&asset).unwrap();
+    symlink(case.game.join("assets/heroe.png"), &asset).unwrap();
+    // Remembering the name never writes through a link.
+    symlink(private.join("nuevo"), case.game.join("exportar.orbit")).unwrap();
+    let done = export(&case.request(Target::Linux)).unwrap();
+    assert!(!done.remembered);
+    assert!(!private.join("nuevo").exists());
 }
 
 #[cfg(unix)]

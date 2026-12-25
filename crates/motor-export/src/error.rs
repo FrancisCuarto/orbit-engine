@@ -29,6 +29,10 @@ pub enum ExportError {
         "'{0}' and '{1}' differ only in capital letters: Windows and macOS would keep just one"
     )]
     SameName(String, String),
+    #[error("'{0}' is a link to something outside the game's folder: copy the real file there")]
+    Outside(String),
+    #[error("Windows does not accept the file name '{0}': rename it with letters, digits, _ or -")]
+    BadFileName(String),
     #[error("cannot use {} as the icon: it has to be a PNG image", .0.display())]
     BadIcon(PathBuf),
     #[error("this installation cannot export for {}: its player is missing", .0.name())]
@@ -43,6 +47,8 @@ pub enum ExportError {
     Exists(PathBuf),
     #[error("{} was not made by Orbit Engine, so it is not replaced: choose another name or folder", .0.display())]
     NotOurs(PathBuf),
+    #[error("the export failed and the earlier one could not go back to its place: it is in {}", .0.display())]
+    KeptAside(PathBuf),
     #[error("cannot replace {}: close the game if it is open ({msg})", .path.display())]
     InUse { path: PathBuf, msg: String },
 }

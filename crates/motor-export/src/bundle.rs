@@ -21,27 +21,31 @@ pub struct Entry {
 
 const README: &str = "LEEME - README.txt";
 
-/// The title as a file name that every system accepts.
-pub fn file_name(title: &str) -> String {
-    let name: String = title
-        .chars()
-        .filter(|c| !c.is_control() && !r#"<>:"/\|?*"#.contains(*c))
-        .take(60)
-        .collect();
-    let name = name.trim().trim_end_matches(['.', ' ']);
-    let stem = name
-        .split('.')
-        .next()
-        .unwrap_or_default()
-        .trim()
-        .to_uppercase();
+fn forbidden(c: char) -> bool {
+    c.is_control() || r#"<>:"/\|?*"#.contains(c)
+}
+
+/// Names that Windows keeps for devices, with any extension.
+fn reserved(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or_default();
+    let stem = stem.trim().to_uppercase();
     let numbered = |s: &str| {
         stem.strip_prefix(s)
             .is_some_and(|n| n.chars().count() == 1 && n != "0" && n.chars().all(char::is_numeric))
     };
-    let reserved =
-        ["CON", "PRN", "AUX", "NUL"].contains(&stem.as_str()) || numbered("COM") || numbered("LPT");
-    if name.is_empty() || name.starts_with('.') || reserved {
+    ["CON", "PRN", "AUX", "NUL"].contains(&stem.as_str()) || numbered("COM") || numbered("LPT")
+}
+
+/// Whether Windows, the strictest one, can have a file with this name.
+pub fn works_on_windows(name: &str) -> bool {
+    !name.contains(forbidden) && !name.ends_with(['.', ' ']) && !reserved(name)
+}
+
+/// The title as a file name that every system accepts.
+pub fn file_name(title: &str) -> String {
+    let name: String = title.chars().filter(|c| !forbidden(*c)).take(60).collect();
+    let name = name.trim().trim_end_matches(['.', ' ']);
+    if name.is_empty() || name.starts_with('.') || reserved(name) {
         format!("Juego {}", name.trim_start_matches('.'))
             .trim()
             .into()
@@ -233,35 +237,43 @@ pub fn write(
         msg: e.to_string(),
     };
     fs::create_dir_all(out).map_err(|e| cannot(out, e))?;
-    let aside = Aside(out.join(format!(".orbit-export-{}", std::process::id())));
-    fs::create_dir_all(&aside.0).map_err(|e| cannot(out, e))?;
+    let mut aside = Aside {
+        dir: out.join(format!(".orbit-export-{}", std::process::id())),
+        keep: false,
+    };
+    fs::create_dir_all(&aside.dir).map_err(|e| cannot(out, e))?;
 
-    let new_zip = aside.0.join("new.zip");
+    let new_zip = aside.dir.join("new.zip");
     write_zip(&new_zip, entries).map_err(|e| cannot(out, e))?;
     let mut ready = vec![(new_zip, zip.clone())];
     if let Some(folder) = &folder {
-        let new_folder = aside.0.join("new");
+        let new_folder = aside.dir.join("new");
         write_folder(&new_folder, entries).map_err(|e| cannot(out, e))?;
         ready.push((new_folder.join(&name), folder.clone()));
     }
-    put_in_place(&aside.0, &ready)?;
+    put_in_place(&mut aside, &ready)?;
     Ok((zip, folder))
 }
 
-/// A folder for the work in progress, gone whatever happens.
-struct Aside(PathBuf);
+/// A folder for the work in progress, gone when it ends unless `keep`.
+struct Aside {
+    dir: PathBuf,
+    keep: bool,
+}
 
 impl Drop for Aside {
     fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
+        if !self.keep {
+            let _ = fs::remove_dir_all(&self.dir);
+        }
     }
 }
 
 /// Moves each new file or folder to its place. If one fails, the old ones come back.
-fn put_in_place(aside: &Path, ready: &[(PathBuf, PathBuf)]) -> Result<(), ExportError> {
+fn put_in_place(aside: &mut Aside, ready: &[(PathBuf, PathBuf)]) -> Result<(), ExportError> {
     let mut undo: Vec<(PathBuf, Option<PathBuf>)> = Vec::new();
     let mut place = |i: usize, new: &Path, to: &Path| -> std::io::Result<()> {
-        let old = aside.join(format!("old{i}"));
+        let old = aside.dir.join(format!("old{i}"));
         let had = to.exists();
         if had {
             fs::rename(to, &old)?;
@@ -273,11 +285,15 @@ fn put_in_place(aside: &Path, ready: &[(PathBuf, PathBuf)]) -> Result<(), Export
         if let Err(e) = place(i, new, to) {
             for (to, old) in undo.iter().rev() {
                 if to.exists() {
-                    let _ = fs::rename(to, aside.join(format!("undone{i}")));
+                    let _ = fs::rename(to, aside.dir.join(format!("undone{i}")));
                 }
                 if let Some(old) = old {
-                    let _ = fs::rename(old, to);
+                    aside.keep |= fs::rename(old, to).is_err();
                 }
+            }
+            // It holds the only copy of what was there.
+            if aside.keep {
+                return Err(ExportError::KeptAside(aside.dir.clone()));
             }
             return Err(ExportError::InUse {
                 path: to.clone(),
@@ -347,6 +363,33 @@ fn made_by_orbit(path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_previous_export_that_cannot_go_back_is_kept() {
+        let root = std::env::temp_dir().join(format!("orbit-aside-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let (dir, to) = (root.join("aside"), root.join("Nova-Linux"));
+        for folder in [&dir.join("new"), &to] {
+            fs::create_dir_all(folder).unwrap();
+        }
+        fs::write(dir.join("new/a"), "new").unwrap();
+        fs::write(to.join("a"), "old").unwrap();
+        // The new folder cannot be moved away again, and the second file does not exist.
+        fs::create_dir_all(dir.join("undone1/x")).unwrap();
+        let ready = [
+            (dir.join("new"), to),
+            (dir.join("nothing"), root.join("Nova-Linux.zip")),
+        ];
+        let mut aside = Aside {
+            dir: dir.clone(),
+            keep: false,
+        };
+        let error = put_in_place(&mut aside, &ready).unwrap_err();
+        drop(aside);
+        assert_eq!(error, ExportError::KeptAside(dir.clone()));
+        assert_eq!(fs::read(dir.join("old0/a")).unwrap(), b"old");
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn titles_become_names_every_system_accepts() {
