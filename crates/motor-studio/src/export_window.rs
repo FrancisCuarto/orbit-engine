@@ -13,7 +13,9 @@ use crate::theme;
 #[derive(Debug, PartialEq)]
 pub enum ExportAction {
     /// Save the scene and then call [`ExportWindow::start`].
-    SaveAndExport,
+    SaveAndExport {
+        replace: bool,
+    },
     Close,
 }
 
@@ -36,6 +38,8 @@ pub struct ExportWindow {
     picking: Picking,
     running: Option<Receiver<Result<Exported, ExportError>>>,
     pub result: Option<Result<Exported, ExportError>>,
+    /// Something else that went wrong: saving the scene, or opening the game.
+    problem: Option<String>,
 }
 
 impl ExportWindow {
@@ -54,7 +58,14 @@ impl ExportWindow {
             picking: Picking::Icon,
             running: None,
             result: None,
+            problem: None,
         }
+    }
+
+    /// Nothing was exported because the scene could not be saved.
+    pub fn not_saved(&mut self, why: String) {
+        self.result = None;
+        self.problem = Some(why);
     }
 
     /// Exports off the UI thread; `ui` shows the result.
@@ -63,6 +74,7 @@ impl ExportWindow {
             return;
         }
         self.result = None;
+        self.problem = None;
         let request = Export {
             game: self.game.clone(),
             title: Some(self.title.clone()),
@@ -107,7 +119,13 @@ impl ExportWindow {
     }
 
     /// `unsaved`: the open scene has changes that are not in its file.
-    pub fn ui(&mut self, ctx: &egui::Context, unsaved: bool) -> Option<ExportAction> {
+    /// `busy`: why it can't be exported now, if the assistant is changing the scene.
+    pub fn ui(
+        &mut self,
+        ctx: &egui::Context,
+        unsaved: bool,
+        busy: Option<&str>,
+    ) -> Option<ExportAction> {
         self.poll();
         let mut action = None;
         egui::Window::new(t("Export game", "Exportar juego"))
@@ -132,6 +150,9 @@ impl ExportWindow {
                         ),
                     );
                 }
+                if let Some(why) = busy {
+                    ui.colored_label(theme::WARNING, why);
+                }
                 self.outcome(ui);
                 ui.horizontal(|ui| {
                     if self.running.is_some() {
@@ -145,12 +166,15 @@ impl ExportWindow {
                         (_, true) => t("Save and export", "Guardar y exportar"),
                         _ => t("Export", "Exportar"),
                     };
-                    let ready = self.target.is_available(&self.players)
+                    // With the folder dialog open, the folder is about to change.
+                    let ready = busy.is_none()
+                        && !self.picker.is_open()
+                        && self.target.is_available(&self.players)
                         && !self.title.trim().is_empty()
                         && !self.out.trim().is_empty();
                     if ui.add_enabled(ready, egui::Button::new(label)).clicked() {
                         if unsaved {
-                            action = Some(ExportAction::SaveAndExport);
+                            action = Some(ExportAction::SaveAndExport { replace: exists });
                         } else {
                             self.start(exists);
                         }
@@ -222,7 +246,10 @@ impl ExportWindow {
         }
     }
 
-    fn outcome(&self, ui: &mut egui::Ui) {
+    fn outcome(&mut self, ui: &mut egui::Ui) {
+        if let Some(problem) = &self.problem {
+            ui.colored_label(theme::DANGER, problem);
+        }
         match &self.result {
             Some(Ok(done)) => {
                 let file = done.zip.file_name().unwrap_or_default().to_string_lossy();
@@ -246,7 +273,12 @@ impl ExportWindow {
                 ui.horizontal(|ui| {
                     if let Some(program) = &done.program {
                         if ui.button(t("Try the game", "Probar el juego")).clicked() {
-                            run(program);
+                            self.problem = run(program).err().map(|err| {
+                                tf!(
+                                    "The game could not be opened from here. Open it from its folder. ({err})",
+                                    "No se pudo abrir el juego desde aquí. Ábrelo desde su carpeta. ({err})"
+                                )
+                            });
                         }
                     }
                     if ui
@@ -267,7 +299,7 @@ impl ExportWindow {
     }
 }
 
-fn run(program: &Path) {
+fn run(program: &Path) -> std::io::Result<()> {
     let mut command = if cfg!(target_os = "macos") {
         let mut open = std::process::Command::new("open");
         open.arg(program);
@@ -275,9 +307,7 @@ fn run(program: &Path) {
     } else {
         std::process::Command::new(program)
     };
-    if let Err(err) = command.spawn() {
-        eprintln!("could not open the game: {err}");
-    }
+    command.spawn().map(|_| ())
 }
 
 fn no_player(target: Target) -> String {
@@ -313,7 +343,7 @@ fn error_text(error: &ExportError) -> String {
             "El archivo del proyecto tiene un error: {msg}"
         ),
         NoStart(scene) => tf!(
-            "The game starts in the scene {scene}, which does not exist. Choose another start scene in \"The game's scenes\".",
+            "The game starts in the scene {scene}, which does not exist. Choose another start scene in \"Game scenes\".",
             "El juego empieza en la escena {scene}, que no existe. Elige otra escena de inicio en «Escenas del juego»."
         ),
         BadSceneName(file) => tf!(
@@ -338,11 +368,11 @@ fn error_text(error: &ExportError) -> String {
             used_in,
         } => tf!(
             "{used_in} uses {file}, but the file is called {found}. Use the same capital letters in both: on some computers they are different files.",
-            "{used_in} usa {file}, pero el archivo se llama {found}. Usa las mismas mayúsculas en los dos: en algunos ordenadores son archivos distintos."
+            "{used_in} usa {file}, pero el archivo se llama {found}. Usa las mismas mayúsculas en los dos: en algunas computadoras son archivos distintos."
         ),
         SameName(a, b) => tf!(
             "{a} and {b} differ only in capital letters. Rename one: on some computers they are the same file.",
-            "{a} y {b} solo se diferencian en las mayúsculas. Cambia el nombre de uno: en algunos ordenadores son el mismo archivo."
+            "{a} y {b} solo se diferencian en las mayúsculas. Cambia el nombre de uno: en algunas computadoras son el mismo archivo."
         ),
         Outside(file) => tf!(
             "{file} is a link to something outside the game's folder. Copy the real file there.",

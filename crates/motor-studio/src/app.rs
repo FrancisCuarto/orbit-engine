@@ -757,6 +757,7 @@ impl StudioState {
                 self.assets.set_dir(scene_assets_dir(Some(&path)));
                 self.scene_status = tf!("Loaded: {}", "Cargado: {}", path.display());
                 self.scene_path = Some(path);
+                self.export_window = None; // it was about the other game
                 self.refresh_folder();
                 self.assistant.new_conversation(&mut self.session);
                 true
@@ -1504,21 +1505,26 @@ impl StudioState {
 
     fn show_export_window(&mut self, ctx: &egui::Context) {
         let dirty = self.session.is_dirty();
+        let busy = self.assistant.is_busy().then(|| ASSISTANT_BUSY.get());
         let Some(window) = &mut self.export_window else {
             return;
         };
-        match window.ui(ctx, dirty) {
+        match window.ui(ctx, dirty, busy) {
             Some(ExportAction::Close) => self.export_window = None,
-            Some(ExportAction::SaveAndExport) => {
-                self.save();
-                // Only if the save went through; the status bar says why otherwise.
-                if !self.session.is_dirty() {
-                    if let Some(window) = &mut self.export_window {
-                        window.start(false);
-                    }
-                }
-            }
+            Some(ExportAction::SaveAndExport { replace }) => self.save_and_export(replace),
             None => {}
+        }
+    }
+
+    fn save_and_export(&mut self, replace: bool) {
+        self.save();
+        let Some(window) = &mut self.export_window else {
+            return;
+        };
+        if self.session.is_dirty() {
+            window.not_saved(self.scene_status.clone());
+        } else {
+            window.start(replace);
         }
     }
 
@@ -2644,14 +2650,24 @@ mod tests {
             std::fs::create_dir_all(players.join("linux")).unwrap();
             std::fs::write(players.join("linux").join(file), "x").unwrap();
         }
-        let mut state = StudioApp::new(Some(a)).state;
+        let mut state = StudioApp::new(Some(a.clone())).state;
+        state.open_export_window();
+        assert!(state.open_scene(a.clone()));
+        assert!(state.export_window.is_none(), "it was about the other game");
+
         state.session.apply("e nueva @rect(1,1) at(0,0)").unwrap();
         state.open_export_window();
         let window = state.export_window.as_mut().unwrap();
         window.for_tests(motor_export::Target::Linux, players);
-        state.save();
+        state.scene_path = Some(dir.clone()); // a folder: it can't be saved there
+        state.save_and_export(false);
+        assert!(state.session.is_dirty());
+        assert!(!dir.join("Juegos exportados").exists());
+
+        state.scene_path = Some(a.clone());
+        state.save_and_export(false);
         assert!(!state.session.is_dirty());
-        state.export_window.as_mut().unwrap().start(false);
+        assert!(std::fs::read_to_string(&a).unwrap().contains("nueva"));
         for _ in 0..500 {
             let window = state.export_window.as_mut().unwrap();
             window.poll();
