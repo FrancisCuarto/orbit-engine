@@ -19,7 +19,8 @@ const MAX_DEPTH: usize = 8;
 /// Coming back to the list sooner than this only checks the projects already in it.
 const SEARCH_AGAIN_AFTER: Duration = Duration::from_secs(600);
 /// Never games, wherever they are, and huge.
-const SKIP: [&str; 6] = [
+const SKIP: [&str; 7] = [
+    "Backups.backupdb",
     "node_modules",
     "target",
     "__pycache__",
@@ -27,8 +28,8 @@ const SKIP: [&str; 6] = [
     "site-packages",
     "lost+found",
 ];
-/// The system's own folders at the top of a disk (of this system or another one).
-const SYSTEM: [&str; 28] = [
+/// Windows' own folders at the top of a disk.
+const WINDOWS: [&str; 9] = [
     "$RECYCLE.BIN",
     "System Volume Information",
     "Windows",
@@ -38,10 +39,12 @@ const SYSTEM: [&str; 28] = [
     "PerfLogs",
     "Recovery",
     "MSOCache",
+];
+/// The same for a disk with Linux or macOS installed.
+const UNIX: [&str; 19] = [
     "System",
     "Library",
     "Applications",
-    "Backups.backupdb",
     "bin",
     "boot",
     "dev",
@@ -50,6 +53,7 @@ const SYSTEM: [&str; 28] = [
     "lib64",
     "nix",
     "opt",
+    "private",
     "proc",
     "run",
     "snap",
@@ -149,7 +153,7 @@ fn last_change(dir: &Path) -> u64 {
 }
 
 /// The one true path of a folder, without the `\\?\` that Windows puts before a drive.
-fn canonical(path: &Path) -> Option<PathBuf> {
+pub fn canonical(path: &Path) -> Option<PathBuf> {
     let real = std::fs::canonicalize(path).ok()?;
     let plain = real
         .to_str()
@@ -166,7 +170,13 @@ fn main_copy(dir: &Path) -> Option<PathBuf> {
     let text = std::fs::read_to_string(root.join(".git")).ok()?;
     let git_dir = canonical(&root.join(text.trim().strip_prefix("gitdir:")?.trim()))?;
     let worktrees = git_dir.parent().filter(|p| p.ends_with("worktrees"))?;
-    let repository = worktrees.parent()?.parent()?;
+    let shared = worktrees.parent()?;
+    // Without a main folder (a bare repository) the repository itself tells the copies apart.
+    let repository = if shared.ends_with(".git") {
+        shared.parent()?
+    } else {
+        shared
+    };
     Some(repository.join(dir.strip_prefix(root).ok()?))
 }
 
@@ -186,6 +196,8 @@ struct Saved {
 pub struct Projects {
     file: Option<PathBuf>,
     saved: Saved,
+    /// The last change could not be written: what is in memory is newer than the file.
+    unsaved: bool,
     last_search: Option<Instant>,
 }
 
@@ -202,6 +214,7 @@ impl Projects {
         Self {
             saved: file.as_deref().and_then(load).unwrap_or_default(),
             file,
+            unsaved: false,
             last_search: None,
         }
     }
@@ -209,12 +222,15 @@ impl Projects {
     /// Changes the list and saves it. It is read again first, so two open Studios don't undo
     /// each other's changes.
     fn change(&mut self, f: impl FnOnce(&mut Saved)) {
-        let before = self.file.as_deref().and_then(load);
+        let file = self.file.as_deref().filter(|_| !self.unsaved);
+        let before = file.and_then(load);
         let mut saved = before.clone().unwrap_or_else(|| self.saved.clone());
         f(&mut saved);
         if before.as_ref() != Some(&saved) {
             if let Some(file) = &self.file {
-                if let Err(err) = save(file, &saved) {
+                let result = save(file, &saved);
+                self.unsaved = result.is_err();
+                if let Err(err) = result {
                     eprintln!("could not save the list of projects: {err}");
                 }
             }
@@ -312,10 +328,12 @@ impl Projects {
             .last_search
             .is_some_and(|t| t.elapsed() < SEARCH_AGAIN_AFTER);
         if cfg!(test) || (recent && !force) {
-            return Search::start(known, Places::default);
+            return Search::start(known, false, Places::default);
         }
         let (folders, everywhere) = (self.saved.folders.clone(), self.saved.everywhere);
-        Search::start(known, move || Places::of_this_computer(folders, everywhere))
+        Search::start(known, true, move || {
+            Places::of_this_computer(folders, everywhere)
+        })
     }
 
     /// Takes in what the search found so far. Returns whether the search is still running.
@@ -342,7 +360,7 @@ impl Projects {
                 }
             });
         }
-        if !running {
+        if !running && search.full {
             self.last_search = Some(Instant::now());
         }
         running
@@ -390,10 +408,16 @@ enum Found {
 pub struct Search {
     found: Receiver<Found>,
     stop: Arc<AtomicBool>,
+    /// It also looks for new projects, not only at the known ones.
+    full: bool,
 }
 
 impl Search {
-    fn start(known: Vec<PathBuf>, places: impl FnOnce() -> Places + Send + 'static) -> Self {
+    fn start(
+        known: Vec<PathBuf>,
+        full: bool,
+        places: impl FnOnce() -> Places + Send + 'static,
+    ) -> Self {
         let (tx, found) = mpsc::channel();
         let stop = Arc::new(AtomicBool::new(false));
         let stopped = stop.clone();
@@ -416,7 +440,7 @@ impl Search {
                 }
             });
         });
-        Self { found, stop }
+        Self { found, stop, full }
     }
 }
 
@@ -516,15 +540,22 @@ impl Places {
             if !local {
                 places.skip.insert(path);
             } else if !ask_first && is_the_persons(&path) {
-                places
-                    .skip
-                    .extend(SYSTEM.iter().map(|name| path.join(name)));
+                places.skip.extend(system_folders(&path));
                 places.roots.push(path);
             }
         }
         places.roots.extend(folders);
         places
     }
+}
+
+/// The folders of `disk` that belong to a system. Names such as `dev` are only the system's when
+/// there is one: on any other disk they are the person's.
+fn system_folders(disk: &Path) -> Vec<PathBuf> {
+    let has_unix = disk.join("etc").is_dir() && disk.join("usr").is_dir();
+    let unix = if has_unix { &UNIX[..] } else { &[] };
+    let names = WINDOWS.iter().chain(unix);
+    names.map(|name| disk.join(name)).collect()
 }
 
 /// Whether a mounted disk is one the person sees as theirs.
@@ -637,7 +668,7 @@ mod tests {
     fn search(projects: &mut Projects, root: &Path) {
         let known = projects.saved.projects.iter().map(|e| e.path.clone());
         let roots = vec![root.to_path_buf()];
-        let search = Search::start(known.collect(), move || Places {
+        let search = Search::start(known.collect(), true, move || Places {
             roots,
             skip: HashSet::new(),
         });
@@ -746,6 +777,53 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_called_dev_is_the_systems_only_next_to_a_system() {
+        let disk = temp("system");
+        let dev = disk.join("dev");
+        assert!(!system_folders(&disk).contains(&dev));
+        assert!(system_folders(&disk).contains(&disk.join("Program Files")));
+        std::fs::create_dir_all(disk.join("etc")).unwrap();
+        std::fs::create_dir_all(disk.join("usr")).unwrap();
+        assert!(system_folders(&disk).contains(&dev));
+        std::fs::remove_dir_all(&disk).unwrap();
+    }
+
+    #[test]
+    fn a_list_that_cannot_be_written_still_works_until_closing() {
+        let root = temp("readonly");
+        game(&root.join("a"), "A");
+        game(&root.join("b"), "B");
+        // A folder where the list should be: it can't be replaced.
+        let file = root.join("projects.json");
+        std::fs::create_dir_all(file.join("x")).unwrap();
+        let mut projects = Projects::open(Some(file.clone()));
+        projects.add_folder(&root.join("a"));
+        // Now there is an old list that can be read again.
+        std::fs::remove_dir_all(&file).unwrap();
+        std::fs::write(&file, "{}").unwrap();
+        projects.add_folder(&root.join("b"));
+        assert_eq!(sorted(&projects), ["A", "B"]);
+        assert_eq!(sorted(&Projects::open(Some(file))), ["A", "B"]);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn copies_of_two_bare_repositories_are_two_games() {
+        let root = temp("bare");
+        for name in ["a", "b"] {
+            let git_dir = root.join(format!("{name}.git/worktrees/w"));
+            std::fs::create_dir_all(&git_dir).unwrap();
+            game(&root.join(name).join("juego"), name);
+            let link = format!("gitdir: {}\n", git_dir.display());
+            std::fs::write(root.join(name).join(".git"), link).unwrap();
+        }
+        let mut projects = Projects::default();
+        search(&mut projects, &root);
+        assert_eq!(sorted(&projects), ["a", "b"]);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
     fn a_stopped_search_ends_at_once() {
         let root = temp("stop");
         for i in 0..50 {
@@ -764,7 +842,7 @@ mod tests {
         assert_eq!(found, 1);
 
         // Closing the list drops the search, which tells its thread to stop.
-        let search = Search::start(Vec::new(), Places::default);
+        let search = Search::start(Vec::new(), true, Places::default);
         let stop = search.stop.clone();
         drop(search);
         assert!(stop.load(Ordering::Relaxed));
@@ -924,7 +1002,9 @@ mod tests {
     fn real_search() {
         let start = Instant::now();
         let mut projects = Projects::default();
-        let search = Search::start(Vec::new(), || Places::of_this_computer(Vec::new(), true));
+        let search = Search::start(Vec::new(), true, || {
+            Places::of_this_computer(Vec::new(), true)
+        });
         let mut first = None;
         while projects.take(&search) {
             if first.is_none() && !projects.saved.projects.is_empty() {

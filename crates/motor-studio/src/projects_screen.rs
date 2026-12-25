@@ -9,7 +9,7 @@ use motor_core::{SceneMode, PROJECT_FILE};
 use crate::asset_library::FilePicker;
 use crate::i18n::{t, tf};
 use crate::project_panel::{create_scene, game_name};
-use crate::projects::{now, Entry, Projects, Search};
+use crate::projects::{canonical, now, Entry, Projects, Search};
 use crate::theme;
 
 /// What the screen asks Studio to do.
@@ -60,10 +60,12 @@ impl ProjectsScreen {
             new_game: None,
             picker: FilePicker::default(),
             picking: Picking::AddFolder,
-            examples: crate::workdir::examples().map(|dir| {
-                let scenes = example_scenes(&dir);
-                (dir, scenes)
-            }),
+            examples: crate::workdir::examples()
+                .and_then(|d| canonical(&d))
+                .map(|dir| {
+                    let scenes = example_scenes(&dir);
+                    (dir, scenes)
+                }),
             message: String::new(),
             first_frame: true,
         }
@@ -201,6 +203,9 @@ impl ProjectsScreen {
                         let resp = row_ui(ui, e, selected);
                         if to_list && selected {
                             resp.request_focus();
+                        }
+                        if resp.gained_focus() {
+                            resp.scroll_to_me(None);
                         }
                         if resp.clicked() || resp.gained_focus() {
                             self.selected = Some(e.path.clone());
@@ -597,7 +602,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("orbit-screen-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::canonicalize(&dir).unwrap()
+        canonical(&dir).unwrap()
     }
 
     #[test]
