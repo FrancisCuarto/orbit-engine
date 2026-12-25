@@ -344,6 +344,19 @@ fn error_text(error: &ExportError) -> String {
             "{a} and {b} differ only in capital letters. Rename one: on some computers they are the same file.",
             "{a} y {b} solo se diferencian en las mayúsculas. Cambia el nombre de uno: en algunos ordenadores son el mismo archivo."
         ),
+        Outside(file) => tf!(
+            "{file} is a link to something outside the game's folder. Copy the real file there.",
+            "{file} es un enlace a algo que está fuera de la carpeta del juego. Copia ahí el archivo de verdad."
+        ),
+        BadFileName(file) => tf!(
+            "Windows does not accept the name {file}. Rename it with letters, numbers, _ or -.",
+            "Windows no acepta el nombre {file}. Cámbialo usando letras, números, _ o -."
+        ),
+        KeptAside(path) => tf!(
+            "The game could not be exported, and the version you already had could not go back to its place. It is safe in {}.",
+            "No se pudo exportar el juego, y la versión que ya tenías no pudo volver a su sitio. Está a salvo en {}.",
+            path.display()
+        ),
         BadIcon(path) => tf!(
             "{} cannot be used as the icon. Choose a PNG image.",
             "{} no sirve como icono. Elige una imagen PNG.",
