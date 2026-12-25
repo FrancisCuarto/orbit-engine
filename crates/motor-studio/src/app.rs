@@ -31,6 +31,7 @@ use crate::assistant::panel::{ui_panel, PanelAction, PanelState};
 use crate::assistant::settings::{AssistantSettings, SystemKeys};
 use crate::edit::{reload_action, valid_selection, EditSession, ReloadAction};
 use crate::elements_tab::{import_into_library, ElementsAction, ElementsTab};
+use crate::export_window::{ExportAction, ExportWindow};
 use crate::intent_board::IntentBoard;
 use crate::theme;
 
@@ -115,6 +116,8 @@ pub struct StudioState {
     save_dialog: Option<String>,
     /// The "Abrir escena" window, when it is open.
     open_dialog: Option<OpenDialog>,
+    /// The "Exportar juego" window, when it is open.
+    export_window: Option<ExportWindow>,
     /// The scene file changed on disk while there were unsaved edits.
     reload_prompt: bool,
     /// The window was asked to close while there were unsaved edits.
@@ -264,6 +267,7 @@ impl StudioApp {
                 gamepads: Gamepads::default(),
                 save_dialog: None,
                 open_dialog: None,
+                export_window: None,
                 reload_prompt: false,
                 confirm_exit: false,
                 exit_requested: false,
@@ -753,6 +757,7 @@ impl StudioState {
                 self.assets.set_dir(scene_assets_dir(Some(&path)));
                 self.scene_status = tf!("Loaded: {}", "Cargado: {}", path.display());
                 self.scene_path = Some(path);
+                self.export_window = None; // it was about the other game
                 self.refresh_folder();
                 self.assistant.new_conversation(&mut self.session);
                 true
@@ -984,6 +989,7 @@ impl StudioState {
         self.save_window(ctx);
         self.pending_open_window(ctx);
         self.open_window(ctx);
+        self.show_export_window(ctx);
         self.exit_window(ctx);
     }
 
@@ -1127,6 +1133,20 @@ impl StudioState {
                     .clicked()
                 {
                     self.save();
+                }
+                if ui
+                    .add_enabled(
+                        idle,
+                        egui::Button::new(t("📦 Export game…", "📦 Exportar juego…")),
+                    )
+                    .on_hover_text(t(
+                        "Make a file that anyone can open and play",
+                        "Crear un archivo que cualquiera pueda abrir y jugar",
+                    ))
+                    .on_disabled_hover_text(ASSISTANT_BUSY.get())
+                    .clicked()
+                {
+                    self.open_export_window();
                 }
                 ui.separator();
 
@@ -1458,6 +1478,53 @@ impl StudioState {
             } else if self.open_scene(PathBuf::from(text)) {
                 self.open_dialog = None;
             }
+        }
+    }
+
+    fn open_export_window(&mut self) {
+        let Some(scene) = self.scene_path.clone() else {
+            self.scene_status = t(
+                "Save the scene first, then export the game",
+                "Guarda la escena primero y luego exporta el juego",
+            )
+            .to_string();
+            self.save();
+            return;
+        };
+        let dir = scene
+            .parent()
+            .filter(|dir| !dir.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        let project = dir.join(PROJECT_FILE);
+        let out = crate::workdir::work_dir()
+            .unwrap_or_else(|| dir.to_path_buf())
+            .join(t("Exported games", "Juegos exportados"));
+        let game = if project.is_file() { project } else { scene };
+        self.export_window = Some(ExportWindow::new(game, &out));
+    }
+
+    fn show_export_window(&mut self, ctx: &egui::Context) {
+        let dirty = self.session.is_dirty();
+        let busy = self.assistant.is_busy().then(|| ASSISTANT_BUSY.get());
+        let Some(window) = &mut self.export_window else {
+            return;
+        };
+        match window.ui(ctx, dirty, busy) {
+            Some(ExportAction::Close) => self.export_window = None,
+            Some(ExportAction::SaveAndExport { replace }) => self.save_and_export(replace),
+            None => {}
+        }
+    }
+
+    fn save_and_export(&mut self, replace: bool) {
+        self.save();
+        let Some(window) = &mut self.export_window else {
+            return;
+        };
+        if self.session.is_dirty() {
+            window.not_saved(self.scene_status.clone());
+        } else {
+            window.start(replace);
         }
     }
 
@@ -2520,6 +2587,7 @@ mod tests {
         theme::apply(&ctx);
         // Closed sections open too.
         ctx.memory_mut(|m| m.set_everything_is_visible(true));
+        state.open_export_window();
         for tab in Tab::ALL {
             state.tab = tab;
             let input = egui::RawInput {
@@ -2560,5 +2628,56 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn exporting_saves_first_and_makes_the_game() {
+        use std::time::Duration;
+        let dir = scene_dir("export");
+        let a = dir.join("a.dsl");
+        let mut state = StudioApp::new(None).state;
+        state.scene_path = None;
+        state.open_export_window();
+        assert!(state.export_window.is_none());
+        assert!(
+            state.save_dialog.is_some(),
+            "a scene without a file is saved first"
+        );
+
+        std::fs::write(&a, "scene a mode=2d\n").unwrap();
+        let players = dir.join("players");
+        for file in ["motor-player", "LICENSES.txt"] {
+            std::fs::create_dir_all(players.join("linux")).unwrap();
+            std::fs::write(players.join("linux").join(file), "x").unwrap();
+        }
+        let mut state = StudioApp::new(Some(a.clone())).state;
+        state.open_export_window();
+        assert!(state.open_scene(a.clone()));
+        assert!(state.export_window.is_none(), "it was about the other game");
+
+        state.session.apply("e nueva @rect(1,1) at(0,0)").unwrap();
+        state.open_export_window();
+        let window = state.export_window.as_mut().unwrap();
+        window.for_tests(motor_export::Target::Linux, players);
+        state.scene_path = Some(dir.clone()); // a folder: it can't be saved there
+        state.save_and_export(false);
+        assert!(state.session.is_dirty());
+        assert!(!dir.join("Juegos exportados").exists());
+
+        state.scene_path = Some(a.clone());
+        state.save_and_export(false);
+        assert!(!state.session.is_dirty());
+        assert!(std::fs::read_to_string(&a).unwrap().contains("nueva"));
+        for _ in 0..500 {
+            let window = state.export_window.as_mut().unwrap();
+            window.poll();
+            if let Some(result) = &window.result {
+                let done = result.as_ref().unwrap();
+                assert_eq!(done.zip, dir.join("Juegos exportados").join("a-Linux.zip"));
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        panic!("the export never ended");
     }
 }

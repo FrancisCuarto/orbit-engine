@@ -318,6 +318,35 @@ Studio está abierto:
 Recargar borra el historial de deshacer, porque la escena del archivo pasa a ser el nuevo
 punto de partida.
 
+## Exportar el juego
+
+**📦 Exportar juego…**, en la barra de arriba, crea un archivo que cualquiera puede abrir y jugar sin
+tener Orbit Engine, ni internet, ni una cuenta.
+
+1. Escribe el **Nombre** del juego y, si quieres, elige un **Icono** (una imagen PNG, mejor cuadrada).
+2. Elige el **Sistema** de quien va a jugar: Windows, macOS o Linux. Puedes exportar para los tres desde
+   cualquiera de ellos; expórtalo una vez para cada uno.
+3. Elige la **Carpeta**. Studio propone `Juegos exportados`, dentro de tu carpeta **Orbit Engine**.
+4. Pulsa **Exportar**. Si hay cambios sin guardar, el botón dice **Guardar y exportar**.
+
+El resultado es un `.zip`, por ejemplo `Mi juego-Windows.zip`: envía ese archivo. Si exportas para tu
+propio sistema, al lado queda también el juego descomprimido y puedes pulsar **Probar el juego**.
+
+- **Qué lleva:** todas las escenas de tu juego y solo las imágenes y modelos que usan. **Nunca** lleva
+  tus claves, tus notas para la IA, tus ideas ni las rutas de tu computadora.
+- **Se juega como en Play:** mismas reglas, mismos controles y mando. **Esc** abre la pausa (continuar,
+  pantalla completa, empezar de nuevo y salir) y **F11** cambia a pantalla completa.
+- **Partidas guardadas:** quedan en la computadora de quien juega. Si exportas una versión nueva del
+  mismo juego, con el mismo nombre, las encuentra. Para eso Studio guarda `exportar.orbit` junto a tus
+  escenas: no lo borres.
+- **Si ya lo exportaste ahí**, Studio pregunta antes de reemplazarlo. Nunca toca archivos que no hizo él.
+- **La primera vez que se abre**, Windows y macOS avisan de que no conocen el juego, porque no está
+  firmado. El `.zip` trae un archivo `LEEME` que explica qué pulsar. En Windows con el *Control
+  inteligente de aplicaciones* activado, no se puede abrir.
+- En Linux el icono se ve en la ventana del juego, pero no en el archivo.
+
+Si falta una imagen o una escena, Studio dice cuál y dónde se usa, y no exporta un juego roto.
+
 ## Elementos e imágenes
 
 Un **elemento** es un tipo de cosa de tu juego: el héroe, un murciélago, una moneda. Lo

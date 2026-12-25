@@ -11,6 +11,7 @@ motor-render.workspace = true
 motor-agent.workspace = true
 motor-tools.workspace = true
 motor-player.workspace = true
+motor-export.workspace = true
 winit.workspace = true
 egui.workspace = true
 glam.workspace = true

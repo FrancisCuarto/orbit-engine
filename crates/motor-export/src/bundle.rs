@@ -54,6 +54,16 @@ pub fn file_name(title: &str) -> String {
     }
 }
 
+/// What the player opens with a double click.
+pub fn program_name(target: Target, info: &ExportInfo) -> String {
+    let name = file_name(&info.title);
+    match target {
+        Target::Windows => format!("{name}.exe"),
+        Target::Macos => format!("{name}.app"),
+        Target::Linux => format!("{name}.x86_64"),
+    }
+}
+
 pub fn entries(
     target: Target,
     players: &Path,
@@ -72,6 +82,7 @@ pub fn entries(
     let mut program = read(target.program())?;
     let licenses = read(target.licenses())?;
     let name = file_name(&info.title);
+    let opens = program_name(target, info);
 
     let mut entries = Vec::new();
     let mut add = |path: String, bytes: Vec<u8>, program: bool| {
@@ -95,7 +106,7 @@ pub fn entries(
         let list = macos::code_resources(&hashed);
         let plist = macos::info_plist(&info.title, &info.id, PROGRAM);
         macos::resign(&mut program, plist.as_bytes(), list.as_bytes()).map_err(broken)?;
-        let app = format!("{name}.app/Contents");
+        let app = format!("{opens}/Contents");
         add(format!("{app}/Info.plist"), plist.into(), false);
         add(format!("{app}/MacOS/{PROGRAM}"), program, true);
         add(
@@ -114,10 +125,10 @@ pub fn entries(
         add("LICENSES.txt".into(), licenses, false);
         if target == Target::Windows {
             let program = dress_exe(program, &info.title, icon).map_err(broken)?;
-            add(format!("{name}.exe"), program, true);
+            add(opens, program, true);
         } else {
             add("icon.png".into(), window_icon, false);
-            add(format!("{name}.x86_64"), program, true);
+            add(opens, program, true);
         }
     }
     Ok(entries)
