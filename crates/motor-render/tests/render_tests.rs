@@ -25,6 +25,7 @@ fn render_offscreen_png_3d_and_2d() {
         name: "scene3d".to_string(),
         mode: SceneMode::D3,
         bg: [0.1, 0.1, 0.15, 1.0],
+        ..Default::default()
     };
     world_3d.entities.push(make_entity(
         "box1",
@@ -53,6 +54,7 @@ fn render_offscreen_png_3d_and_2d() {
         name: "scene2d".to_string(),
         mode: SceneMode::D2,
         bg: [0.05, 0.08, 0.12, 1.0],
+        ..Default::default()
     };
     world_2d.entities.push(make_entity(
         "rect1",
