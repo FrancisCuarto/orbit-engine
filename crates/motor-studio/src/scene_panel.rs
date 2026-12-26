@@ -6,9 +6,9 @@ use std::path::Path;
 use egui::RichText;
 use glam::Vec3;
 use motor_core::{has_overrides, Entity, Patrol, Shape};
+use motor_player::Pressed;
 
 use crate::asset_library::AssetInfo;
-use crate::controls::Pressed;
 use crate::edit::EditSession;
 use crate::i18n::{t, tf};
 use crate::patches::{

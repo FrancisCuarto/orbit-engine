@@ -1,0 +1,207 @@
+name: Exported games
+
+# Exports real games on each system for the three, and plays them on computers without Orbit
+# Engine. Only when something that can change them does: macOS machines are scarce.
+on:
+  pull_request:
+    branches: [main, stage, develop]
+    paths:
+      - .github/workflows/export.yml
+      - packaging/**
+      - Cargo.lock
+      - crates/motor-export/**
+      - crates/motor-player/**
+      - crates/motor-render/**
+      - crates/motor-tools/src/exec.rs
+      - crates/motor-cli/src/main.rs
+      - crates/motor-core/src/assets.rs
+      - crates/motor-core/src/export_info.rs
+      - crates/motor-core/src/project.rs
+      - crates/motor-core/src/save.rs
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  players:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target_name: linux
+            ext: ""
+          - os: windows-latest
+            target_name: windows
+            ext: ".exe"
+          - os: macos-latest
+            target_name: macos
+            ext: ""
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install Linux system dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libudev-dev
+      - name: Build
+        run: cargo build --release -p motor-cli -p motor-player
+
+      - name: Prepare the player of exported games
+        shell: bash
+        run: |
+          case "${{ matrix.target_name }}" in
+            linux*) system=linux target=x86_64-unknown-linux-gnu ;;
+            windows*) system=windows target=x86_64-pc-windows-msvc ;;
+            macos*) system=macos target=aarch64-apple-darwin ;;
+          esac
+          packaging/player.sh $system $target "target/release/motor-player${{ matrix.ext }}" players
+          tar cf "player-$system.tar" players
+          cp "target/release/motor-cli${{ matrix.ext }}" "motor-cli-$system${{ matrix.ext }}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: player-${{ matrix.target_name }}
+          path: |
+            player-*.tar
+            motor-cli-*
+
+  # Each system exports the same two games for the three systems...
+  export:
+    needs: players
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: built
+          merge-multiple: true
+      - name: Export Nova and the minigame
+        run: |
+          case "$RUNNER_OS" in
+            Linux) cli=built/motor-cli-linux ;;
+            Windows) cli=built/motor-cli-windows.exe ;;
+            macOS) cli=built/motor-cli-macos ;;
+          esac
+          chmod +x "$cli"
+          for player in built/player-*.tar; do tar xf "$player"; done
+          export ORBIT_PLAYERS_DIR="$PWD/players"
+          mkdir -p exported
+          for target in windows macos linux; do
+            "$cli" export examples/nova/proyecto.orbit --target $target --out exported
+            "$cli" export examples/minigame.dsl --target $target --out exported
+          done
+          "$cli" run examples/nova/proyecto.orbit --ticks 900 --inputs "0-900:right,60-70:jump,300-310:jump" >exported/Nova.txt
+          "$cli" run examples/minigame.dsl --ticks 600 --inputs "0-500:right,60-70:jump" >exported/minigame.txt
+          grep level1 exported/Nova.txt
+          ls -l exported
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exported-from-${{ runner.os }}
+          path: |
+            exported/*.zip
+            exported/*.txt
+
+  # ...and a clean computer, without the repository or Orbit Engine, plays the ones for it.
+  play-exported:
+    needs: export
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: exported-from-*
+      - name: Play without a window, like motor-cli run
+        run: |
+          for from in Linux Windows macOS; do
+            for game in Nova minigame; do
+              dir="play/$from"
+              mkdir -p "$dir"
+              if [ "$RUNNER_OS" = macOS ]; then
+                ditto -xk "exported-from-$from/$game-macOS.zip" "$dir"
+                app="$dir/$game/$game.app"
+                codesign --verify --deep --strict --verbose=2 "$app"
+                program="$app/Contents/MacOS/motor-player"
+              else
+                zip="exported-from-$from/$game-$RUNNER_OS.zip"
+                # Git Bash has no unzip.
+                if [ "$RUNNER_OS" = Windows ]; then 7z x "$zip" "-o$dir" >/dev/null; else unzip -q "$zip" -d "$dir"; fi
+                program=$(ls "$dir/$game/$game".{exe,x86_64} 2>/dev/null || true)
+              fi
+              case $game in
+                Nova) script=(--ticks 900 --inputs "0-900:right,60-70:jump,300-310:jump") ;;
+                minigame) script=(--ticks 600 --inputs "0-500:right,60-70:jump") ;;
+              esac
+              "$program" --headless "${script[@]}" >"$dir/$game.txt"
+              diff --strip-trailing-cr "exported-from-$from/$game.txt" "$dir/$game.txt"
+              echo "$game exported from $from: same as motor-cli run"
+            done
+          done
+      - name: Install a screen and a graphics driver
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb mesa-vulkan-drivers libxkbcommon-x11-0 imagemagick x11-apps x11-utils
+      - name: Open the window
+        run: |
+          case "$RUNNER_OS" in
+            Linux)
+              Xvfb :9 -screen 0 1280x720x24 & sleep 2
+              export DISPLAY=:9
+              play/macOS/Nova/Nova.x86_64 & game=$!
+              sleep 20
+              # Not the message of a game that can't start, which is a window too.
+              xwininfo -root -tree | grep '"Nova"'
+              xwd -root -silent | convert xwd:- window.png
+              kill $game ;;
+            macOS)
+              open --stderr errors.txt play/Windows/Nova/Nova.app
+              sleep 20
+              screencapture -x window.png || true
+              cat errors.txt
+              if grep -E "could not be used|damaged|missing" errors.txt; then exit 1; fi
+              pkill -f Nova.app/Contents/MacOS/motor-player ;;
+          esac
+      - name: Open the window (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $exe = (Resolve-Path play\Linux\Nova\Nova.exe).Path
+          $details = (Get-Item $exe).VersionInfo
+          if ($details.FileDescription -ne "Nova") { throw "the program says it is $($details.FileDescription)" }
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          [System.Drawing.Icon]::ExtractAssociatedIcon($exe).ToBitmap().Save("$pwd\icon.png")
+          $game = Start-Process $exe -PassThru
+          Start-Sleep 20
+          $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $image = New-Object System.Drawing.Bitmap $screen.Width, $screen.Height
+          [System.Drawing.Graphics]::FromImage($image).CopyFromScreen(0, 0, 0, 0, $image.Size)
+          $image.Save("$pwd\window.png")
+          if ($game.HasExited) { throw "the game closed with code $($game.ExitCode)" }
+          $game.Refresh()
+          if ($game.MainWindowTitle -ne "Nova") { throw "the window is '$($game.MainWindowTitle)'" }
+          Stop-Process $game
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: window-${{ runner.os }}
+          path: "*.png"
+          if-no-files-found: ignore

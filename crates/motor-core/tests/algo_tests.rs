@@ -2111,3 +2111,209 @@ mod curve2d {
         assert!(curve.tessellate_even_length(5, 20.0).len() > default_size + 5);
     }
 }
+
+// The first test is ported from tests/core/input/test_input_event.cpp. Godot has none for
+// `get_axis` and `get_vector`: the rest come from their documented behaviour.
+mod axis {
+    use super::*;
+    use glam::{vec2, Vec2};
+    use motor_core::algo::axis::*;
+
+    fn action(raw: f32) -> Action {
+        Action { raw, deadzone: 0.5 }
+    }
+
+    /// The vector of a stick at (x, y), each action with a deadzone of 0.5.
+    fn stick(x: f32, y: f32, deadzone: Option<f32>) -> Vec2 {
+        get_vector(action(-x), action(x), action(-y), action(y), deadzone)
+    }
+
+    #[test]
+    fn strength_grows_linearly_from_the_deadzone() {
+        check!(action(0.0).strength(), 0.0);
+        check!(action(0.8).strength(), 0.6);
+    }
+
+    #[test]
+    fn strength_at_the_limits() {
+        for (raw, deadzone, expected) in [
+            (0.49, 0.5, 0.0),
+            (0.5, 0.5, 0.0),
+            (1.0, 0.5, 1.0),
+            (1.2, 0.5, 1.0),
+            (-0.8, 0.5, 0.0),
+            (-0.8, 0.0, 0.0),
+            (0.3, 0.0, 0.3),
+            // A deadzone of 1 only leaves full travel.
+            (0.99, 1.0, 0.0),
+            (1.0, 1.0, 1.0),
+        ] {
+            check!(Action { raw, deadzone }.strength(), expected);
+        }
+    }
+
+    #[test]
+    fn axis_is_positive_minus_negative() {
+        check!(get_axis(action(0.0), action(1.0)), 1.0);
+        check!(get_axis(action(1.0), action(0.0)), -1.0);
+        check!(get_axis(action(1.0), action(1.0)), 0.0);
+        check!(get_axis(action(-0.8), action(0.8)), 0.6);
+    }
+
+    #[test]
+    fn vector_has_a_circular_deadzone() {
+        assert_eq!(stick(0.0, 0.0, Some(0.0)), Vec2::ZERO);
+        assert_eq!(stick(0.3, -0.4, None), Vec2::ZERO);
+        // Neither axis passes 0.5 alone, but the stick is 0.6 away from the centre.
+        let v = stick(0.36, -0.48, None);
+        assert!(v.abs_diff_eq(vec2(0.6, -0.8) * 0.2, 1e-6), "{v}");
+    }
+
+    #[test]
+    fn vector_is_at_most_one_long() {
+        let v = stick(1.0, 1.0, None);
+        assert!(v.abs_diff_eq(Vec2::ONE.normalize(), 1e-6), "{v}");
+        assert_eq!(stick(-1.0, 0.0, None), Vec2::NEG_X);
+    }
+
+    #[test]
+    fn vector_deadzone_is_the_average_unless_given() {
+        let with = |deadzone| Action { raw: 0.0, deadzone };
+        let right = Action {
+            raw: 0.6,
+            deadzone: 0.8,
+        };
+        let vector = |deadzone| get_vector(with(0.0), right, with(0.2), with(0.6), deadzone);
+        check!(vector(None).x, 1.0 / 3.0);
+        check!(vector(Some(0.2)).x, 0.5);
+        assert_eq!(vector(Some(0.6)), Vec2::ZERO);
+    }
+}
+
+/// Godot: tests/scene/test_control.cpp (anchoring, minimum size, grow direction). The presets have
+/// no Godot tests: they follow `set_anchors_preset`, `set_offsets_preset` and
+/// `set_grow_direction_preset`.
+mod anchors {
+    use super::approx;
+    use glam::{vec2, Vec2};
+    use motor_core::algo::anchors::{Layout, Preset};
+
+    const PARENT: Vec2 = Vec2::splat(2.0);
+
+    #[track_caller]
+    fn check_rect(layout: Layout, parent: Vec2, pos: Vec2, size: Vec2) {
+        let (p, s) = layout.rect(parent);
+        assert!(
+            approx(p.x, pos.x) && approx(p.y, pos.y) && approx(s.x, size.x) && approx(s.y, size.y),
+            "got {p} {s}, expected {pos} {size}"
+        );
+    }
+
+    #[test]
+    fn anchoring_without_offsets() {
+        let mut child = Layout {
+            anchor_max: vec2(0.75, 0.1),
+            ..Layout::default()
+        };
+        check_rect(child, PARENT, Vec2::ZERO, vec2(1.5, 0.2));
+        child.anchor_min = vec2(0.5, 0.01);
+        check_rect(child, PARENT, vec2(1.0, 0.02), vec2(0.5, 0.18));
+    }
+
+    #[test]
+    fn anchoring_with_offsets() {
+        let mut child = Layout {
+            offset_max: vec2(0.33, 0.2),
+            ..Layout::default()
+        };
+        check_rect(child, PARENT, Vec2::ZERO, vec2(0.33, 0.2));
+        child.offset_min = vec2(0.1, 0.05);
+        check_rect(child, PARENT, vec2(0.1, 0.05), vec2(0.23, 0.15));
+        child.anchor_max = vec2(0.5, 0.3);
+        child.anchor_min = vec2(0.2, 0.1);
+        check_rect(child, PARENT, vec2(0.5, 0.25), vec2(0.83, 0.55));
+        child.offset_max = vec2(-0.1, -0.01);
+        child.offset_min = vec2(-0.33, -0.16);
+        check_rect(child, PARENT, vec2(0.07, 0.04), vec2(0.83, 0.55));
+    }
+
+    #[test]
+    fn anchoring_is_preserved_when_the_parent_changes_size() {
+        let child = Layout {
+            offset_min: vec2(0.05, 0.1),
+            offset_max: vec2(-0.05, 0.1),
+            anchor_min: vec2(0.2, 0.55),
+            anchor_max: vec2(0.3, 0.85),
+            ..Layout::default()
+        };
+        check_rect(child, PARENT, vec2(0.45, 1.2), vec2(0.1, 0.6));
+        check_rect(child, vec2(4.0, 1.0), vec2(0.85, 0.65), vec2(0.3, 0.3));
+    }
+
+    #[test]
+    fn minimum_size_applies_to_each_axis() {
+        for (size, expected) in [
+            (vec2(0.0, 0.0), vec2(4.0, 2.0)),
+            (vec2(5.0, 4.0), vec2(5.0, 4.0)),
+            (vec2(1.0, 1.0), vec2(4.0, 2.0)),
+            (vec2(3.0, 3.0), vec2(4.0, 3.0)),
+            (vec2(10.0, 0.1), vec2(10.0, 2.0)),
+        ] {
+            let layout = Layout {
+                offset_max: size,
+                min_size: vec2(4.0, 2.0),
+                ..Layout::default()
+            };
+            check_rect(layout, PARENT, Vec2::ZERO, expected);
+        }
+    }
+
+    #[test]
+    fn grow_direction() {
+        for (grow, min_size, pos) in [
+            (vec2(1.0, 0.0), vec2(2.0, 2.0), vec2(-1.0, 0.0)),
+            (vec2(0.0, 1.0), vec2(4.0, 3.0), vec2(0.0, -2.0)),
+            (vec2(0.0, 0.0), vec2(5.0, 3.0), vec2(0.0, 0.0)),
+            (vec2(0.5, 0.0), vec2(2.0, 4.0), vec2(-0.5, 0.0)),
+            (vec2(0.0, 0.5), vec2(6.0, 3.0), vec2(0.0, -1.0)),
+        ] {
+            let layout = Layout {
+                offset_max: Vec2::ONE,
+                grow,
+                min_size,
+                ..Layout::default()
+            };
+            check_rect(layout, PARENT, pos, min_size);
+        }
+    }
+
+    /// A 20×10 box with margin 5 in a 100×60 parent; then the same one forced to be 200×100.
+    #[test]
+    fn presets_place_and_grow() {
+        use Preset::*;
+        for (preset, pos, size, grown) in [
+            (TopLeft, (5., 5.), (20., 10.), (5., 5.)),
+            (TopRight, (75., 5.), (20., 10.), (-105., 5.)),
+            (BottomLeft, (5., 45.), (20., 10.), (5., -45.)),
+            (BottomRight, (75., 45.), (20., 10.), (-105., -45.)),
+            (CenterLeft, (5., 25.), (20., 10.), (5., -20.)),
+            (CenterTop, (40., 5.), (20., 10.), (-50., 5.)),
+            (CenterRight, (75., 25.), (20., 10.), (-105., -20.)),
+            (CenterBottom, (40., 45.), (20., 10.), (-50., -45.)),
+            (Center, (40., 25.), (20., 10.), (-50., -20.)),
+            (LeftWide, (5., 5.), (20., 50.), (5., -20.)),
+            (TopWide, (5., 5.), (90., 10.), (-50., 5.)),
+            (RightWide, (75., 5.), (20., 50.), (-105., -20.)),
+            (BottomWide, (5., 45.), (90., 10.), (-50., -45.)),
+            (VCenterWide, (40., 5.), (20., 50.), (-50., -20.)),
+            (HCenterWide, (5., 25.), (90., 10.), (-50., -20.)),
+            (FullRect, (5., 5.), (90., 50.), (-50., -20.)),
+        ] {
+            let parent = vec2(100.0, 60.0);
+            let mut layout = Layout::preset(preset, vec2(20.0, 10.0), 5.0);
+            check_rect(layout, parent, pos.into(), size.into());
+            layout.min_size = vec2(200.0, 100.0);
+            check_rect(layout, parent, grown.into(), layout.min_size);
+        }
+    }
+}

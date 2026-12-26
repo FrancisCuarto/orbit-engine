@@ -2,26 +2,41 @@
 # Builds a universal (Apple Silicon + Intel) app and its .dmg. Runs only on a Mac.
 # Without signing variables the app is signed ad hoc and macOS warns the first time it opens.
 # To sign and notarize: MACOS_SIGN_IDENTITY, plus APPLE_ID, APPLE_TEAM_ID, APPLE_APP_PASSWORD.
+# "build.sh --player" only makes target/players/macos, which the other installers carry.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 export MACOSX_DEPLOYMENT_TARGET=11.0
 target_dir=${CARGO_TARGET_DIR:-target}
-for t in aarch64-apple-darwin x86_64-apple-darwin; do
-    rustup target add "$t"
-    cargo build --locked --release --target "$t" -p motor-cli -p motor-studio
-done
-
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+
+# universal <package>... builds each one for both processors and joins them in $work
+universal() {
+    for t in aarch64-apple-darwin x86_64-apple-darwin; do
+        rustup target add "$t"
+        cargo build --locked --release --target "$t" "${@/#/-p}"
+    done
+    for b in "$@"; do
+        lipo -create -output "$work/$b" \
+            "$target_dir/aarch64-apple-darwin/release/$b" "$target_dir/x86_64-apple-darwin/release/$b"
+    done
+}
+
+# LICENSES.txt is the last file of a finished player.
+if [ "${1:-}" = --player ] || [ ! -f target/players/macos/LICENSES.txt ]; then
+    rm -rf target/players/macos
+    universal motor-player
+    packaging/player.sh macos aarch64-apple-darwin "$work/motor-player" target/players
+fi
+if [ "${1:-}" = --player ]; then exit; fi
+
+universal motor-studio motor-cli
 app="$work/dmg/Orbit Engine Studio.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" dist
-for b in motor-studio motor-cli; do
-    lipo -create -output "$app/Contents/MacOS/$b" \
-        "$target_dir/aarch64-apple-darwin/release/$b" "$target_dir/x86_64-apple-darwin/release/$b"
-done
+mv "$work/motor-studio" "$work/motor-cli" "$app/Contents/MacOS/"
 packaging/stage.sh aarch64-apple-darwin "$work/files"
-cp -r "$work/files/"* "$app/Contents/Resources/"
+cp -RP "$work/files/"* "$app/Contents/Resources/"
 
 iconset=$work/orbit-engine.iconset
 mkdir "$iconset"

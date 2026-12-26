@@ -190,6 +190,14 @@ pub fn ui(ui: &mut egui::Ui) {
     );
     section(
         ui,
+        t("Exporting your game", "Exportar tu juego"),
+        &[
+            t("📦 Export game… makes a .zip for Windows, macOS or Linux. Whoever receives it plays without Orbit Engine.", "📦 Exportar juego… crea un .zip para Windows, macOS o Linux. Quien lo reciba juega sin Orbit Engine."),
+            t("It never carries your keys, notes for the AI or ideas.", "Nunca lleva tus claves, tus notas para la IA ni tus ideas."),
+        ],
+    );
+    section(
+        ui,
         t("AI assistant", "Asistente de IA"),
         &[
             t("In Agents, “Add connection” connects an AI with your own key (the service charges for its use) or one that runs on your computer.", "En Agentes, «Agregar conexión» conecta una IA con tu propia clave (el servicio cobra el uso) o una que corre en tu computadora."),
@@ -215,6 +223,7 @@ pub fn ui(ui: &mut egui::Ui) {
         });
 
     ui.add_space(8.0);
+    ui.label(crate::VERSION);
     ui.hyperlink_to(
         t("Full guide", "Guía completa"),
         t(

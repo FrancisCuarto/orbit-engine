@@ -9,11 +9,13 @@ use std::path::Path;
 use motor_core::assets::{list_assets as list_asset_files, AssetInfo, AssetKind};
 use motor_core::feedback::{INTENT_IR_FILE, PIN_FEEDBACK_FILE};
 use motor_core::logic::format_action;
-use motor_core::project::{check_project, simulate_game, DirSource, ProjectIssue, SceneSource};
+use motor_core::project::{
+    check_project, simulate_game, simulate_game_with_saves, DirSource, ProjectIssue, SceneSource,
+};
 use motor_core::{
-    check_script_actions, fmt_f32, get_entity_state, probe_spatial, serialize_dsl_filtered,
-    simulate_with_inputs, status_str, GameStatus, InputScript, RuleAction, SceneMode, SimEvent,
-    World,
+    check_script_actions, fmt_f32, get_entity_state, inspect_world_summary, probe_spatial,
+    serialize_dsl_filtered, simulate_with_inputs, status_str, GameStatus, InputScript, RuleAction,
+    SaveStore, SceneMode, SimEvent, World,
 };
 use serde_json::Value;
 
@@ -293,6 +295,24 @@ pub fn read_feedback(dir: &Path, clear: bool) -> Result<String, String> {
     } else {
         Ok(out.join("\n"))
     }
+}
+
+/// Plays `ticks` ticks of a game with scripted input and describes how it ends. `motor-cli run`
+/// and an exported game with `--headless` print exactly this, so they can be compared.
+pub fn play_script(
+    world: &mut World,
+    ticks: u32,
+    script: &InputScript,
+    src: &dyn SceneSource,
+    saves: &mut dyn SaveStore,
+) -> String {
+    let events = simulate_game_with_saves(world, ticks, DEFAULT_DT, script, src, saves);
+    format!(
+        "{}\n{}\n{}\n",
+        inspect_world_summary(world),
+        format_sim_summary(world, ticks, DEFAULT_DT, &events),
+        probe_spatial(world)
+    )
 }
 
 /// Formats a compact, deduplicated summary of simulation ticks and emitted events.

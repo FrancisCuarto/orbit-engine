@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Builds the Linux and Windows installers into dist/. Needs only Docker.
+# To export games for macOS too, they need target/players/macos, made on a Mac (macos/build.sh).
 # MEMORY and JOBS limit what the build uses (default: 6 GB, 4 jobs).
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -18,7 +19,11 @@ version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 out=$CARGO_TARGET_DIR
 linux=x86_64-unknown-linux-gnu windows=x86_64-pc-windows-gnu
 for target in $linux $windows; do
-    cargo build --locked --release --target $target -p motor-cli -p motor-studio
+    cargo build --locked --release --target $target -p motor-cli -p motor-studio -p motor-player
+done
+packaging/player.sh linux $linux "$out/$linux/release/motor-player" target/players
+packaging/player.sh windows $windows "$out/$windows/release/motor-player.exe" target/players
+for target in $linux $windows; do
     packaging/stage.sh $target "$out/files-$target"
 done
 packaging/linux/build.sh "$out/$linux/release" "$out/files-$linux" "$version" dist

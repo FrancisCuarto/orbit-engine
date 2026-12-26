@@ -64,6 +64,16 @@ fn mcp_set_keeps_all_eleven_tools() {
     assert!(find("capture_frame").input_schema["properties"]
         .get("out_path")
         .is_some());
+    assert!(find("capture_frame").input_schema["properties"]
+        .get("camera")
+        .is_some());
+    let assistant_cap = tool_defs(ToolSet::Assistant { images: true })
+        .into_iter()
+        .find(|d| d.name == "capture_frame")
+        .unwrap();
+    assert!(assistant_cap.input_schema["properties"]
+        .get("camera")
+        .is_some());
     assert!(find("get_feedback").input_schema["properties"]
         .get("clear")
         .is_some());

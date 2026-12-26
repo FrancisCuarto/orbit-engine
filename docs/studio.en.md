@@ -21,16 +21,61 @@ Download the installer for your system from
 
 The first time, Studio creates the **Orbit Engine** folder in your documents. It suggests saving your
 games there, and it puts the **Examples** there for you to change freely. To play the demo, press
-**Open…** and choose `Examples/nova/title.dsl`. Uninstalling Orbit Engine does not delete that
+**Nova (nova)** among the examples in the list of [projects](#projects). Uninstalling Orbit Engine does not delete that
 folder.
 
 If you build from source, open Studio with `cargo run -p motor-studio -- examples/minigame.dsl`.
-Without a file, Studio opens `scene.dsl` from the current folder or, if there is none, a demo scene.
+Without a file, Studio shows the list of [projects](#projects).
 
 ### Language
 
 Studio is in English and Spanish. The first time it follows your computer's language; change it
 whenever you like with the menu in the top bar. The example games are in Spanish.
+
+## Projects
+
+When Studio opens, you see the games on your computer. A project is a folder with a `proyecto.orbit`
+file. Each row shows the game's name, its folder and when it last changed. The ones you opened
+recently come first.
+
+- **Open a game:** double-click it, or select it and press **Open** or Enter. It opens in its start
+  scene.
+- **Search:** type part of the name or the folder. The down arrow takes you to the list.
+- **New project…** creates a folder with an empty first scene, in 2D or 3D.
+- **Open scene…** opens any `.dsl` file, even if it is not in a project.
+- **Add folder…** adds a project by hand. If the folder is not a project, Studio looks inside it, now
+  and the next times.
+- **Remove from the list** only hides it: it never deletes files. To see it again, use **Add folder…**
+  or open one of its scenes.
+- **Demo scene** opens a scene to try things in, without a file.
+- The **examples** that come with Studio are at the bottom.
+
+To come back from the editor, press **Projects** in the top bar. If you have unsaved changes, Studio
+asks first. If you open a `.dsl` file with a double click or from a terminal, Studio goes straight to
+that scene.
+
+### How Studio looks for projects
+
+Studio searches by itself, without slowing the window down, and remembers the list for the next time.
+**Search again** repeats it whenever you want.
+
+- It looks in your personal folder and the connected disks, up to 8 folders deep. If a game is deeper
+  than that, use **Add folder…**.
+- It only reads: it changes nothing, and nothing leaves your computer.
+- It does not enter hidden or system folders, network disks, links, or folders of generated files such
+  as `node_modules` or `target`. It does not list games that were already exported either.
+- On **macOS**, the system asks for permission to read the Desktop, Documents, Downloads and external
+  disks. That is why Studio only looks there if you press **Search in more places**.
+
+| If you see… | What it means |
+| --- | --- |
+| "The folder is not there" | The game was moved or deleted, or it is on a disk that is not connected. Connect the disk, or remove it from the list. |
+| "Its proyecto.orbit file is damaged" | Studio cannot tell which scene it starts in. Use **Open scene…** to open one of its scenes. |
+
+If you use git: a game that is in several copies of the same repository made with `git worktree` is
+listed only once, the one in the main folder. If it is only in the copies, the one that changed last is
+listed. A copy you opened or added by hand always has its own row. Separate clones count as different
+projects.
 
 ## The tabs
 
@@ -40,7 +85,7 @@ whenever you like with the menu in the top bar. The example games are in Spanish
 | **Elements** | Your game's characters and objects (hero, enemies, coins…) and their images. |
 | **Ideas** | A board to note what you want the game to have (characters, rules, style). |
 | **Agents** | Connect the AIs the assistant can use. |
-| **Help** | A summary of how Studio works and the list of shortcuts. |
+| **Help** | A summary of how Studio works, the list of shortcuts and the version you have. |
 
 The toolbar is at the top. The status bar at the bottom tells you whether you are **Editing** or
 **Playing**, the current moment of the game (tick), how many entities there are and the last message
@@ -299,6 +344,36 @@ An AI agent (or you, with a text editor) can change the `.dsl` file while Studio
 
 Reloading clears the undo history, because the scene in the file becomes the new starting point.
 
+## Export the game
+
+**📦 Export game…**, in the top bar, makes a file that anyone can open and play without Orbit Engine,
+the internet or an account.
+
+1. Write the game's **Name** and, if you like, choose an **Icon** (a PNG image, best if square).
+2. Choose the **System** of the person who will play: Windows, macOS or Linux. You can export for the
+   three from any of them; export once for each.
+3. Choose the **Folder**. Studio suggests `Exported games`, inside your **Orbit Engine** folder.
+4. Press **Export**. If there are unsaved changes, the button says **Save and export**.
+
+The result is a `.zip`, for example `My game-Windows.zip`: send that file. If you export for your own
+system, the extracted game is left next to it and you can press **Try the game**.
+
+- **What it carries:** every scene of your game and only the images and models they use. It **never**
+  carries your keys, your notes for the AI, your ideas or the paths of your computer.
+- **It plays like Play:** same rules, same controls and gamepad. **Esc** opens the pause menu (continue,
+  full screen, start again and quit) and **F11** switches to full screen.
+- **Saved games** stay on the player's computer. If you export a new version of the same game, with the
+  same name, it finds them. For that, Studio keeps `exportar.orbit` next to your scenes: do not delete it.
+- **If you already exported it there**, Studio asks before replacing it. It never touches files it did
+  not make.
+- **The first time it opens**, Windows and macOS warn that they do not know the game, because it is not
+  signed. The `.zip` has a `README` file that says what to press. On Windows with *Smart App Control*
+  turned on, it cannot be opened.
+- On Linux the icon shows in the game's window, but not on the file.
+
+If an image or a scene is missing, Studio says which one and where it is used, and does not export a
+broken game.
+
 ## Elements and images
 
 An **element** is a kind of thing in your game: the hero, a bat, a coin. You define it once (shape,
@@ -495,9 +570,16 @@ Studio tells you and the key only lasts while it is open.
 
 ### What is sent
 
-Your messages, the scene's text and captures of the view go to the provider you choose. Nothing else
-from your game leaves your computer. Claude Code and Codex also send what they always send, such as your
-account's details. Claude Code keeps its conversations on your computer, including those with Studio. With Ollama or LM Studio on your computer, nothing leaves it at all.
+The AI gets your messages and what it needs from your game: the scene's text, your notes and ideas,
+the names and folder of your images and models, test results and captures of the view (only if the AI
+can see images). Where they go depends on the connection:
+
+- **With your own account**: to Anthropic (Claude Code), OpenAI (Codex) or the company service your
+  program is set up with. The program also sends its maker its usual data, such as your account's
+  details. Claude Code keeps its conversations on your computer, including those with Studio.
+- **With a key or another service**: to the service you choose, together with your key if it has one.
+- **With a model that runs on your computer** (Ollama or LM Studio): nothing leaves it. Ollama also
+  offers models that run in the cloud: with those, what you send does go to the internet.
 
 ### Ask for changes
 

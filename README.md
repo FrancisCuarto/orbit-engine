@@ -109,7 +109,7 @@ Measured via `cargo run -p motor-core --example token_bench` (see full methodolo
 
 ## Architecture
 
-Orbit Engine is organized as a modular 6-crate Cargo workspace (internal crates keep the `motor-*` prefix):
+Orbit Engine is organized as a modular 8-crate Cargo workspace (internal crates keep the `motor-*` prefix):
 
 ```text
   AI Agent (Claude / GPT / Local) ──stdio MCP──▶ motor-cli ──┐
@@ -126,6 +126,8 @@ Orbit Engine is organized as a modular 6-crate Cargo workspace (internal crates 
 | **[`motor-tools`](crates/motor-tools)** | Shared AI tool definitions and execution layer used identically by both the MCP server and Studio's integrated assistant. |
 | **[`motor-agent`](crates/motor-agent)** | Headless multi-provider AI runtime (Anthropic + OpenAI-compatible APIs, and the person's own Claude Code or Codex), SSE streaming, retries, and tool-execution loop (no GPU/UI dependency). |
 | **[`motor-cli`](crates/motor-cli)** | Headless CLI runner (`motor-cli run`) with deterministic `--inputs` play-testing and `--saves <dir>` persistence, plus a native **MCP** server over `stdio` (`motor-cli mcp`). |
+| **[`motor-player`](crates/motor-player)** | What Studio's Play and exported games share: the fixed-step Play loop, follow camera, keyboard, mouse and gamepad input, on-screen display and window. Its program is the exported game. |
+| **[`motor-export`](crates/motor-export)** | Turns a project into a game that opens with a double click on Windows, macOS or Linux, from any of the three (`motor-cli export`). |
 | **[`motor-studio`](crates/motor-studio)** | Native desktop app (`winit 0.30` + `egui 0.31` + `wgpu 24`) with visual scene editing, reusable elements, Intent Board, viewport pinning, undo/redo, and `.dsl` hot-reload. |
 
 ---
@@ -200,8 +202,10 @@ A test without its variables returns early and says so.
 
 **Orbit Engine Studio** is a zero-WebView native editor designed for non-programmers (UI in English and Spanish; it follows your system and you can switch it in the top bar):
 
+- **Projects** — The list of games on this computer, shown when Studio opens without a file. It finds them by itself (read-only, local disks only, in the background) and remembers them.
 - **Scene** — Live 2D/3D viewport, entity list, inspector (transform, color, physics, patrol, tags), game rules written as sentences (touch, interact with E, timers, variables, health, go to another scene, save/load), scene variables, **Controls** (keys, mouse and gamepad buttons of each input action, plus your own actions for rules), the **scenes of the game** (levels, what carries over, autosave, **Play game** from the start scene), **Play / Pause / Step / Reset**, and viewport **Pin notes** (`pin_feedback.json`).
 - **Elements** — Define reusable game elements once with PNG sprites and horizontal sprite-sheet animations (`assets/`), preview animations live, and place linked copies that preserve per-instance overrides. Elements can be **shared by every scene of a game** (`use elementos.dsl`).
+- **Export game…** — Makes a `.zip` for Windows, macOS or Linux, from any of the three, that opens with a double click and needs nothing installed: only the scenes and assets the game uses, never keys, AI notes or ideas.
 - **Ideas** — Interactive pan/zoom **Intent Board** to organize entities, rules, and aesthetics as connected cards and export compact `intent.ir.txt` files for AI agents.
 - **Assistant** — A side panel where you ask an AI for changes. It works with the plan people already have, without keys, through their own installed Claude Code or Codex (preview); with an API key (Claude, ChatGPT, Gemini, OpenRouter or any OpenAI-compatible service); or with a local model (Ollama, LM Studio). It can only touch the open game, and each reply is one undo step.
 - **Agents** — Use your account (install, sign in, ready: one next step at a time), or add, test and remove other AI connections. Keys are kept in the system keychain, never in project or settings files.
@@ -293,7 +297,7 @@ Or add it to your project's `.mcp.json`:
 | `get_feedback(dir?, clear?)` | Read human viewport pins (`pin_feedback.json`) and Intent Board (`intent.ir.txt`) |
 | `list_assets(dir?)` | List PNG images (pixel size) and `.glb` models (meshes, size) inside the scene's `assets/` folder |
 | `make_model(name, code?, preview?)` | Build a 3D model with [Sculta](#3d-models) and save it as `assets/<name>.glb`; compact text report, image only on request |
-| `capture_frame(width?, height?, out_path?)` | On-demand offscreen render returning an inline PNG as MCP image content |
+| `capture_frame(width?, height?, camera?, out_path?)` | On-demand offscreen render returning an inline PNG as MCP image content |
 
 *Negotiates MCP protocol revisions `2025-11-25`, `2025-06-18`, `2025-03-26`, and `2024-11-05`.*
 

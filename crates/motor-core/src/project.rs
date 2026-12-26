@@ -443,6 +443,22 @@ pub fn after_tick(
     events
 }
 
+/// One tick of a running game with `input` held: the simulation and then [`after_tick`].
+/// Studio's Play, exported games and scripted runs all advance through here.
+pub fn game_tick(
+    world: &mut World,
+    input: InputState,
+    dt: f32,
+    src: &dyn SceneSource,
+    saves: &mut dyn SaveStore,
+) -> Vec<SimEvent> {
+    world.input = input;
+    step(world, dt);
+    let mut events = world.events.clone();
+    events.extend(after_tick(world, src, saves));
+    events
+}
+
 /// Like [`simulate_with_inputs`](crate::simulate_with_inputs), but runs [`after_tick`] after
 /// each tick using `src` and `saves`. The input script keeps counting from the start of the run.
 pub fn simulate_game_with_saves(
@@ -458,10 +474,7 @@ pub fn simulate_game_with_saves(
         if world.status != GameStatus::Playing {
             break;
         }
-        world.input = script.at(t);
-        step(world, dt);
-        all_events.extend(world.events.iter().cloned());
-        all_events.extend(after_tick(world, src, saves));
+        all_events.extend(game_tick(world, script.at(t), dt, src, saves));
     }
     world.input = InputState::default();
     all_events

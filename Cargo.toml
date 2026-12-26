@@ -5,12 +5,14 @@ members = [
     "crates/motor-render",
     "crates/motor-tools",
     "crates/motor-agent",
+    "crates/motor-player",
+    "crates/motor-export",
     "crates/motor-cli",
     "crates/motor-studio",
 ]
 
 [workspace.package]
-version = "0.3.0"
+version = "0.4.0"
 edition = "2021"
 license = "Apache-2.0"
 repository = "https://github.com/FrancisCuarto/orbit-engine"
@@ -20,6 +22,8 @@ motor-core = { path = "crates/motor-core" }
 motor-render = { path = "crates/motor-render" }
 motor-tools = { path = "crates/motor-tools" }
 motor-agent = { path = "crates/motor-agent" }
+motor-export = { path = "crates/motor-export" }
+motor-player = { path = "crates/motor-player" }
 
 wgpu = "24.0"
 winit = "0.30"

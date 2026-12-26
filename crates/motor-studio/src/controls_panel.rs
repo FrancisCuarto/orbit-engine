@@ -5,8 +5,9 @@
 use egui::RichText;
 use motor_core::logic::validate_var_name;
 use motor_core::{effective_bindings, is_builtin_action, RuleEvent, World};
+use motor_player::Pressed;
 
-use crate::controls::{action_label, key_label, Pressed};
+use crate::controls::{action_label, key_label};
 use crate::edit::EditSession;
 use crate::i18n::{t, tf};
 use crate::patches::set_input;

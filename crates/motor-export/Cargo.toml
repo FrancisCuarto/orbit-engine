@@ -1,0 +1,17 @@
+[package]
+name = "motor-export"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Turns an Orbit Engine project into a game that opens with a double click on Windows, macOS and Linux"
+
+[dependencies]
+motor-core.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+image.workspace = true
+base64 = "0.23"
+editpe = "0.2"
+sha2 = "0.11"
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
