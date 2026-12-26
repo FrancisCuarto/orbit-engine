@@ -424,6 +424,8 @@ on touch(:heroe :moneda) -> destroy(other), sound(moneda.wav vol=0.5)
 ```
 - **Files:** `.ogg` (Vorbis) or `.wav`, relative to `assets/`, with the path rules of `img(...)`
   (§3d). `vol` goes from `0` to `1` and is only written when it is not `1`.
+  A `.wav` holds plain samples (PCM of 8 to 32 bits, or 32-bit float); Opus and compressed `.wav`
+  files don't play.
 - **Music** belongs to the scene and repeats. In a patch, `scene music=<file>` replaces the file
   and the volume, `scene vol=<v>` changes only the volume (an error without music) and
   `scene music=none` removes it.
@@ -432,6 +434,8 @@ on touch(:heroe :moneda) -> destroy(other), sound(moneda.wav vol=0.5)
   `land=` (a `+dyn` body touches the ground after falling at 2 units/s or more, about 0.2 units)
   and `hurt=` (it really loses health, not while invulnerable), with one `vol=` for all. A new
   `sfx(...)` replaces the whole previous one; `-sfx` removes it. On a copy it is an override.
+- `simulate` lists what would be heard and ends with `; missing sounds: a.ogg` when a sound of the
+  scene is not in `assets/` or cannot be played.
 - The simulation only says what should be heard: with or without sounds, a game plays the same.
 
 ## 4. Atomic Patches (`apply_patch`)
@@ -462,10 +466,10 @@ The patch summary counts elements, variables, input actions and cameras too (`de
 are checked after all lines, so a patch may declare a camera or variable before or after what uses it.
 
 ### Assets over MCP
-- `list_assets([dir])` lists the PNG files and `.glb` models in the scene's `assets/` folder
+- `list_assets([dir])` lists the PNG files, `.glb` models and `.ogg`/`.wav` sounds in the scene's `assets/` folder
   (or `dir`), e.g. `heroe.png 64x16`, `casa.glb model 2 meshes, 2.2x1.5x1.2` (width × height ×
-  depth in meters), or `invalid PNG` / `invalid GLB` for broken files. Use it before writing
-  `img(...)` or `mdl(...)`.
+  depth in meters), `salto.wav sound 0.4s`, or `invalid PNG` / `invalid GLB` / `invalid sound` for
+  files that cannot be used. Use it before writing `img(...)`, `mdl(...)` or a sound.
 - `make_model(name, code?, preview?)` builds a model with Sculta (a separate program) and
   saves it as `assets/<name>.glb`. Without `code` it returns the Sculta-Pipe language
   reference. It returns a one-line report with the size; it returns an image only with

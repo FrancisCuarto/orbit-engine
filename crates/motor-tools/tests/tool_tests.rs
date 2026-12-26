@@ -1,6 +1,6 @@
 use motor_core::project::{DirSource, MemSource};
 use motor_core::{parse_dsl, GameStatus};
-use motor_tools::{apply_patch, project_info, simulate, tool_defs, ToolSet};
+use motor_tools::{apply_patch, list_assets, project_info, simulate, tool_defs, ToolSet};
 use serde_json::json;
 
 const ASSISTANT_TOOLS: [&str; 9] = [
@@ -298,6 +298,22 @@ fn two_scenes(first: &str) -> MemSource {
         keep: vec![],
         autosave: false,
     }
+}
+
+#[test]
+fn list_assets_shows_sounds() {
+    let dir = std::env::temp_dir().join(format!("orbit-tools-sounds-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let tone = include_bytes!("../../motor-core/tests/data/tone.ogg");
+    std::fs::write(dir.join("salto.ogg"), tone).unwrap();
+    std::fs::write(dir.join("roto.ogg"), b"nope").unwrap();
+    std::fs::write(dir.join("a.png"), b"nope").unwrap();
+    let text = list_assets(&dir);
+    std::fs::remove_dir_all(&dir).ok();
+    assert!(
+        text.ends_with(": 3\na.png invalid PNG\nroto.ogg invalid sound\nsalto.ogg sound 0.4s"),
+        "{text}"
+    );
 }
 
 #[test]

@@ -297,6 +297,15 @@ impl ElementsTab {
                             }
                         } else if f.kind == motor_core::assets::AssetKind::Model {
                             ui.colored_label(theme::WARNING, t("⚠ not a valid 3D model", "⚠ no es un modelo 3D válido"));
+                        } else if f.kind == motor_core::assets::AssetKind::Sound {
+                            match f.seconds {
+                                Some(s) => {
+                                    ui.weak(tf!("sound {:.1} s", "sonido {:.1} s", s.max(0.1)));
+                                }
+                                None => {
+                                    ui.colored_label(theme::WARNING, t("⚠ not a sound that can be used", "⚠ no es un sonido que se pueda usar"));
+                                }
+                            }
                         } else if f.is_valid() {
                             ui.weak(format!("{}×{}", f.width, f.height));
                             let create = ui
