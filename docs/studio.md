@@ -137,6 +137,9 @@ recuerda hasta 100 pasos.
   [Controles](#controles).
 - **⏸ Pausa** lo detiene sin perder dónde estaba.
 - **⏭ Paso** avanza un solo instante. Sirve para mirar un choque en detalle.
+- La música y los sonidos del juego se oyen con **▶ Play** y **▶ Probar juego**. **⏸ Pausa** los
+  detiene y ▶ Play los sigue; **⏭ Paso** no hace ruido. Si tu computadora no tiene sonido, el
+  juego funciona igual, en silencio.
 - **⟲ Reset** devuelve la escena **exactamente a como estaba antes de Play**, con tus
   ediciones incluidas, aunque no las hayas guardado. No borra las partidas guardadas.
 
@@ -182,8 +185,9 @@ borrarla. Todo se puede deshacer con **Ctrl+Z**.
    ganar, perder, volver al inicio, sumar a una variable o ponerla en un valor, borrar algo,
    crear una copia de un elemento, quitar o dar vida, cambiar algo (por ejemplo `-col`
    para que una puerta deje de ser sólida), **ir a otra escena** (mira
-   [Varias escenas](#varias-escenas)), o **guardar la partida** y **cargar la partida** (mira
-   [Guardar y cargar partida](#guardar-y-cargar-partida)).
+   [Varias escenas](#varias-escenas)), **guardar la partida**, **cargar la partida** (mira
+   [Guardar y cargar partida](#guardar-y-cargar-partida)) y **reproducir un sonido** (mira
+   [Sonido y música](#sonido-y-música)).
 4. Pulsa **Guardar regla**.
 
 En las acciones, **eso** es quien provocó la regla (el que toca, el que interactúa, el que se
@@ -273,6 +277,9 @@ El jugador aparece ahí, y si se cae vuelve ahí.
 
 Hay un ejemplo de tres escenas en `examples/proyecto/`: un nivel 2D, un nivel 3D visto desde
 arriba al que entras por una puerta, y una pantalla final.
+
+En `examples/sonido/` hay un juego de dos niveles con música y sonidos: ábrelo con
+`cargo run -p motor-studio -- examples/sonido/nivel1.dsl`.
 
 **Nova** (`examples/nova-es/`) es el juego de demostración completo: un plataformas 2D con
 pixel art, pantalla de título, un nivel largo y un final. Ábrelo con
@@ -417,7 +424,7 @@ En la pestaña **Elementos**, abajo a la izquierda está la lista **Archivos (as
 - En Windows, macOS y Linux con X11 también puedes **soltar archivos PNG sobre la
   ventana**. (En Linux con Wayland eso todavía no funciona; usa Importar….)
 
-Solo se aceptan imágenes **PNG**. Si el nombre tiene espacios o símbolos, Studio lo
+Las imágenes tienen que ser **PNG**. Si el nombre tiene espacios o símbolos, Studio lo
 cambia por uno que el motor acepta (`Héroe Final (1).PNG` → `Héroe_Final__1_.png`). Si ya
 hay un archivo con ese nombre y es otra imagen, la nueva se guarda como `nombre-2.png`.
 Importar es lo único que no se deshace con Ctrl+Z: si te equivocas, borra el archivo de la
@@ -524,6 +531,29 @@ apoya o toca la meta.
 
 Si un modelo falta o está roto, la entidad se dibuja con su imagen o su color, como con las
 imágenes. Los `.glb` dentro de `assets/` se suben a git junto con la escena.
+
+## Sonido y música
+
+Los sonidos viven en `assets/`, como las imágenes.
+
+- **Traer sonidos:** **Importar…** acepta archivos `.ogg` (Vorbis) y `.wav`; también puedes soltarlos
+  sobre la ventana, o copiarlos en `assets/` si su nombre no tiene espacios ni paréntesis. Si Studio dice que uno no se puede usar, guárdalo en tu
+  programa de audio como `.wav` o como `.ogg` (Vorbis). Los `.mp3` no se aceptan.
+- **Escuchar:** pulsa **▶** junto a un sonido de la lista **Archivos (assets/)** o de la escena. Para
+  pararlo, pulsa **⏸** ahí o en la barra de abajo. Escuchar no cambia tu escena.
+- **Poner música:** en la pestaña **Escena**, debajo de Controles, está **Música**. Elige un archivo y su
+  volumen. La música se repite mientras estás en esa escena. Si la escena siguiente tiene la misma,
+  sigue sin cortarse; si tiene otra, cambia. *(ninguno)* la quita.
+
+- **Sonidos de una entidad:** en el inspector (de la Escena o de un elemento), **Sonidos** muestra lo
+  que suena solo, sin reglas: **Al saltar** si la controla el jugador, **Al caer al suelo** si tiene
+  gravedad y **Al perder vida** si tiene vida. El volumen es el mismo para todos. En una copia es un
+  ajuste propio: **Igual que el elemento** lo quita.
+- **Lo demás, con reglas:** la acción **reproducir un sonido** hace sonar un archivo una vez, con su
+  volumen. Por ejemplo: cuando el héroe toca una moneda, destruir la moneda y reproducir `moneda.wav`.
+
+Para una música larga usa `.ogg`: ocupa mucho menos. Si un sonido falta, el juego sigue en silencio y
+la barra de estado avisa al dar a Play.
 
 ## Asistente de IA
 

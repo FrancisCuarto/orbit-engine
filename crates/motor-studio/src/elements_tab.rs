@@ -22,7 +22,8 @@ use crate::project_panel::{library_users, FolderView};
 use crate::templates::next_free_id;
 use crate::theme;
 use crate::widgets::{
-    behavior_editor, model_editor, shape_editor, sprite_editor, tag_list_editor, Change,
+    behavior_editor, listen_button, model_editor, sfx_editor, shape_editor, sprite_editor,
+    tag_list_editor, Change, Listen, SfxFor,
 };
 
 /// What the app should do after the tab was drawn.
@@ -51,7 +52,7 @@ pub struct ElementsTab {
     picker: FilePicker,
 }
 
-/// Copies PNG images and `.glb` models into the library's `assets/` folder, reporting in `status`.
+/// Copies images, models and sounds into the library's `assets/` folder, reporting in `status`.
 /// Returns `false` (and asks to save) when the scene has no file yet.
 pub fn import_into_library(
     paths: &[PathBuf],
@@ -60,8 +61,8 @@ pub fn import_into_library(
 ) -> bool {
     let Some(dir) = library.dir().map(|d| d.to_path_buf()) else {
         *status = t(
-            "Save the scene first: its folder will hold the images and models (assets/)",
-            "Guarda la escena primero: su carpeta tendrá las imágenes y modelos (assets/)",
+            "Save the scene first: its folder will hold the images, models and sounds (assets/)",
+            "Guarda la escena primero: su carpeta tendrá las imágenes, los modelos y los sonidos (assets/)",
         )
         .to_string();
         return false;
@@ -90,6 +91,7 @@ pub fn import_into_library(
 }
 
 impl ElementsTab {
+    #[allow(clippy::too_many_arguments)]
     pub fn ui(
         &mut self,
         ui: &mut egui::Ui,
@@ -98,6 +100,7 @@ impl ElementsTab {
         status: &mut String,
         spawn_at: Vec3,
         game: GameFolder,
+        listen: &Listen,
     ) -> ElementsAction {
         let (folder, current) = game;
         // Continuous edits end when the mouse button is released.
@@ -123,15 +126,21 @@ impl ElementsTab {
             .show_inside(ui, |ui| {
                 self.element_list(ui, session, library, status, folder);
                 ui.separator();
-                if let Some(a) = self.file_list(ui, session, library, status) {
+                if let Some(a) = self.file_list(ui, session, library, status, listen) {
                     action = a;
                 }
             });
         egui::CentralPanel::default().show_inside(ui, |ui| {
             egui::ScrollArea::vertical().show(ui, |ui| {
-                if let Some(a) =
-                    self.inspector(ui, session, library, status, spawn_at, (folder, current))
-                {
+                if let Some(a) = self.inspector(
+                    ui,
+                    session,
+                    library,
+                    status,
+                    spawn_at,
+                    (folder, current),
+                    listen,
+                ) {
                     action = a;
                 }
             });
@@ -241,6 +250,7 @@ impl ElementsTab {
         session: &mut EditSession,
         library: &mut AssetLibrary,
         status: &mut String,
+        listen: &Listen,
     ) -> Option<ElementsAction> {
         let mut action = None;
         ui.label(RichText::new(t("Files (assets/)", "Archivos (assets/)")).strong());
@@ -257,7 +267,7 @@ impl ElementsTab {
             .show(ui, |ui| {
                 if library.dir().is_some() && files.is_empty() {
                     ui.weak(
-                        t("No files yet: use Import… or copy PNG images or .glb models into the folder.", "Sin archivos todavía: usa Importar… o copia imágenes PNG o modelos .glb en la carpeta."),
+                        t("No files yet: use Import… or copy PNG images, .glb models or .ogg and .wav sounds into the folder.", "Sin archivos todavía: usa Importar… o copia imágenes PNG, modelos .glb o sonidos .ogg y .wav en la carpeta."),
                     );
                 }
                 for f in &files {
@@ -297,6 +307,16 @@ impl ElementsTab {
                             }
                         } else if f.kind == motor_core::assets::AssetKind::Model {
                             ui.colored_label(theme::WARNING, t("⚠ not a valid 3D model", "⚠ no es un modelo 3D válido"));
+                        } else if f.kind == motor_core::assets::AssetKind::Sound {
+                            match f.seconds {
+                                Some(s) => {
+                                    listen_button(ui, &f.file, 1.0, listen);
+                                    ui.weak(tf!("sound {:.1} s", "sonido {:.1} s", s.max(0.1)));
+                                }
+                                None => {
+                                    ui.colored_label(theme::WARNING, t("⚠ not a sound that can be used", "⚠ no es un sonido que se pueda usar"));
+                                }
+                            }
                         } else if f.is_valid() {
                             ui.weak(format!("{}×{}", f.width, f.height));
                             let create = ui
@@ -333,14 +353,14 @@ impl ElementsTab {
             let import = ui
                 .add_enabled(!self.picker.is_open(), egui::Button::new(label))
                 .on_hover_text(
-                    t("Copies PNG images or 3D models (.glb) to the scene's assets/ folder", "Copia imágenes PNG o modelos 3D (.glb) a la carpeta assets/ de la escena"),
+                    t("Copies PNG images, 3D models (.glb) or sounds (.ogg, .wav) to the scene's assets/ folder", "Copia imágenes PNG, modelos 3D (.glb) o sonidos (.ogg, .wav) a la carpeta assets/ de la escena"),
                 );
             if import.clicked() {
                 if library.dir().is_some() {
                     self.picker.open();
                 } else {
                     *status =
-                        t("Save the scene first: its folder will hold the images and models (assets/)", "Guarda la escena primero: su carpeta tendrá las imágenes y modelos (assets/)")
+                        t("Save the scene first: its folder will hold the images, models and sounds (assets/)", "Guarda la escena primero: su carpeta tendrá las imágenes, los modelos y los sonidos (assets/)")
                             .to_string();
                     action = Some(ElementsAction::AskSaveFirst);
                 }
@@ -364,12 +384,13 @@ impl ElementsTab {
             }
         });
         ui.small(t(
-            "You can also drop PNG or .glb files on the window.",
-            "También puedes soltar archivos PNG o .glb sobre la ventana.",
+            "You can also drop PNG, .glb, .ogg or .wav files on the window.",
+            "También puedes soltar archivos PNG, .glb, .ogg o .wav sobre la ventana.",
         ));
         action
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn inspector(
         &mut self,
         ui: &mut egui::Ui,
@@ -378,6 +399,7 @@ impl ElementsTab {
         status: &mut String,
         spawn_at: Vec3,
         (folder, current): GameFolder,
+        listen: &Listen,
     ) -> Option<ElementsAction> {
         let Some(name) = self.selected.clone() else {
             ui.weak(t(
@@ -467,6 +489,18 @@ impl ElementsTab {
                         }
                     });
                     ui.end_row();
+
+                    let shown = SfxFor {
+                        jump: def.controller,
+                        land: def.is_dynamic,
+                        hurt: def.hp.is_some(),
+                    };
+                    let current = def.sfx.as_ref();
+                    let (c, sfx) =
+                        sfx_editor(ui, "element", current, shown, library.files(), listen);
+                    if c != Change::None {
+                        edits.push((c, ElementDef { sfx, ..def.clone() }));
+                    }
 
                     ui.label(t("Size", "Tamaño"));
                     let mut shape = def.shape;

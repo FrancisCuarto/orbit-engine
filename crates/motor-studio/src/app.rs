@@ -1,9 +1,11 @@
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use egui::{Key, Modifiers, Sense, Vec2 as EguiVec2};
 use glam::{Vec2, Vec3};
+use motor_core::assets::missing_sounds;
 use motor_core::feedback::{assets_dir, feedback_dir, INTENT_IR_FILE, PIN_FEEDBACK_FILE};
 use motor_core::project::{game_key, scene_name_for, DirSource, MemSource, SceneSource};
 
@@ -14,7 +16,7 @@ use motor_core::{
     GameStatus, InputState, MemSaves, SaveStore, SceneMode, SimEvent, World, PROJECT_FILE,
 };
 use motor_player::{
-    actions_from, hud, read_keyboard_and_mouse, Gamepads, PlayLoop, Pressed, Screen,
+    actions_from, hud, read_keyboard_and_mouse, Audio, Gamepads, PlayLoop, Pressed, Screen,
 };
 use motor_render::{pick_entity, Camera, MotorRenderer};
 use winit::application::ApplicationHandler;
@@ -36,6 +38,7 @@ use crate::intent_board::IntentBoard;
 use crate::projects::Projects;
 use crate::projects_screen::{ProjectsAction, ProjectsScreen};
 use crate::theme;
+use crate::widgets::Listen;
 
 const HOT_RELOAD_INTERVAL: Duration = Duration::from_millis(250);
 const DEFAULT_SAVE_NAME: Tr = Tr("scene.dsl", "escena.dsl");
@@ -104,6 +107,7 @@ pub struct StudioState {
     playing: bool,
     /// The running game's loop, the same one an exported game uses.
     play: PlayLoop,
+    audio: Audio,
     last_frame_time: Instant,
     scene_path: Option<PathBuf>,
     /// The scene's folder: the other scenes of the game and its `proyecto.orbit`.
@@ -142,6 +146,8 @@ pub struct StudioState {
     elements_tab: ElementsTab,
     /// Sprite files the renderer could not draw in the last frame.
     missing_assets: Vec<String>,
+    /// Sounds of the scene being played that cannot be heard.
+    missing_sounds: Vec<String>,
     last_asset_refresh: Instant,
     assistant: Assistant,
     /// The side panel in Escena is open.
@@ -226,6 +232,8 @@ impl StudioApp {
         let camera = Camera::for_mode(world.config.mode);
         let mut assets = AssetLibrary::default();
         assets.set_dir(scene_assets_dir(cli_scene_path.as_deref()));
+        let mut audio = Audio::default();
+        audio.set_dir(assets.dir().map(Path::to_path_buf));
 
         // Tests never read or write the person's real settings.
         let ai_settings_path = if cfg!(test) {
@@ -253,6 +261,7 @@ impl StudioApp {
                 edit_camera: None,
                 playing: false,
                 play: PlayLoop::default(),
+                audio,
                 last_frame_time: Instant::now(),
                 folder: None,
                 saves: Box::new(MemSaves::default()),
@@ -277,6 +286,7 @@ impl StudioApp {
                 assets,
                 elements_tab: ElementsTab::default(),
                 missing_assets: Vec::new(),
+                missing_sounds: Vec::new(),
                 last_asset_refresh: Instant::now(),
                 assistant: Assistant::new(),
                 assistant_open: false,
@@ -436,7 +446,35 @@ impl StudioState {
         if fresh {
             self.session.world_mut().logic.scene =
                 self.scene_path.as_deref().and_then(scene_name_for);
+            self.check_sounds();
+            self.stop_listening();
         }
+    }
+
+    /// Stops the sound being heard with ▶, so it does not cover the game's.
+    fn stop_listening(&mut self) {
+        if let Some(file) = self.audio.listening().map(str::to_string) {
+            self.audio.listen(&file, 1.0);
+        }
+    }
+
+    /// Forgets the game that was being played, and silences it.
+    fn end_run(&mut self) {
+        self.play = PlayLoop::default();
+        self.audio.stop();
+        self.missing_sounds.clear();
+    }
+
+    /// Images, models and sounds that the scene names and cannot be used.
+    fn missing_files(&self) -> Vec<String> {
+        [self.missing_assets.as_slice(), &self.missing_sounds].concat()
+    }
+
+    /// Looks for the sounds of the scene that starts to be played.
+    fn check_sounds(&mut self) {
+        // Without a folder, all of them.
+        let dir = self.assets.dir().unwrap_or(Path::new(""));
+        self.missing_sounds = missing_sounds(self.session.world(), dir);
     }
 
     fn play_pause(&mut self) {
@@ -445,6 +483,7 @@ impl StudioState {
         }
         if self.playing {
             self.playing = false;
+            self.audio.set_paused(true);
         } else {
             self.begin_play_session();
             self.playing = true;
@@ -457,6 +496,7 @@ impl StudioState {
         }
         self.begin_play_session();
         self.playing = false;
+        self.audio.set_paused(true);
         self.run_play(None);
     }
 
@@ -489,6 +529,10 @@ impl StudioState {
             Some(dt) => self.play.advance(world, dt, &self.input, src, saves),
             None => self.play.tick(world, &self.input, src, saves),
         };
+        if dt.is_some() {
+            self.audio.set_paused(false);
+            self.audio.frame(self.session.world(), &events);
+        }
         self.tell_play_events(events);
     }
 
@@ -498,7 +542,7 @@ impl StudioState {
         let has_file = self.scene_path.is_some();
         let has_folder = self.folder.is_some();
         let mut messages = Vec::new();
-        let mut camera_changed = false;
+        let mut scene_changed = false;
         let mut saves_changed = false;
         let mut used_disk_scene = false;
 
@@ -527,12 +571,12 @@ impl StudioState {
                         ),
                     };
                     messages.push(msg);
-                    camera_changed = true;
+                    scene_changed = true;
                     used_disk_scene = true;
                 }
                 SimEvent::SceneChanged { scene } => {
                     messages.push(tf!("Now in scene {scene}", "Ahora en la escena {scene}"));
-                    camera_changed = true;
+                    scene_changed = true;
                 }
                 SimEvent::ActionFailed { rule, msg } => {
                     messages.extend(format_play_failure(&rule, &msg, has_file, has_folder));
@@ -541,8 +585,9 @@ impl StudioState {
             }
         }
 
-        if camera_changed {
+        if scene_changed {
             self.match_camera_to_scene();
+            self.check_sounds();
         }
         if saves_changed {
             self.saved_slots = self.saves.slots();
@@ -583,8 +628,10 @@ impl StudioState {
                 world.logic.scene = Some(start.clone());
                 self.session.start_play();
                 *self.session.world_mut() = world;
-                self.play = PlayLoop::default();
+                self.end_run();
                 self.playing = true;
+                self.check_sounds();
+                self.stop_listening();
                 self.match_camera_to_scene();
                 self.scene_status = tf!(
                     "Playing the game from scene {start}",
@@ -769,7 +816,7 @@ impl StudioState {
             return;
         }
         self.playing = false;
-        self.play = PlayLoop::default();
+        self.end_run();
         self.session.reset_play();
         if let Some(cam) = self.edit_camera.take() {
             self.camera = cam;
@@ -797,7 +844,10 @@ impl StudioState {
                 // Our own write must not look like an external change.
                 self.last_mtime = file_mtime(&path);
                 self.scene_status = tf!("Saved: {}", "Guardado: {}", path.display());
-                self.assets.set_dir(scene_assets_dir(Some(&path)));
+                self.set_assets_dir(Some(&path));
+                if self.session.is_play_session() {
+                    self.check_sounds();
+                }
                 self.scene_path = Some(path);
                 self.refresh_folder();
             }
@@ -805,6 +855,12 @@ impl StudioState {
                 self.scene_status = save_error_text(&path, &err);
             }
         }
+    }
+
+    /// Uses the images, models and sounds next to `scene`.
+    fn set_assets_dir(&mut self, scene: Option<&Path>) {
+        self.assets.set_dir(scene_assets_dir(scene));
+        self.audio.set_dir(self.assets.dir().map(Path::to_path_buf));
     }
 
     /// Opens another scene file. On failure the current scene (and its unsaved edits) stays.
@@ -841,12 +897,12 @@ impl StudioState {
         self.session.replace_world(world);
         self.last_mtime = mtime;
         self.playing = false;
-        self.play = PlayLoop::default();
+        self.end_run();
         self.reload_prompt = false;
         self.selected = None;
         self.elements_tab = ElementsTab::default();
         self.missing_assets.clear();
-        self.assets.set_dir(scene_assets_dir(path.as_deref()));
+        self.set_assets_dir(path.as_deref());
         self.scene_path = path;
         self.export_window = None; // it was about the other game
         self.refresh_folder();
@@ -866,7 +922,7 @@ impl StudioState {
                 self.session.replace_world(loaded);
                 self.last_mtime = mtime;
                 self.playing = false;
-                self.play = PlayLoop::default();
+                self.end_run();
                 self.reload_prompt = false;
                 if mode_changed {
                     self.camera = Camera::for_mode(self.session.world().config.mode);
@@ -958,6 +1014,12 @@ impl StudioState {
             SceneMode::D3 => self.camera.target,
             SceneMode::D2 => Vec3::new(self.camera.pan.x, self.camera.pan.y, 0.0),
         };
+        let playing = self.audio.listening().map(str::to_string);
+        let asked = Cell::new(None);
+        let listen = Listen {
+            playing: playing.as_deref(),
+            asked: &asked,
+        };
         match self.tab {
             Tab::Escena => {
                 self.assets.poll();
@@ -984,6 +1046,7 @@ impl StudioState {
                             current: current.as_deref(),
                             pressed: &self.pressed,
                             saved: &self.saved_slots,
+                            listen: &listen,
                         };
                         let mut project_action = None;
                         if let Some(element) = crate::scene_panel::ui(
@@ -1027,6 +1090,7 @@ impl StudioState {
                             &mut self.scene_status,
                             spawn_at,
                             (self.folder.as_ref(), current),
+                            &listen,
                         )
                     })
                     .inner;
@@ -1070,6 +1134,10 @@ impl StudioState {
             }
         }
 
+        if let Some((file, vol)) = asked.take() {
+            self.audio.listen(&file, vol);
+        }
+
         self.save_window(ctx);
         self.pending_open_window(ctx);
         self.open_window(ctx);
@@ -1100,7 +1168,7 @@ impl StudioState {
         }
     }
 
-    /// PNG files dropped on the window go to `assets/` (where the platform supports it).
+    /// Files dropped on the window go to `assets/` (where the platform supports it).
     fn import_dropped_files(&mut self, ctx: &egui::Context) {
         let dropped: Vec<PathBuf> = ctx.input(|i| {
             i.raw
@@ -1370,11 +1438,19 @@ impl StudioState {
                     "WASD/flechas + Espacio para jugar, E para interactuar",
                 ));
                 ui.separator();
-                if let Some(warning) = missing_assets_label(&self.missing_assets) {
+                if let Some(warning) = missing_assets_label(&self.missing_files()) {
                     ui.colored_label(theme::WARNING, warning).on_hover_text(t(
-                        "Those entities are drawn with their shape and color",
-                        "Esas entidades se ven con su figura y color",
+                        "What lacks its image or model is drawn with its shape and color; a missing sound is not heard",
+                        "Lo que no tiene su imagen o modelo se ve con su figura y color; un sonido que falta no se oye",
                     ));
+                    ui.separator();
+                }
+                if let Some(file) = self.audio.listening().map(str::to_string) {
+                    // Always at hand, wherever its ▶ is.
+                    let button = ui.small_button(format!("⏸ {file}"));
+                    if button.on_hover_text(t("Stop", "Parar")).clicked() {
+                        self.audio.listen(&file, 1.0);
+                    }
                     ui.separator();
                 }
                 ui.label(&self.scene_status);
@@ -1808,14 +1884,14 @@ fn format_play_failure(rule: &str, msg: &str, has_file: bool, has_folder: bool) 
     Some(text)
 }
 
-/// Status-bar warning for sprite files that could not be drawn.
+/// Status-bar warning for files that could not be drawn or heard.
 fn missing_assets_label(missing: &[String]) -> Option<String> {
     match missing {
         [] => None,
         [one] => Some(tf!("⚠ Missing assets/{one}", "⚠ Falta assets/{one}")),
         [first, ..] => Some(tf!(
-            "⚠ Missing {} images (assets/{first}, …)",
-            "⚠ Faltan {} imágenes (assets/{first}, …)",
+            "⚠ Missing {} files (assets/{first}, …)",
+            "⚠ Faltan {} archivos (assets/{first}, …)",
             missing.len()
         )),
     }
@@ -2031,6 +2107,182 @@ mod tests {
         assert_eq!(state.scene_path.as_deref(), Some(a.as_path()));
     }
 
+    /// A second of a tone, 16 bits and 24000 Hz.
+    fn tone_wav() -> Vec<u8> {
+        let mut wav = b"RIFF\0\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0".to_vec();
+        wav.extend(24000u32.to_le_bytes());
+        wav.extend(48000u32.to_le_bytes());
+        wav.extend(b"\x02\0\x10\0data");
+        wav.extend(48000u32.to_le_bytes());
+        wav.extend(
+            (0..24000).flat_map(|i| (((i as f32 * 0.1).sin() * 9000.0) as i16).to_le_bytes()),
+        );
+        wav
+    }
+
+    /// Studio with `scene` open, next to `assets/a.wav`, and what it would play.
+    fn listening(name: &str, scene: &str) -> (StudioState, PathBuf, impl Iterator<Item = f32>) {
+        let dir = scene_dir(name);
+        std::fs::create_dir_all(dir.join("assets")).unwrap();
+        std::fs::write(dir.join("assets/a.wav"), tone_wav()).unwrap();
+        let path = dir.join("a.dsl");
+        std::fs::write(&path, scene).unwrap();
+        let mut state = StudioApp::new(Some(path.clone())).state;
+        let (audio, heard) = Audio::offline();
+        state.audio = audio;
+        state
+            .audio
+            .set_dir(state.assets.dir().map(Path::to_path_buf));
+        (state, path, heard)
+    }
+
+    /// Whether anything sounds in the next 50 ms. A change takes a moment: 20 ms are skipped.
+    fn sounds(heard: &mut impl Iterator<Item = f32>) -> bool {
+        heard.skip(1920).take(4800).any(|s| s.abs() > 0.01)
+    }
+
+    #[test]
+    fn play_sounds_and_reset_silences() {
+        let scene = "scene a mode=2d music=a.wav\n";
+        let (mut state, path, mut heard) = listening("sound-play", scene);
+        let other = path.with_file_name("b.dsl");
+        std::fs::write(&other, "scene b mode=2d\n").unwrap();
+        assert!(!sounds(&mut heard), "editing is silent");
+        state.play_pause();
+        state.advance_play(FIXED_DT);
+        assert!(sounds(&mut heard));
+        state.play_pause();
+        assert!(!sounds(&mut heard), "paused");
+        state.play_pause();
+        state.advance_play(FIXED_DT);
+        assert!(sounds(&mut heard), "goes on");
+        state.reset();
+        assert!(!sounds(&mut heard), "reset");
+
+        state.play_pause();
+        state.advance_play(FIXED_DT);
+        assert!(sounds(&mut heard));
+        state.reload_scene_from_disk();
+        assert!(!sounds(&mut heard), "reloaded");
+
+        state.play_pause();
+        state.advance_play(FIXED_DT);
+        assert!(sounds(&mut heard));
+        assert!(state.open_scene(other));
+        assert!(!sounds(&mut heard), "another scene");
+    }
+
+    #[test]
+    fn step_is_silent() {
+        let scene = "scene a mode=2d\non start -> sound(a.wav)\n";
+        let (mut state, _, mut heard) = listening("sound-step", scene);
+        state.step_once();
+        assert!(!sounds(&mut heard));
+
+        let scene = "scene a mode=2d music=a.wav\n";
+        let (mut state, _, mut heard) = listening("sound-step-play", scene);
+        state.play_pause();
+        state.advance_play(FIXED_DT);
+        assert!(sounds(&mut heard));
+        state.step_once();
+        assert!(!sounds(&mut heard));
+    }
+
+    #[test]
+    fn play_warns_about_missing_sounds() {
+        let scene = "scene a mode=2d\non start -> sound(nada.ogg)\n";
+        let (mut state, _, _heard) = listening("sound-missing", scene);
+        state.play_pause();
+        assert_eq!(
+            missing_assets_label(&state.missing_files()).as_deref(),
+            Some("⚠ Falta assets/nada.ogg")
+        );
+        state.missing_assets = vec!["a.png".to_string()];
+        assert_eq!(
+            missing_assets_label(&state.missing_files()).as_deref(),
+            Some("⚠ Faltan 2 archivos (assets/a.png, …)")
+        );
+        state.reset();
+        assert_eq!(state.missing_files(), ["a.png"]);
+
+        // Also those of a scene the game goes to.
+        let scene = "scene a mode=2d\non start -> goto(b)\n";
+        let (mut state, path, _heard) = listening("sound-missing-goto", scene);
+        let b = "scene b mode=2d music=otra.ogg\n";
+        std::fs::write(path.with_file_name("b.dsl"), b).unwrap();
+        state.play_pause();
+        assert_eq!(state.missing_files(), [""; 0]);
+        state.advance_play(FIXED_DT * 1.5);
+        assert_eq!(state.missing_files(), ["otra.ogg"]);
+    }
+
+    /// Clicks what says `label` in the next frames.
+    fn click(state: &mut StudioState, ctx: &egui::Context, label: &str) {
+        fn find(shape: &egui::Shape, label: &str) -> Option<egui::Pos2> {
+            match shape {
+                egui::Shape::Vec(shapes) => shapes.iter().find_map(|s| find(s, label)),
+                egui::Shape::Text(t) if t.galley.text() == label => {
+                    Some(t.visual_bounding_rect().center())
+                }
+                _ => None,
+            }
+        }
+        let mut frame = |events| {
+            let screen = egui::vec2(1600.0, 2000.0);
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, screen)),
+                events,
+                ..Default::default()
+            };
+            ctx.run(input, |ctx| state.build_ui(ctx, egui::TextureId::default()))
+        };
+        frame(vec![]);
+        let shapes = frame(vec![]).shapes;
+        let pos = shapes.iter().find_map(|s| find(&s.shape, label));
+        let pos = pos.unwrap_or_else(|| panic!("no {label:?} on screen"));
+        let button = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        frame(vec![egui::Event::PointerMoved(pos)]);
+        frame(vec![button(true)]);
+        frame(vec![button(false)]);
+    }
+
+    #[test]
+    fn listen_button_asks_the_app() {
+        let (mut state, _, mut heard) = listening("listen", "scene a mode=2d\n");
+        let ctx = egui::Context::default();
+        state.tab = Tab::Elementos;
+        click(&mut state, &ctx, "▶");
+        assert_eq!(state.audio.listening(), Some("a.wav"));
+        assert!(sounds(&mut heard));
+        assert!(!state.session.is_dirty() && !state.session.can_undo());
+        click(&mut state, &ctx, "⏸");
+        assert_eq!(state.audio.listening(), None);
+
+        // Playing the game stops it; it can be heard again, and its ⏸ is always at hand.
+        click(&mut state, &ctx, "▶");
+        state.play_pause();
+        assert_eq!(state.audio.listening(), None);
+        click(&mut state, &ctx, "▶");
+        assert_eq!(state.audio.listening(), Some("a.wav"));
+        state.tab = Tab::Escena;
+        click(&mut state, &ctx, "⏸ a.wav");
+        assert_eq!(state.audio.listening(), None);
+
+        // The scene's music, too.
+        state.reset();
+        state.session.apply("scene music=a.wav vol=0.5").unwrap();
+        state.play_pause();
+        click(&mut state, &ctx, "▶");
+        assert_eq!(state.audio.listening(), Some("a.wav"));
+        click(&mut state, &ctx, "⏸");
+        assert_eq!(state.audio.listening(), None);
+    }
+
     #[test]
     fn play_camera_follows_the_player_and_reset_restores_it() {
         let dir = scene_dir("follow");
@@ -2174,7 +2426,7 @@ mod tests {
         );
         assert_eq!(
             missing_assets_label(&["a.png".to_string(), "b.png".to_string()]).as_deref(),
-            Some("⚠ Faltan 2 imágenes (assets/a.png, …)")
+            Some("⚠ Faltan 2 archivos (assets/a.png, …)")
         );
     }
 
@@ -2578,6 +2830,12 @@ mod tests {
             "temblar la cámara 0.3 s",
             "Elige una cámara",
             "0 = corte directo; más de 0 = transición suave en segundos",
+            "Importa un sonido .ogg o .wav en la pestaña Elementos",
+            "No hay sonidos en assets/",
+            "Música · ▶ Escuchar · ⏸ Parar · volumen 50 %",
+            "Sonidos · Al saltar · Al caer al suelo · Al perder vida",
+            "Al empezar: reproducir a.wav (50 %)",
+            "Elige un sonido",
         ];
 
         for with_theme in [false, true] {
@@ -2659,16 +2917,18 @@ mod tests {
         let a = dir.join("a.dsl");
         std::fs::write(
             &a,
-            "scene a mode=2d\nvar coins=0 max=3\ncam main follow=hero\ndef coin @circle(0.3)\n\
-             e hero @rect(1,1) at(0,0) +dyn +col +ctrl_basic +hp(3)\ne c1 :coin at(1,0)\n\
+            "scene a mode=2d music=a.wav vol=0.5\nvar coins=0 max=3\ncam main follow=hero\ndef coin @circle(0.3) sfx(land=a.wav vol=0.5)\n\
+             e hero @rect(1,1) at(0,0) +dyn +col +ctrl_basic +hp(3) sfx(jump=a.wav)\ne c1 :coin at(1,0)\n\
              on start -> save, load, goto(b at=door)\non touch(hero :coin) -> destroy(other), add(coins 1)\n\
              on interact(hero +npc) -> hurt(self), heal(self 2), respawn\n\
              on var(coins>=3) -> win\non timer(5) -> lose\non every(2) -> spawn(:coin at(1,1))\n\
              on dead(hero) -> set(coins 0), p(hero -col)\non goal -> win, camera(main)\n\
              on hazard -> respawn(hero), camera(main 2), shake(0.3)\n\
-             on oob -> respawn\non press(jump) -> add(coins -1)\n",
+             on oob -> respawn, sound(a.wav vol=0.5)\non press(jump) -> add(coins -1)\n",
         )
         .unwrap();
+        std::fs::create_dir(dir.join("assets")).unwrap();
+        std::fs::write(dir.join("assets/a.wav"), tone_wav()).unwrap();
         std::fs::write(dir.join("b.dsl"), "scene b mode=2d\n").unwrap();
         std::fs::write(
             dir.join(PROJECT_FILE),
@@ -2684,7 +2944,7 @@ mod tests {
             "{}",
             state.scene_status
         );
-        state.selected = Some("c1".to_string());
+        state.selected = Some("hero".to_string());
         state.elements_tab.selected = Some("coin".to_string());
         state.assistant_open = true;
         let ctx = egui::Context::default();
