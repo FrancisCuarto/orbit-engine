@@ -447,6 +447,14 @@ impl StudioState {
             self.session.world_mut().logic.scene =
                 self.scene_path.as_deref().and_then(scene_name_for);
             self.check_sounds();
+            self.stop_listening();
+        }
+    }
+
+    /// Stops the sound being heard with ▶, so it does not cover the game's.
+    fn stop_listening(&mut self) {
+        if let Some(file) = self.audio.listening().map(str::to_string) {
+            self.audio.listen(&file, 1.0);
         }
     }
 
@@ -623,6 +631,7 @@ impl StudioState {
                 self.end_run();
                 self.playing = true;
                 self.check_sounds();
+                self.stop_listening();
                 self.match_camera_to_scene();
                 self.scene_status = tf!(
                     "Playing the game from scene {start}",
@@ -1436,6 +1445,14 @@ impl StudioState {
                     ));
                     ui.separator();
                 }
+                if let Some(file) = self.audio.listening().map(str::to_string) {
+                    // Always at hand, wherever its ▶ is.
+                    let button = ui.small_button(format!("⏸ {file}"));
+                    if button.on_hover_text(t("Stop", "Parar")).clicked() {
+                        self.audio.listen(&file, 1.0);
+                    }
+                    ui.separator();
+                }
                 ui.label(&self.scene_status);
             });
         });
@@ -2246,16 +2263,24 @@ mod tests {
         click(&mut state, &ctx, "⏸");
         assert_eq!(state.audio.listening(), None);
 
-        // Also during Play, and with the game's music chosen in the Escena tab.
+        // Playing the game stops it; it can be heard again, and its ⏸ is always at hand.
+        click(&mut state, &ctx, "▶");
+        state.play_pause();
+        assert_eq!(state.audio.listening(), None);
+        click(&mut state, &ctx, "▶");
+        assert_eq!(state.audio.listening(), Some("a.wav"));
+        state.tab = Tab::Escena;
+        click(&mut state, &ctx, "⏸ a.wav");
+        assert_eq!(state.audio.listening(), None);
+
+        // The scene's music, too.
+        state.reset();
+        state.session.apply("scene music=a.wav vol=0.5").unwrap();
         state.play_pause();
         click(&mut state, &ctx, "▶");
         assert_eq!(state.audio.listening(), Some("a.wav"));
-        state.audio.listen("a.wav", 1.0);
-        state.reset();
-        state.session.apply("scene music=a.wav vol=0.5").unwrap();
-        state.tab = Tab::Escena;
-        click(&mut state, &ctx, "▶");
-        assert_eq!(state.audio.listening(), Some("a.wav"));
+        click(&mut state, &ctx, "⏸");
+        assert_eq!(state.audio.listening(), None);
     }
 
     #[test]

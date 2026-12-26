@@ -5,7 +5,7 @@ use std::hash::Hash;
 
 use egui::RichText;
 use glam::{Vec2, Vec3};
-use motor_core::assets::AssetKind;
+use motor_core::assets::{validate_sound_path, AssetKind};
 use motor_core::{ModelFit, ModelRef, Shape, Sprite};
 
 use crate::asset_library::{guess_frames, AssetInfo};
@@ -235,10 +235,11 @@ pub fn listen_button(ui: &mut egui::Ui, file: &str, vol: f32, listen: &Listen) {
     }
 }
 
-/// A list with "(ninguno)" and the sounds in `assets/`, and its ▶. `Some` when another one was
-/// picked.
+/// A list with "(ninguno)" and the sounds in `assets/`, and its ▶, which works while the list is
+/// not `enabled`. `Some` when another one was picked.
 pub fn sound_picker(
     ui: &mut egui::Ui,
+    enabled: bool,
     salt: impl Hash,
     current: Option<&str>,
     vol: f32,
@@ -248,15 +249,16 @@ pub fn sound_picker(
     let mut picked = None;
     ui.horizontal(|ui| {
         let none = t("(none)", "(ninguno)");
-        egui::ComboBox::from_id_salt((salt, "sound_file"))
-            .selected_text(current.unwrap_or(none))
-            .show_ui(ui, |ui| {
+        let list = egui::ComboBox::from_id_salt((salt, "sound_file"))
+            .selected_text(current.unwrap_or(none));
+        ui.add_enabled_ui(enabled, |ui| {
+            list.show_ui(ui, |ui| {
                 if ui.selectable_label(current.is_none(), none).clicked() && current.is_some() {
                     picked = Some(None);
                 }
                 let mut sounds = files
                     .iter()
-                    .filter(|f| f.kind == AssetKind::Sound && f.is_valid())
+                    .filter(|f| f.is_valid() && validate_sound_path(&f.file).is_ok())
                     .peekable();
                 if sounds.peek().is_none() {
                     ui.weak(t("No sounds in assets/", "No hay sonidos en assets/"));
@@ -268,6 +270,7 @@ pub fn sound_picker(
                     }
                 }
             });
+        });
         if let Some(file) = current {
             listen_button(ui, file, vol, listen);
         }

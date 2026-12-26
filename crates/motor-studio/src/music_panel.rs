@@ -27,22 +27,22 @@ pub fn ui(
         ));
         return;
     }
-    ui.add_enabled_ui(session.can_edit(), |ui| {
-        let vol = music.as_ref().map_or(1.0, |m| m.vol);
-        let current = music.as_ref().map(|m| m.file.as_str());
-        let mut result = Ok(String::new());
-        if let Some(file) = sound_picker(ui, "music", current, vol, files, listen) {
-            let picked = file.map(|file| Sound { file, vol });
-            result = session.apply(&music_patch(picked.as_ref()));
-        } else if let Some(mut music) = music {
-            if volume_slider(ui, &mut music.vol) != Change::None {
-                result = session.preview(&music_patch(Some(&music)));
-            }
+    let can_edit = session.can_edit();
+    let vol = music.as_ref().map_or(1.0, |m| m.vol);
+    let current = music.as_ref().map(|m| m.file.as_str());
+    let mut result = Ok(String::new());
+    if let Some(file) = sound_picker(ui, can_edit, "music", current, vol, files, listen) {
+        let picked = file.map(|file| Sound { file, vol });
+        result = session.apply(&music_patch(picked.as_ref()));
+    } else if let Some(mut music) = music {
+        let slider = ui.add_enabled_ui(can_edit, |ui| volume_slider(ui, &mut music.vol));
+        if slider.inner != Change::None {
+            result = session.preview(&music_patch(Some(&music)));
         }
-        if let Err(err) = result {
-            *status = err;
-        }
-    });
+    }
+    if let Err(err) = result {
+        *status = err;
+    }
 }
 
 #[cfg(test)]

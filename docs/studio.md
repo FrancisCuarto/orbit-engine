@@ -423,7 +423,7 @@ En la pestaña **Elementos**, abajo a la izquierda está la lista **Archivos (as
 - En Windows, macOS y Linux con X11 también puedes **soltar archivos PNG sobre la
   ventana**. (En Linux con Wayland eso todavía no funciona; usa Importar….)
 
-Solo se aceptan imágenes **PNG**. Si el nombre tiene espacios o símbolos, Studio lo
+Las imágenes tienen que ser **PNG**. Si el nombre tiene espacios o símbolos, Studio lo
 cambia por uno que el motor acepta (`Héroe Final (1).PNG` → `Héroe_Final__1_.png`). Si ya
 hay un archivo con ese nombre y es otra imagen, la nueva se guarda como `nombre-2.png`.
 Importar es lo único que no se deshace con Ctrl+Z: si te equivocas, borra el archivo de la
@@ -535,11 +535,11 @@ imágenes. Los `.glb` dentro de `assets/` se suben a git junto con la escena.
 
 Los sonidos viven en `assets/`, como las imágenes.
 
-- **Traer sonidos:** **Importar…** acepta archivos `.ogg` (Vorbis) y `.wav`; también puedes copiarlos
-  en `assets/` o soltarlos sobre la ventana. Si Studio dice que uno no se puede usar, guárdalo en tu
+- **Traer sonidos:** **Importar…** acepta archivos `.ogg` (Vorbis) y `.wav`; también puedes soltarlos
+  sobre la ventana, o copiarlos en `assets/` si su nombre no tiene espacios ni paréntesis. Si Studio dice que uno no se puede usar, guárdalo en tu
   programa de audio como `.wav` o como `.ogg` (Vorbis). Los `.mp3` no se aceptan.
-- **Escuchar:** pulsa **▶** junto a un sonido de la lista **Archivos (assets/)**, y **⏸** para pararlo.
-  Escuchar no cambia tu escena.
+- **Escuchar:** pulsa **▶** junto a un sonido de la lista **Archivos (assets/)** o de la escena. Para
+  pararlo, pulsa **⏸** ahí o en la barra de abajo. Escuchar no cambia tu escena.
 - **Poner música:** en la pestaña **Escena**, debajo de Controles, está **Música**. Elige un archivo y su
   volumen. La música se repite mientras estás en esa escena. Si la escena siguiente tiene la misma,
   sigue sin cortarse; si tiene otra, cambia. *(ninguno)* la quita.
