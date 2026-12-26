@@ -93,11 +93,13 @@ fn from(island: &str, at: &str, script: &str) -> (Vec3, World) {
 
 #[test]
 fn the_gates_cannot_be_jumped() {
-    // Standing at the foot of each closed gate.
+    // Standing at the foot of each closed gate, and beside the last one.
     for (island, foot, gate) in [
         ("isla1", "0,1.8,-15.95", -16.6),
         ("isla2", "0,1.1,-6.55", -7.2),
         ("isla3", "0,3.6,-16.15", -16.8),
+        ("isla3", "-2.6,3.6,-16.15", -16.8),
+        ("isla3", "3.6,3.6,-16.15", -16.8),
     ] {
         let (pos, _) = from(island, foot, "20-21:jump+fwd,22-200:fwd");
         assert!(pos.z > gate, "{island}: {pos}");
