@@ -206,8 +206,8 @@ mod tests {
 
     #[test]
     fn leaving_a_camera_scene_resets_the_view() {
-        let a = format!("{FIXED}on start -> goto(b)\n");
-        let (_, camera) = seen(&a, "scene b mode=3d\ne h @box(1,1,1) at(5,0,0)\n", 3);
+        let a = format!("{FIXED}on timer(0.05) -> goto(b)\n");
+        let (_, camera) = seen(&a, "scene b mode=3d\ne h @box(1,1,1) at(5,0,0)\n", 10);
         assert_eq!(camera, Camera::default_3d());
     }
 

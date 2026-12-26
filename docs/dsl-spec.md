@@ -373,7 +373,7 @@ on press(dash) -> p(self at(4,0))
 ## 3j. Cameras (`cam`)
 
 Without `cam` lines, a 2D game follows the first `+ctrl_basic` entity inside the level, and a 3D
-game is seen from a still view that the player can turn and zoom with the mouse.
+game is seen from a still view that the player can turn and zoom with the mouse (`shake` does nothing there).
 
 ```text
 cam principal follow=jugador dist=9 pitch=-25

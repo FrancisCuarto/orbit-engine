@@ -924,15 +924,12 @@ impl StudioState {
         };
         match load_world_from_file(&path) {
             Ok((loaded, mtime)) => {
-                let mode_changed = loaded.config.mode != self.session.world().config.mode;
                 self.session.replace_world(loaded);
                 self.last_mtime = mtime;
                 self.playing = false;
                 self.end_run();
                 self.reload_prompt = false;
-                if mode_changed {
-                    self.camera = Camera::for_mode(self.session.world().config.mode);
-                }
+                self.match_camera_to_scene();
                 self.scene_status = tf!("Reloaded: {}", "Recargado: {}", path.display());
                 self.assistant.new_conversation(&mut self.session);
             }
@@ -2376,13 +2373,22 @@ mod tests {
 
     #[test]
     fn opening_reloading_or_playing_again_during_play_forgets_the_game_view() {
-        let (mut state, before) = camera_scene("cam-reload", "on start -> camera(b 5)\n");
+        let (mut state, before) = camera_scene("cam-reload", "on timer(0.05) -> camera(b 5)\n");
         let path = state.scene_path.clone().unwrap();
         let play = |state: &mut StudioState| {
             state.play_pause();
             state.advance_play(FIXED_DT * 1.5);
-            state.advance_play(FIXED_DT);
+            // At once, whatever was going on in the game before.
+            assert_eq!(state.camera.target, Vec3::new(2.0, 1.0, 3.0));
+            for _ in 0..9 {
+                state.advance_play(FIXED_DT);
+            }
             assert!(state.edit_camera.is_some());
+            assert_ne!(
+                state.camera.target,
+                Vec3::new(2.0, 1.0, 3.0),
+                "on its way to b"
+            );
         };
         play(&mut state);
         state.reload_scene_from_disk();
@@ -2398,6 +2404,22 @@ mod tests {
         play(&mut state);
         state.play_game();
         assert_eq!(state.camera, before);
+    }
+
+    #[test]
+    fn reloading_while_play_is_in_a_scene_of_the_other_mode() {
+        let (mut state, before) = camera_scene("cam-modes", "on start -> goto(b)\n");
+        let path = state.scene_path.clone().unwrap();
+        std::fs::write(path.with_file_name("b.dsl"), "scene b mode=2d\n").unwrap();
+        state.step_once();
+        assert_eq!(state.camera.mode, SceneMode::D2);
+        state.reload_scene_from_disk();
+        assert_eq!(state.camera, before);
+
+        state.step_once();
+        std::fs::write(&path, "scene a mode=2d\n").unwrap();
+        state.reload_scene_from_disk();
+        assert_eq!(state.camera.mode, SceneMode::D2);
     }
 
     #[test]

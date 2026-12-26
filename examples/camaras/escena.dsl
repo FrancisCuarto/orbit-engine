@@ -7,6 +7,6 @@ e jugador @box(1,2,1) at(-6,1,0) col(#4cc9f0) +dyn +col +ctrl_basic
 e placa @box(1.5,0.2,2) at(0,0.1,0) col(#f72585)
 e torre @box(1.5,4,1.5) at(6,2,0) col(#ffd166) +static +col +goal
 on touch(jugador placa) -> camera(faro 1.5), shake(0.3)
-on timer(5) -> camera(principal 1)
+on every(5) -> camera(principal 1)
 on goal -> win
 on oob -> respawn
