@@ -462,10 +462,9 @@ impl StudioState {
 
     /// Looks for the sounds of the scene that starts to be played.
     fn check_sounds(&mut self) {
-        self.missing_sounds = match self.assets.dir() {
-            Some(dir) => missing_sounds(self.session.world(), dir),
-            None => Vec::new(),
-        };
+        // Without a folder, all of them.
+        let dir = self.assets.dir().unwrap_or(Path::new(""));
+        self.missing_sounds = missing_sounds(self.session.world(), dir);
     }
 
     fn play_pause(&mut self) {

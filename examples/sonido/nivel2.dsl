@@ -1,5 +1,5 @@
-# Orbit Engine: level 2 of the sound example. Another music starts here.
-scene nivel2 mode=2d bg=#22223b music=cueva.wav vol=0.7
+# Orbit Engine: level 2 of the sound example. The same music goes on without a cut.
+scene nivel2 mode=2d bg=#22223b music=dia.wav vol=0.6
 var monedas=0
 def heroe @rect(0.8,1) col(#d62828) +dyn +col +ctrl_basic +hp(3) sfx(jump=salto.wav land=caida.wav hurt=golpe.wav vol=0.8)
 def moneda @circle(0.3) col(#ffd54f)
