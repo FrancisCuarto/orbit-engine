@@ -644,6 +644,7 @@ impl StudioState {
         egui::TopBottomPanel::top("projects_top").show(ctx, |ui| {
             ui.horizontal(|ui| {
                 ui.heading(t("Projects", "Proyectos"));
+                ui.weak(crate::VERSION);
                 self.language_menu(ui);
             });
         });
@@ -655,7 +656,10 @@ impl StudioState {
                 self.open_scene(path);
             }
             Some(ProjectsAction::OpenFile) => self.show_open_dialog(),
-            Some(ProjectsAction::Demo) => self.projects_screen = None,
+            Some(ProjectsAction::Demo) => {
+                self.projects_screen = None;
+                self.open_dialog = None;
+            }
             None => {}
         }
         self.open_window(ctx);
@@ -814,6 +818,7 @@ impl StudioState {
                 self.show_world(loaded, Some(path), mtime);
                 self.remember_project();
                 self.projects_screen = None;
+                self.open_dialog = None;
                 true
             }
             Err(err) => {
@@ -1566,8 +1571,8 @@ impl StudioState {
                     "Escribe la ruta de la escena o pulsa Buscar…",
                 )
                 .to_string();
-            } else if self.open_scene(PathBuf::from(text)) {
-                self.open_dialog = None;
+            } else {
+                self.open_scene(PathBuf::from(text));
             }
         }
     }
@@ -2750,8 +2755,10 @@ mod tests {
         let mut list = StudioApp::new(None).state;
         assert!(!list.open_scene(dir.join("nada.dsl")));
         assert!(!list.projects_screen.as_ref().unwrap().message.is_empty());
+        list.show_open_dialog();
         assert!(list.open_scene(a.clone()));
         assert!(list.projects_screen.is_none());
+        assert!(list.open_dialog.is_none(), "it was about the list");
         assert_eq!(list.projects.rows("").len(), 1);
 
         // Unsaved changes: it asks, and only leaves when told to.
