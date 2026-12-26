@@ -109,7 +109,7 @@ Measured via `cargo run -p motor-core --example token_bench` (see full methodolo
 
 ## Architecture
 
-Orbit Engine is organized as a modular 8-crate Cargo workspace (internal crates keep the `motor-*` prefix):
+Orbit Engine is organized as a modular 9-crate Cargo workspace (internal crates keep the `motor-*` prefix):
 
 ```text
   AI Agent (Claude / GPT / Local) ──stdio MCP──▶ motor-cli ──┐
@@ -122,6 +122,7 @@ Orbit Engine is organized as a modular 8-crate Cargo workspace (internal crates 
 | Crate | Responsibility |
 | :--- | :--- |
 | **[`motor-core`](crates/motor-core)** | Deterministic ECS, DSL v0.1 parser/serializer, reusable `def` elements & linked copies, atomic patches, AABB physics + patrol, symbolic probes, asset paths. Zero GPU dependencies. |
+| **[`motor-audio`](crates/motor-audio)** | Music and sounds of the running game (`rodio`: OGG and WAV). Without a sound device or a file there is silence, never an error; on Linux it needs nothing installed. |
 | **[`motor-render`](crates/motor-render)** | Native `wgpu 24` 2D/3D renderer, WGSL shaders, hot-reloaded PNG sprite-sheet animations (`assets/`), 2D/3D camera switching, ray-AABB picking, render-to-texture, and offscreen PNG capture. |
 | **[`motor-tools`](crates/motor-tools)** | Shared AI tool definitions and execution layer used identically by both the MCP server and Studio's integrated assistant. |
 | **[`motor-agent`](crates/motor-agent)** | Headless multi-provider AI runtime (Anthropic + OpenAI-compatible APIs, and the person's own Claude Code or Codex), SSE streaming, retries, and tool-execution loop (no GPU/UI dependency). |
