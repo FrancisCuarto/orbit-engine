@@ -306,28 +306,36 @@ fn wav_seconds(mut file: impl Read + Seek) -> Option<f32> {
     if wave != *b"WAVE" {
         return None;
     }
-    let mut byte_rate = None;
-    loop {
+    let mut fmt = None;
+    // A damaged file can be millions of empty chunks.
+    for _ in 0..64 {
         let head: [u8; 8] = read_bytes(&mut file)?;
         let len = u32::from_le_bytes(head[4..].try_into().ok()?);
         let start = file.stream_position().ok()?;
         match &head[..4] {
-            b"fmt " => byte_rate = Some(wav_byte_rate(&mut file, len)?),
+            b"fmt " => fmt = Some(wav_format(&mut file, len)?),
             b"data" => {
+                let (block, byte_rate) = fmt?;
+                if len % block != 0 {
+                    return None;
+                }
                 let there = file.seek(SeekFrom::End(0)).ok()?.saturating_sub(start);
-                let seconds = there.min(len.into()) as f32 / byte_rate? as f32;
+                let seconds = there.min(len.into()) as f32 / byte_rate as f32;
                 return (seconds > 0.0).then_some(seconds);
             }
+            // The decoder always reads 4 bytes of this one, and forgets the padding of odd ones.
+            b"fact" if len != 4 => return None,
+            _ if len % 2 != 0 => return None,
             _ => {}
         }
-        // Chunks are padded to an even length.
-        file.seek(SeekFrom::Start(start + u64::from(len) + u64::from(len % 2)))
-            .ok()?;
+        file.seek(SeekFrom::Start(start + u64::from(len))).ok()?;
     }
+    None
 }
 
-/// Bytes per second of a `fmt ` chunk of `len` bytes, if its samples can be decoded.
-fn wav_byte_rate(file: &mut impl Read, len: u32) -> Option<u32> {
+/// Bytes per sample of all the channels and per second of a `fmt ` chunk of `len` bytes, if its
+/// samples can be decoded.
+fn wav_format(file: &mut impl Read, len: u32) -> Option<(u32, u32)> {
     const PCM: u16 = 1;
     const FLOAT: u16 = 3;
     const EXTENSIBLE: u16 = 0xfffe;
@@ -336,28 +344,36 @@ fn wav_byte_rate(file: &mut impl Read, len: u32) -> Option<u32> {
     let u32_at = |at: usize| u32::from(u16_at(at)) | u32::from(u16_at(at + 2)) << 16;
     let (channels, rate, byte_rate) = (u16_at(2), u32_at(4), u32_at(8));
     let (block, bits) = (u16_at(12), u16_at(14));
-    let sample_bytes = block.checked_div(channels)?;
+    let container = block.checked_div(channels)?;
+    let consistent = block % channels == 0 && Some(byte_rate) == u32::from(block).checked_mul(rate);
+    let int = |bits| matches!((bits, container), (8, 1) | (16, 2) | (24, 3 | 4) | (32, 4));
+    let float = |bits| (bits, container) == (32, 4);
     let playable = match (u16_at(0), len) {
-        (PCM, 16) => matches!(bits, 8 | 16 | 24 | 32),
-        (PCM, 18 | 40) => matches!(bits, 8 | 16 | 24),
-        (FLOAT, 16 | 18) => bits == 32,
+        (PCM, 16) => int(bits),
+        (PCM, 18 | 40) => int(bits) && bits != 32,
+        (FLOAT, 16) => float(bits),
+        (FLOAT, 18) => float(bits) && read_bytes(file)? == [0, 0],
         (EXTENSIBLE, 40) => {
             let extra: [u8; 24] = read_bytes(file)?;
             // The size of what follows, and the end every standard subformat shares.
             let standard = extra[..2] == [22, 0]
                 && extra[10..] == *b"\0\0\0\0\x10\0\x80\0\0\xaa\0\x38\x9b\x71";
+            let valid = match u16::from_le_bytes([extra[2], extra[3]]) {
+                0 => bits,
+                valid => valid,
+            };
             standard
+                && bits % 8 == 0
+                && (8..=container * 8).contains(&bits)
                 && match u16::from_le_bytes([extra[8], extra[9]]) {
-                    PCM => matches!(bits, 8 | 16 | 24 | 32),
-                    FLOAT => bits == 32,
+                    PCM => int(valid),
+                    FLOAT => float(valid),
                     _ => false,
                 }
         }
         _ => false,
     };
-    let consistent = u32::from(sample_bytes) * 8 >= bits.into()
-        && Some(byte_rate) == u32::from(block).checked_mul(rate);
-    (playable && consistent && byte_rate > 0).then_some(byte_rate)
+    (playable && consistent && byte_rate > 0).then_some((block.into(), byte_rate))
 }
 
 /// `file` is just after the first `OggS`. The last page says how many samples there are.
@@ -377,7 +393,7 @@ fn vorbis_seconds(mut file: impl Read + Seek) -> Option<f32> {
         let samples = i64::from_le_bytes(w[6..].try_into().ok()?);
         (w.starts_with(b"OggS") && samples >= 0).then_some(samples)
     })?;
-    (rate > 0 && samples > 0).then(|| samples as f32 / rate as f32)
+    (rate > 0 && samples > 0).then_some(samples as f32 / rate as f32)
 }
 
 /// Every sound file the scene names, also in elements without copies and inside rules.

@@ -357,7 +357,7 @@ fn wav_length() {
     let data = vec![0u8; 8820 * 2];
     let good = riff(&[(b"fmt ", &pcm), (b"data", &data)]);
     assert_eq!(seconds(&good), Some(0.4));
-    let listed = riff(&[(b"LIST", b"odd"), (b"fmt ", &pcm), (b"data", &data)]);
+    let listed = riff(&[(b"LIST", b"even"), (b"fmt ", &pcm), (b"data", &data)]);
     assert_eq!(seconds(&listed), Some(0.4));
     let float = riff(&[(b"fmt ", &fmt(3, 1, 11025, 32)), (b"data", &data)]);
     assert_eq!(seconds(&float), Some(0.4));
@@ -371,6 +371,22 @@ fn wav_length() {
     assert_eq!(seconds(&extensible(1, 16)), Some(0.4));
     assert_eq!(seconds(&extensible(3, 32)), Some(0.2));
 
+    // 24 bits in 4 bytes: `fmt` only makes whole containers.
+    let mut wide = fmt(1, 1, 11025, 32);
+    wide[14] = 24;
+    assert_eq!(
+        seconds(&riff(&[(b"fmt ", &wide), (b"data", &data)])),
+        Some(0.4)
+    );
+    wide[14] = 16;
+    let mut twenty = extensible(1, 24);
+    // Valid bits, after RIFF (12), the chunk's header (8), the format (16) and its size (2).
+    twenty[38] = 20;
+    let mut float_extra = fmt(3, 1, 11025, 32);
+    float_extra.extend([4, 0]);
+    let mut endless = good.clone();
+    let at = good.len() - data.len() - 4;
+    endless[at..at + 4].fill(0xff);
     let mut no_rate = pcm.clone();
     no_rate[4..12].fill(0);
     let mut no_byte_rate = pcm.clone();
@@ -398,6 +414,25 @@ fn wav_length() {
         ),
         ("no samples", riff(&[(b"fmt ", &pcm), (b"data", b"")])),
         ("no fmt", riff(&[(b"data", &data)])),
+        (
+            "16 bits in 4 bytes",
+            riff(&[(b"fmt ", &wide), (b"data", &data)]),
+        ),
+        ("20 valid bits", twenty),
+        (
+            "float with extra",
+            riff(&[(b"fmt ", &float_extra), (b"data", &data)]),
+        ),
+        ("length not whole samples", endless),
+        (
+            "odd chunk",
+            riff(&[(b"LIST", b"odd"), (b"fmt ", &pcm), (b"data", &data)]),
+        ),
+        (
+            "long fact",
+            riff(&[(b"fact", b"12345678"), (b"fmt ", &pcm), (b"data", &data)]),
+        ),
+        ("only empty chunks", [&good[..12], &[0; 1 << 20]].concat()),
         ("empty", vec![]),
         ("cut", good[..10].to_vec()),
     ] {
