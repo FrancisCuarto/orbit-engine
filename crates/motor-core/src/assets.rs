@@ -364,7 +364,7 @@ fn wav_format(file: &mut impl Read, len: u32) -> Option<(u32, u32)> {
             };
             standard
                 && bits % 8 == 0
-                && (8..=container * 8).contains(&bits)
+                && (1..=container).contains(&(bits / 8))
                 && match u16::from_le_bytes([extra[8], extra[9]]) {
                     PCM => int(valid),
                     FLOAT => float(valid),

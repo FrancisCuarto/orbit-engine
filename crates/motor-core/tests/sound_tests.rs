@@ -382,6 +382,9 @@ fn wav_length() {
     let mut twenty = extensible(1, 24);
     // Valid bits, after RIFF (12), the chunk's header (8), the format (16) and its size (2).
     twenty[38] = 20;
+    // 8192 bytes per sample, which is 65536 bits.
+    let mut huge = extensible(1, 16);
+    huge[28..34].copy_from_slice(&[0, 0x40, 0xc4, 0x0a, 0, 0x20]);
     let mut float_extra = fmt(3, 1, 11025, 32);
     float_extra.extend([4, 0]);
     let mut endless = good.clone();
