@@ -113,11 +113,11 @@ impl Camera {
     pub fn orbit(&mut self, delta_yaw: f32, delta_pitch: f32) {
         let offset = self.eye - self.target;
         let radius = offset.length().max(0.1);
-        // A view from straight above has no angle of its own: it was drawn as seen from +Z.
+        // A view from straight above has no angle of its own: it was drawn with -Z up.
         let from = if self.up == Vec3::Y {
             offset.z.atan2(offset.x)
         } else {
-            std::f32::consts::FRAC_PI_2
+            std::f32::consts::FRAC_PI_2.copysign(offset.y)
         };
         self.up = Vec3::Y;
         let yaw = from + delta_yaw;

@@ -270,7 +270,7 @@ faro") y la primera dice **al empezar**: con ella empieza la escena. Ábrela par
 - **Usar al empezar** la pone la primera y **Borrar** la quita, si ninguna regla la usa.
 
 Para cambiar de una a otra mientras se juega, usa una [regla](#reglas-del-juego): por ejemplo, "Al
-tocar jugador a palanca: cambiar de cámara faro". Todo se puede deshacer con **Ctrl+Z**.
+tocar jugador a palanca: cambiar a la cámara faro". Todo se puede deshacer con **Ctrl+Z**.
 
 ## Varias escenas
 

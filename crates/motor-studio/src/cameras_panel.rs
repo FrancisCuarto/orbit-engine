@@ -3,7 +3,7 @@
 
 use std::ops::RangeInclusive;
 
-use egui::{RichText, SliderClamping};
+use egui::RichText;
 use glam::Vec3;
 use motor_core::{Cam, CamAim, CamFollow, CamLook, RuleAction, SceneMode, World};
 use motor_render::Camera;
@@ -83,34 +83,43 @@ fn new_cam(world: &World, view: &Camera) -> Cam {
     }
 }
 
+/// The ranges are those of the scene language, so that every value in a file fits.
 fn slider<N: egui::emath::Numeric>(
     ui: &mut egui::Ui,
     value: &mut N,
     range: RangeInclusive<N>,
     label: &str,
 ) -> Change {
-    // A value from the scene file outside the usual range stays until someone moves it.
-    let slider = egui::Slider::new(value, range).clamping(SliderClamping::Edits);
-    classify(&ui.add(slider.text(label)))
+    classify(&ui.add(egui::Slider::new(value, range).text(label)))
 }
 
-/// The entity chosen in a list; `None` if it did not change.
+/// A [`slider`] with more room for the small values.
+fn fine_slider(
+    ui: &mut egui::Ui,
+    value: &mut f32,
+    range: RangeInclusive<f32>,
+    label: &str,
+) -> Change {
+    let slider = egui::Slider::new(value, range).text(label);
+    classify(&ui.add(slider.logarithmic(true).smallest_positive(0.01)))
+}
+
+/// The entity (or `other` text) chosen in a list; `None` if it did not change.
 fn entity_picker(
     ui: &mut egui::Ui,
     salt: (&str, &str),
     world: &World,
+    other: Option<&str>,
     current: &str,
 ) -> Option<String> {
+    let ids = world.entities.iter().map(|e| e.id.as_str());
     let mut chosen = None;
     egui::ComboBox::from_id_salt(salt)
         .selected_text(current)
         .show_ui(ui, |ui| {
-            for entity in &world.entities {
-                if ui
-                    .selectable_label(entity.id == current, &entity.id)
-                    .clicked()
-                {
-                    chosen = Some(entity.id.clone());
+            for id in other.into_iter().chain(ids) {
+                if ui.selectable_label(id == current, id).clicked() {
+                    chosen = Some(id.to_string());
                 }
             }
         });
@@ -144,32 +153,32 @@ fn settings(ui: &mut egui::Ui, world: &World, cam: &mut Cam, view: &Camera) -> C
     });
     match &mut cam.aim {
         CamAim::Follow(f) => {
-            if let Some(target) = entity_picker(ui, ("cam_follow", &id), world, &f.target) {
+            if let Some(target) = entity_picker(ui, ("cam_follow", &id), world, None, &f.target) {
                 f.target = target;
                 change = Change::Apply;
             }
             if is_3d {
                 change = change
-                    .max(slider(
+                    .max(fine_slider(
                         ui,
                         &mut f.dist,
-                        0.5..=50.0,
+                        0.5..=500.0,
                         t("Distance", "Distancia"),
                     ))
-                    .max(slider(ui, &mut f.yaw, -180..=180, t("Turn", "Giro")))
+                    .max(slider(ui, &mut f.yaw, -360..=360, t("Turn", "Giro")))
                     .max(slider(ui, &mut f.pitch, -89..=89, t("Tilt", "Inclinación")));
             }
             change = change
-                .max(slider(
+                .max(fine_slider(
                     ui,
                     &mut f.height,
-                    -10.0..=10.0,
+                    -100.0..=100.0,
                     t("Height", "Altura"),
                 ))
-                .max(slider(
+                .max(fine_slider(
                     ui,
                     &mut f.smooth,
-                    0.0..=2.0,
+                    0.0..=10.0,
                     t("Smoothness", "Suavidad"),
                 ));
             if is_3d {
@@ -193,8 +202,17 @@ fn settings(ui: &mut egui::Ui, world: &World, cam: &mut Cam, view: &Camera) -> C
                     CamLook::Point(_) => point.to_string(),
                 };
                 ui.horizontal(|ui| {
-                    if let Some(id) = entity_picker(ui, ("cam_look", &id), world, &current) {
-                        *look = CamLook::Entity(id);
+                    if let Some(id) =
+                        entity_picker(ui, ("cam_look", &id), world, Some(point), &current)
+                    {
+                        *look = match look {
+                            // Where that entity is now.
+                            CamLook::Entity(old) if id == point => {
+                                let old = world.get_entity(old);
+                                CamLook::Point(old.map_or(Vec3::ZERO, |e| e.transform.pos))
+                            }
+                            _ => CamLook::Entity(id),
+                        };
                         change = Change::Apply;
                     }
                     if let CamLook::Point(p) = look {
@@ -214,7 +232,7 @@ fn settings(ui: &mut egui::Ui, world: &World, cam: &mut Cam, view: &Camera) -> C
     change.max(if is_3d {
         slider(ui, &mut cam.fov, 10.0..=120.0, t("Angle", "Ángulo"))
     } else {
-        slider(ui, &mut cam.zoom, 0.1..=5.0, t("Zoom", "Acercamiento"))
+        fine_slider(ui, &mut cam.zoom, 0.05..=100.0, t("Zoom", "Acercamiento"))
     })
 }
 
@@ -302,7 +320,15 @@ pub fn ui(
             _ => session.apply(&patch),
         };
         if let Err(err) = result {
-            *status = err;
+            *status = if err.contains("cannot be the same point") {
+                t(
+                    "The camera cannot be at the same point it looks at. Move one of them",
+                    "La cámara no puede estar en el mismo punto al que mira. Mueve uno de los dos",
+                )
+                .to_string()
+            } else {
+                err
+            };
         }
     }
     look_from

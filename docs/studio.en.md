@@ -264,7 +264,7 @@ it:
 - **Use at the start** makes it the first and **Delete** removes it, if no rule uses it.
 
 To switch between them while playing, use a [rule](#game-rules): for example, "When player touches
-lever: switch camera lighthouse". Everything can be undone with **Ctrl+Z**.
+lever: switch to camera lighthouse". Everything can be undone with **Ctrl+Z**.
 
 ## Several scenes
 

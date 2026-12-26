@@ -2383,6 +2383,24 @@ mod tests {
     }
 
     #[test]
+    fn use_current_view_moves_a_fixed_camera() {
+        crate::i18n::set_lang(Lang::Es);
+        let (mut state, before) = camera_scene("cam-current", "");
+        let world = state.session.world().clone();
+        let ctx = egui::Context::default();
+        ctx.memory_mut(|m| m.set_everything_is_visible(true));
+        click(&mut state, &ctx, "Usar la vista actual");
+        let now = state.session.world();
+        assert_eq!(now.cams[0], world.cams[0]);
+        assert_eq!(now.cams.len(), 2);
+        let seen = motor_render::camera_of(now, "b", 1.0).unwrap();
+        assert!(seen.eye.distance(before.eye) < 1e-3, "{seen:?}");
+        assert!(seen.target.distance(before.target) < 1e-3, "{seen:?}");
+        assert!(state.session.undo());
+        assert_eq!(*state.session.world(), world);
+    }
+
+    #[test]
     fn look_from_a_camera_moves_only_the_editing_view() {
         let (mut state, _) = camera_scene("cam-look", "");
         let world = state.session.world().clone();
@@ -3129,42 +3147,54 @@ mod tests {
                 Some(tab) => state.tab = tab,
                 None => state.projects_screen = Some(ProjectsScreen::new(&state.projects)),
             }
-            let input = egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::vec2(1600.0, 4000.0),
-                )),
-                ..Default::default()
-            };
-            let mut found = Vec::new();
-            // The first frame only measures.
-            for _ in 0..2 {
-                let frame = ctx.run(input.clone(), |ctx| {
-                    state.build_ui(ctx, egui::TextureId::default())
-                });
-                found.clear();
-                frame
-                    .shapes
-                    .iter()
-                    .for_each(|s| texts(&s.shape, &mut found));
-            }
-            assert!(found.len() > 10, "{tab:?}: {found:?}");
-            for text in found {
-                ctx.fonts(|f| {
-                    let font = egui::FontId::proportional(14.0);
-                    assert!(
-                        f.has_glyphs(&font, &text),
-                        "{tab:?}: missing glyph in {text:?}"
-                    );
-                });
-                // The language menu names each language in itself.
+            assert_english(&mut state, &ctx, &format!("{tab:?}"));
+        }
+
+        // What only 3D scenes show.
+        let (mut state, _) = camera_scene("english-3d", "");
+        let ctx = egui::Context::default();
+        theme::apply(&ctx);
+        ctx.memory_mut(|m| m.set_everything_is_visible(true));
+        assert_english(&mut state, &ctx, "3D cameras");
+    }
+
+    /// Draws Studio and checks that every text on screen can be drawn and is not in Spanish.
+    fn assert_english(state: &mut StudioState, ctx: &egui::Context, tab: &str) {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1600.0, 4000.0),
+            )),
+            ..Default::default()
+        };
+        let mut found = Vec::new();
+        // The first frame only measures.
+        for _ in 0..2 {
+            let frame = ctx.run(input.clone(), |ctx| {
+                state.build_ui(ctx, egui::TextureId::default())
+            });
+            found.clear();
+            frame
+                .shapes
+                .iter()
+                .for_each(|s| texts(&s.shape, &mut found));
+        }
+        assert!(found.len() > 10, "{tab}: {found:?}");
+        for text in found {
+            ctx.fonts(|f| {
+                let font = egui::FontId::proportional(14.0);
                 assert!(
-                    text == "Español" || !looks_spanish(&text),
-                    "{tab:?}: {text:?}"
+                    f.has_glyphs(&font, &text),
+                    "{tab}: missing glyph in {text:?}"
                 );
-                if std::env::var_os("SHOW_TEXTS").is_some() {
-                    println!("{text}");
-                }
+            });
+            // The language menu names each language in itself.
+            assert!(
+                text == "Español" || !looks_spanish(&text),
+                "{tab}: {text:?}"
+            );
+            if std::env::var_os("SHOW_TEXTS").is_some() {
+                println!("{text}");
             }
         }
     }
