@@ -147,6 +147,13 @@ In a **2D** game the camera **follows the player** while you play: it moves smoo
 with every jump and does not show what is outside the level (at the sides or under the lowest floor).
 Reset puts the camera back where you had it for editing.
 
+If the scene has **its own cameras**, Play and **⏭ Step** show the game from them, in 2D and in 3D:
+one can follow the player and another can stay still and show a place. A rule can **switch camera**
+(at once or over a few seconds) and **shake the camera**. While the game runs, dragging in the view
+does not move them. For now, you ask the assistant for cameras or write them in the scene file.
+There are two examples in `examples/camaras/`: `escena.dsl` (3D) and `lateral.dsl` (2D). A **3D**
+scene without cameras is seen from where you left the view while editing.
+
 The game's **score display** is at the top left of the view: the player's hearts (if it has health)
 and each variable with its value, for example **Coins 1/3** (the `/3` is the variable's maximum).
 Names are written as in the scene, capitalized and with spaces instead of `_`.

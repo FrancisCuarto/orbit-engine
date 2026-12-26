@@ -319,15 +319,6 @@ const ACTION_KINDS: [(ActionKind, Tr); 16] = [
     ),
 ];
 
-/// The actions to choose from: Play has no cameras or shakes yet, so only a rule that already has
-/// one shows it.
-// #59: when Play uses the scene's cameras, offer Camera and Shake.
-fn offered(current: ActionKind) -> impl Iterator<Item = (ActionKind, Tr)> {
-    ACTION_KINDS
-        .into_iter()
-        .filter(move |(k, _)| *k == current || !matches!(k, ActionKind::Camera | ActionKind::Shake))
-}
-
 #[derive(Debug, Clone)]
 struct ActionDraft {
     kind: ActionKind,
@@ -912,7 +903,7 @@ fn draft_editor(
                 egui::ComboBox::from_id_salt((i, "action_kind"))
                     .selected_text(current)
                     .show_ui(ui, |ui| {
-                        for (k, label) in offered(prev_kind) {
+                        for (k, label) in ACTION_KINDS {
                             ui.selectable_value(&mut a.kind, k, label.get());
                         }
                     });
@@ -1321,7 +1312,7 @@ mod tests {
     #[test]
     fn sound_is_offered_in_new_rules() {
         let world = parse_dsl(BASE).unwrap();
-        assert!(offered(ActionKind::Win).any(|(k, _)| k == ActionKind::Sound));
+        assert!(ACTION_KINDS.iter().any(|(k, _)| *k == ActionKind::Sound));
         let mut action = ActionDraft::new(&world);
         action.amount = 5.0;
         action.kind = ActionKind::Sound;
@@ -1421,13 +1412,7 @@ mod tests {
     }
 
     #[test]
-    fn camera_and_shake_are_not_offered_but_rules_with_them_stay_as_they_are() {
-        let is_camera = |k| matches!(k, ActionKind::Camera | ActionKind::Shake);
-        assert!(!offered(ActionKind::Win).any(|(k, _)| is_camera(k)));
-        for kind in [ActionKind::Camera, ActionKind::Shake] {
-            assert!(offered(kind).any(|(k, _)| k == kind));
-        }
-
+    fn drawing_a_camera_or_shake_rule_leaves_it_as_it_is() {
         let world = parse_dsl(BASE).unwrap();
         // Also with values outside what dragging allows.
         let line = "on start -> camera(faro 90), shake(0.01), camera(faro), shake(0.3)";

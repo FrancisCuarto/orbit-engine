@@ -99,8 +99,8 @@ an id.
 | `goto(scene [at=id])` | after this tick, the game moves to another scene of its folder (§3e) |
 | `save`, `save(<slot>)` | after this tick, save the game to `<slot>` (default `1`, written `save`; last one in a tick wins; §3h) |
 | `load`, `load(<slot>)` | after this tick, load the game from `<slot>` (default `1`, written `load`; last one in a tick wins; §3h) |
-| `camera(<id> [s])` | switch the active camera to `<id>` (`s` > 0 = transition in seconds; omitted = cut; no-op if already active; last one in a tick wins; not drawn yet, §3j) |
-| `shake(<s>)` | shake the camera for `s` seconds (`s` > 0; cosmetic, never changes physics; not drawn yet, §3j) |
+| `camera(<id> [s])` | switch the active camera to `<id>` (`s` > 0 = transition in seconds; omitted = cut; no-op if already active; last one in a tick wins; §3j) |
+| `shake(<s>)` | shake the camera for `s` seconds (`s` > 0; cosmetic, never changes physics; §3j) |
 | `sound(<file> [vol=<0..1>])` | play a sound once (cosmetic, never changes the game; §3k) |
 
 An action that cannot run in the game (e.g. the entity was destroyed) is skipped and reported
@@ -372,8 +372,8 @@ on press(dash) -> p(self at(4,0))
 
 ## 3j. Cameras (`cam`)
 
-**Not drawn yet:** the game does not show these cameras, transitions or shakes in this version.
-Do not add `cam` lines, `camera(...)` or `shake(...)` to a game; keep the ones it already has.
+Without `cam` lines, a 2D game follows the first `+ctrl_basic` entity inside the level, and a 3D
+game is seen from a still view that the player can turn and zoom with the mouse.
 
 ```text
 cam principal follow=jugador dist=9 pitch=-25

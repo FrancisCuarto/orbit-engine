@@ -17,6 +17,7 @@ use motor_core::{
 };
 use motor_player::{
     actions_from, hud, read_keyboard_and_mouse, Audio, Gamepads, PlayLoop, Pressed, Screen,
+    FIXED_DT,
 };
 use motor_render::{pick_entity, Camera, MotorRenderer};
 use winit::application::ApplicationHandler;
@@ -102,7 +103,7 @@ pub struct StudioState {
     selected: Option<String>,
     tab: Tab,
     camera: Camera,
-    /// The editing camera, kept while Play follows the player; Reset brings it back.
+    /// The editing camera, kept while Play moves the view; Reset brings it back.
     edit_camera: Option<Camera>,
     playing: bool,
     /// The running game's loop, the same one an exported game uses.
@@ -458,9 +459,12 @@ impl StudioState {
         }
     }
 
-    /// Forgets the game that was being played, and silences it.
+    /// Forgets the game that was being played, silences it and gives back the editing view.
     fn end_run(&mut self) {
         self.play = PlayLoop::default();
+        if let Some(camera) = self.edit_camera.take() {
+            self.camera = camera;
+        }
         self.audio.stop();
         self.missing_sounds.clear();
     }
@@ -498,16 +502,22 @@ impl StudioState {
         self.playing = false;
         self.audio.set_paused(true);
         self.run_play(None);
+        self.move_camera(FIXED_DT);
     }
 
-    /// Plays `dt` seconds of the game and moves the camera.
+    /// Plays `dt` seconds of the game.
     fn advance_play(&mut self, dt: f32) {
         self.run_play(Some(dt));
+        self.move_camera(dt);
+    }
+
+    /// Shows the game from its own camera. The first time, keeps the view it had for editing.
+    fn move_camera(&mut self, dt: f32) {
         let [w, h] = self.desired_viewport_px;
         let aspect = w as f32 / h.max(1) as f32;
         let before = self.camera;
         let world = self.session.world();
-        if self.play.follow_player(world, &mut self.camera, aspect, dt) {
+        if self.play.move_camera(world, &mut self.camera, aspect, dt) {
             self.edit_camera.get_or_insert(before);
         }
     }
@@ -586,7 +596,6 @@ impl StudioState {
         }
 
         if scene_changed {
-            self.match_camera_to_scene();
             self.check_sounds();
         }
         if saves_changed {
@@ -632,7 +641,7 @@ impl StudioState {
                 self.playing = true;
                 self.check_sounds();
                 self.stop_listening();
-                self.match_camera_to_scene();
+                self.move_camera(0.0);
                 self.scene_status = tf!(
                     "Playing the game from scene {start}",
                     "Probando el juego desde la escena {start}"
@@ -818,9 +827,6 @@ impl StudioState {
         self.playing = false;
         self.end_run();
         self.session.reset_play();
-        if let Some(cam) = self.edit_camera.take() {
-            self.camera = cam;
-        }
         self.match_camera_to_scene();
         self.scene_status = t(
             "Scene restored to how it was before Play",
@@ -893,11 +899,11 @@ impl StudioState {
 
     /// Starts editing `world`, which is in `path` (nowhere for the demo scene).
     fn show_world(&mut self, world: World, path: Option<PathBuf>, mtime: Option<SystemTime>) {
-        self.camera = Camera::for_mode(world.config.mode);
         self.session.replace_world(world);
         self.last_mtime = mtime;
         self.playing = false;
         self.end_run();
+        self.camera = Camera::for_mode(self.session.world().config.mode);
         self.reload_prompt = false;
         self.selected = None;
         self.elements_tab = ElementsTab::default();
@@ -1487,8 +1493,11 @@ impl StudioState {
                 );
             }
 
+            // The scene's own cameras decide the view while the game runs.
+            let free = !self.playing || self.session.world().cams.is_empty();
+
             // Camera orbit / pan on drag
-            if response.dragged() {
+            if free && response.dragged() {
                 let delta = response.drag_delta();
                 match self.camera.mode {
                     SceneMode::D3 => {
@@ -1502,7 +1511,7 @@ impl StudioState {
             }
 
             // Camera zoom on scroll over viewport
-            if response.hovered() {
+            if free && response.hovered() {
                 let scroll_y = ui.input(|i| i.smooth_scroll_delta.y);
                 if scroll_y.abs() > 0.0 {
                     let factor = (1.0 + scroll_y * 0.002).clamp(0.75, 1.35);
@@ -1974,7 +1983,6 @@ fn swallow_activation_keys(ctx: &egui::Context) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use motor_player::FIXED_DT;
 
     fn press(key: Key) -> egui::Event {
         egui::Event::Key {
@@ -2303,6 +2311,92 @@ mod tests {
             state.camera.pan
         );
         state.reset();
+        assert_eq!(state.camera, before);
+    }
+
+    /// Studio with a 3D scene seen by a camera that follows `h`, moved a little for editing.
+    fn camera_scene(name: &str, extra: &str) -> (StudioState, Camera) {
+        let dir = scene_dir(name);
+        let a = dir.join("a.dsl");
+        let text = format!(
+            "scene a mode=3d\ncam a follow=h dist=10\ncam b at(0,3,9)\ne h @box(1,1,1) at(2,0,3)\n{extra}"
+        );
+        std::fs::write(&a, text).unwrap();
+        std::fs::write(dir.join("b.dsl"), "scene b mode=3d\n").unwrap();
+        std::fs::write(dir.join(PROJECT_FILE), "game J start=b\n").unwrap();
+        let mut state = StudioApp::new(Some(a)).state;
+        state.camera.orbit(0.3, 0.1);
+        let before = state.camera;
+        (state, before)
+    }
+
+    #[test]
+    fn play_and_step_use_the_scene_camera_and_reset_restores_the_view() {
+        let (mut state, before) = camera_scene("cam3d", "");
+        state.step_once();
+        assert_eq!(state.camera.target, Vec3::new(2.0, 1.0, 3.0));
+        state.reset();
+        assert_eq!(state.camera, before);
+        state.play_pause();
+        state.advance_play(FIXED_DT * 1.5);
+        assert_eq!(state.camera.target, Vec3::new(2.0, 1.0, 3.0));
+        state.reset();
+        assert_eq!(state.camera, before);
+    }
+
+    #[test]
+    fn leaving_a_camera_scene_keeps_the_editing_view_for_reset() {
+        // At once: the first scene was never seen.
+        let (mut state, before) = camera_scene("cam-leave", "on start -> goto(b)\n");
+        state.step_once();
+        assert_eq!(state.session.world().config.name, "b");
+        assert_eq!(state.camera, Camera::default_3d());
+        state.reset();
+        assert_eq!(state.camera, before);
+    }
+
+    #[test]
+    fn play_3d_without_cameras_keeps_the_editing_view() {
+        let dir = scene_dir("nocam3d");
+        let a = dir.join("a.dsl");
+        std::fs::write(
+            &a,
+            "scene a mode=3d\ne h @box(1,1,1) at(0,0,0) +ctrl_basic\n",
+        )
+        .unwrap();
+        let mut state = StudioApp::new(Some(a)).state;
+        state.camera.orbit(0.3, 0.1);
+        let before = state.camera;
+        state.play_pause();
+        for _ in 0..60 {
+            state.advance_play(FIXED_DT);
+        }
+        assert_eq!(state.camera, before);
+    }
+
+    #[test]
+    fn opening_reloading_or_playing_again_during_play_forgets_the_game_view() {
+        let (mut state, before) = camera_scene("cam-reload", "on start -> camera(b 5)\n");
+        let path = state.scene_path.clone().unwrap();
+        let play = |state: &mut StudioState| {
+            state.play_pause();
+            state.advance_play(FIXED_DT * 1.5);
+            state.advance_play(FIXED_DT);
+            assert!(state.edit_camera.is_some());
+        };
+        play(&mut state);
+        state.reload_scene_from_disk();
+        assert_eq!(state.camera, before);
+        assert!(state.edit_camera.is_none());
+
+        play(&mut state);
+        assert!(state.open_scene(path));
+        assert_eq!(state.camera, Camera::default_3d());
+        assert!(state.edit_camera.is_none());
+
+        state.camera = before;
+        play(&mut state);
+        state.play_game();
         assert_eq!(state.camera, before);
     }
 
