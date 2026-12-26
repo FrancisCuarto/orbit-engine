@@ -1,5 +1,10 @@
 //! Sound in the DSL and in the simulation (F2). The core only says what should be heard.
 
+use std::io::Cursor;
+
+use motor_core::assets::{
+    list_assets, list_model_assets, list_png_assets, missing_sounds, sound_seconds, AssetKind,
+};
 use motor_core::{
     apply_patch, get_entity_state, inspect_world_summary, parse_dsl, serialize_dsl, simulate, step,
     InputScript, SimEvent, Sound, World,
@@ -314,4 +319,152 @@ fn get_entity_shows_the_sfx() {
     let w = parse_dsl("scene a\ne h @box(1,1,1) sfx(hurt=c.wav jump=a.wav)").unwrap();
     let state = get_entity_state(&w, "h").unwrap();
     assert!(state.ends_with(" sfx=jump:a.wav,hurt:c.wav"), "{state}");
+}
+
+/// A `fmt ` chunk: format tag, channels, rate, bits.
+fn fmt(tag: u16, channels: u16, rate: u32, bits: u16) -> Vec<u8> {
+    let block = channels * bits / 8;
+    let mut out = tag.to_le_bytes().to_vec();
+    out.extend(channels.to_le_bytes());
+    out.extend(rate.to_le_bytes());
+    out.extend((rate * u32::from(block)).to_le_bytes());
+    out.extend(block.to_le_bytes());
+    out.extend(bits.to_le_bytes());
+    out
+}
+
+fn riff(chunks: &[(&[u8; 4], &[u8])]) -> Vec<u8> {
+    let mut body = b"WAVE".to_vec();
+    for (id, data) in chunks {
+        body.extend(*id);
+        body.extend((data.len() as u32).to_le_bytes());
+        body.extend(*data);
+        body.extend(vec![0; data.len() % 2]);
+    }
+    let mut out = b"RIFF".to_vec();
+    out.extend((body.len() as u32).to_le_bytes());
+    out.extend(body);
+    out
+}
+
+fn seconds(bytes: &[u8]) -> Option<f32> {
+    sound_seconds(Cursor::new(bytes))
+}
+
+#[test]
+fn wav_length() {
+    let pcm = fmt(1, 1, 22050, 16);
+    let data = vec![0u8; 8820 * 2];
+    let good = riff(&[(b"fmt ", &pcm), (b"data", &data)]);
+    assert_eq!(seconds(&good), Some(0.4));
+    let listed = riff(&[(b"LIST", b"odd"), (b"fmt ", &pcm), (b"data", &data)]);
+    assert_eq!(seconds(&listed), Some(0.4));
+    let float = riff(&[(b"fmt ", &fmt(3, 1, 11025, 32)), (b"data", &data)]);
+    assert_eq!(seconds(&float), Some(0.4));
+
+    let extensible = |tag: u8, bits: u16| {
+        let mut f = fmt(0xfffe, 1, 22050, bits);
+        f.extend([22, 0, bits as u8, 0, 4, 0, 0, 0, tag, 0]);
+        f.extend(*b"\0\0\0\0\x10\0\x80\0\0\xaa\0\x38\x9b\x71");
+        riff(&[(b"fmt ", &f), (b"data", &data)])
+    };
+    assert_eq!(seconds(&extensible(1, 16)), Some(0.4));
+    assert_eq!(seconds(&extensible(3, 32)), Some(0.2));
+
+    let mut no_rate = pcm.clone();
+    no_rate[4..12].fill(0);
+    let mut no_byte_rate = pcm.clone();
+    no_byte_rate[8..12].fill(0);
+    let mut no_channels = pcm.clone();
+    no_channels[2..4].fill(0);
+    for (name, bad) in [
+        (
+            "adpcm",
+            riff(&[(b"fmt ", &fmt(2, 1, 22050, 16)), (b"data", &data)]),
+        ),
+        (
+            "f64",
+            riff(&[(b"fmt ", &fmt(3, 1, 22050, 64)), (b"data", &data)]),
+        ),
+        ("other subformat", extensible(6, 16)),
+        ("rate 0", riff(&[(b"fmt ", &no_rate), (b"data", &data)])),
+        (
+            "byte rate 0",
+            riff(&[(b"fmt ", &no_byte_rate), (b"data", &data)]),
+        ),
+        (
+            "channels 0",
+            riff(&[(b"fmt ", &no_channels), (b"data", &data)]),
+        ),
+        ("no samples", riff(&[(b"fmt ", &pcm), (b"data", b"")])),
+        ("no fmt", riff(&[(b"data", &data)])),
+        ("empty", vec![]),
+        ("cut", good[..10].to_vec()),
+    ] {
+        assert_eq!(seconds(&bad), None, "{name}");
+    }
+    // `data` says more than there is.
+    assert_eq!(seconds(&good[..44 + 8820]), Some(0.2));
+}
+
+const TONE: &[u8] = include_bytes!("data/tone.ogg");
+
+#[test]
+fn ogg_length() {
+    assert!((seconds(TONE).unwrap() - 0.4).abs() < 0.001);
+    let mut opus = TONE.to_vec();
+    opus[28..36].copy_from_slice(b"OpusHead");
+    for bad in [b"just some text".as_slice(), &TONE[..30], &opus] {
+        assert_eq!(seconds(bad), None);
+    }
+}
+
+fn assets(name: &str, files: &[(&str, &[u8])]) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("orbit-sound-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for (file, bytes) in files {
+        std::fs::write(dir.join(file), bytes).unwrap();
+    }
+    dir
+}
+
+#[test]
+fn sounds_are_listed_apart_from_images_and_models() {
+    let dir = assets(
+        "list",
+        &[("b.OGG", TONE), ("a.wav", b"no"), ("c.png", b"no")],
+    );
+    let all = list_assets(&dir);
+    let names: Vec<_> = all
+        .iter()
+        .map(|a| (a.file.as_str(), a.kind, a.is_valid()))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            ("a.wav", AssetKind::Sound, false),
+            ("b.OGG", AssetKind::Sound, true),
+            ("c.png", AssetKind::Image, false),
+        ]
+    );
+    assert_eq!(list_png_assets(&dir).len(), 1);
+    assert_eq!(list_model_assets(&dir).len(), 0);
+}
+
+#[test]
+fn missing_sounds_looks_everywhere() {
+    let w = parse_dsl(
+        "scene a mode=2d music=m.ogg\ndef d @rect(1,1) sfx(jump=d.wav)\n\
+         e x @rect(1,1) at(0,0) sfx(land=x.wav hurt=ok.ogg)\n\
+         on start -> sound(r.wav), sound(m.ogg), p(x sfx(hurt=p.wav))",
+    )
+    .unwrap();
+    let dir = assets("missing", &[("ok.ogg", TONE), ("r.wav", b"broken")]);
+    let all = ["d.wav", "m.ogg", "p.wav", "r.wav", "x.wav"];
+    assert_eq!(missing_sounds(&w, &dir), all);
+    for file in all {
+        std::fs::write(dir.join(file), TONE).unwrap();
+    }
+    assert_eq!(missing_sounds(&w, &dir), [""; 0]);
 }
