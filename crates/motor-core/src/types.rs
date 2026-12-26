@@ -20,6 +20,16 @@ pub struct SceneConfig {
     pub music: Option<Sound>,
 }
 
+/// Sounds an entity makes by itself (`sfx(...)`). At least one of the three is set.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Sfx {
+    pub jump: Option<String>,
+    pub land: Option<String>,
+    pub hurt: Option<String>,
+    /// How loud all of them play, 0 to 1.
+    pub vol: f32,
+}
+
 /// A sound file of `assets/` and how loud it plays (`vol`, 0 to 1).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Sound {
@@ -237,6 +247,9 @@ pub struct Entity {
     /// 3D model drawn over the shape (`mdl(...)`).
     #[serde(default)]
     pub model: Option<ModelRef>,
+    /// Sounds it makes by itself (`sfx(...)`).
+    #[serde(default)]
+    pub sfx: Option<Sfx>,
     /// Element this entity is a copy of (`e <id> :<name>`).
     #[serde(default)]
     pub element: Option<String>,
@@ -266,6 +279,7 @@ impl Entity {
             tags: Vec::new(),
             sprite: None,
             model: None,
+            sfx: None,
             element: None,
             hp: None,
             facing_left: false,
@@ -309,6 +323,9 @@ pub struct ElementDef {
     pub sprite: Option<Sprite>,
     #[serde(default)]
     pub model: Option<ModelRef>,
+    /// Sounds it makes by itself (`sfx(...)`).
+    #[serde(default)]
+    pub sfx: Option<Sfx>,
     pub is_static: bool,
     pub is_dynamic: bool,
     pub has_collider: bool,
