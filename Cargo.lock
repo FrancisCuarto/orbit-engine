@@ -2176,6 +2176,7 @@ dependencies = [
  "gilrs",
  "glam",
  "image",
+ "motor-audio",
  "motor-core",
  "motor-render",
  "motor-tools",

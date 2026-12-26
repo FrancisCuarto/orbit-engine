@@ -1,8 +1,9 @@
 use glam::Vec3;
-use motor_core::assets::{list_model_assets, list_png_assets};
+use motor_core::assets::{list_model_assets, list_png_assets, missing_sounds};
+use motor_core::project::{simulate_game_with_saves, DirSource, SceneSource};
 use motor_core::{
     apply_patch, check_overlaps, format_shape, parse_dsl, serialize_dsl, simulate,
-    simulate_with_inputs, step, GameStatus, InputScript, InputState, Shape, SimEvent,
+    simulate_with_inputs, step, GameStatus, InputScript, InputState, MemSaves, Shape, SimEvent,
 };
 
 const MINIGAME: &str = include_str!("../../../examples/minigame.dsl");
@@ -49,6 +50,41 @@ fn sprites_example_is_valid_and_winnable() {
     let script = InputScript::parse(SPRITES_SCRIPT).unwrap();
     simulate_with_inputs(&mut world, 900, 1.0 / 60.0, &script);
     assert_eq!(world.status, GameStatus::Won);
+}
+
+/// Winning input for `examples/sonido/proyecto.orbit` (also quoted in the README).
+const SOUND_SCRIPT: &str = "0-899:right,45:jump";
+
+#[test]
+fn sound_example_is_valid_and_winnable() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/sonido");
+    let src = DirSource::open(&dir).unwrap();
+    for scene in ["nivel1", "nivel2"] {
+        let world = src.load(scene).unwrap();
+        assert_eq!(
+            serialize_dsl(&parse_dsl(&serialize_dsl(&world)).unwrap()),
+            serialize_dsl(&world)
+        );
+        assert!(world.config.music.is_some(), "{scene}");
+        assert_eq!(missing_sounds(&world, &dir.join("assets")), [""; 0]);
+    }
+
+    let mut world = src.load("nivel1").unwrap();
+    let script = InputScript::parse(SOUND_SCRIPT).unwrap();
+    let events = simulate_game_with_saves(
+        &mut world,
+        900,
+        1.0 / 60.0,
+        &script,
+        &src,
+        &mut MemSaves::default(),
+    );
+    assert_eq!(world.status, GameStatus::Won);
+    assert_eq!(world.config.name, "nivel2");
+    for wanted in ["salto.wav", "caida.wav", "golpe.wav", "moneda.wav"] {
+        let heard = |e: &SimEvent| matches!(e, SimEvent::Sound { file, .. } if file == wanted);
+        assert!(events.iter().any(heard), "{wanted}");
+    }
 }
 
 /// Winning input for `examples/modelos/escena.dsl` (also quoted in the README).

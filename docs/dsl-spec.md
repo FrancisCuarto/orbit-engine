@@ -101,7 +101,7 @@ an id.
 | `load`, `load(<slot>)` | after this tick, load the game from `<slot>` (default `1`, written `load`; last one in a tick wins; §3h) |
 | `camera(<id> [s])` | switch the active camera to `<id>` (`s` > 0 = transition in seconds; omitted = cut; no-op if already active; last one in a tick wins; not drawn yet, §3j) |
 | `shake(<s>)` | shake the camera for `s` seconds (`s` > 0; cosmetic, never changes physics; not drawn yet, §3j) |
-| `sound(<file> [vol=<0..1>])` | play a sound once (cosmetic, never changes the game; not played yet, §3k) |
+| `sound(<file> [vol=<0..1>])` | play a sound once (cosmetic, never changes the game; §3k) |
 
 An action that cannot run in the game (e.g. the entity was destroyed) is skipped and reported
 as `failed(<event>: <reason>)`; the game goes on.
@@ -415,9 +415,6 @@ default values are omitted on serialization.
 - Filtered DSL views (`get_dsl_slice(filter)`) omit `cam` lines, like `var` and `input`.
 
 ## 3k. Sounds
-**Not played yet:** the game is silent in this version. Do not add `music=`, `sound(...)` or
-`sfx(...)` to a game; keep the ones it already has.
-
 ```text
 scene isla mode=2d bg=#87ceeb music=tema.ogg vol=0.6
 on touch(:heroe :moneda) -> destroy(other), sound(moneda.wav vol=0.5)
