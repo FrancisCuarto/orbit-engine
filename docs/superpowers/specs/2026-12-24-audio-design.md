@@ -95,7 +95,7 @@ Con `sfx` en el `World`, las partidas guardadas lo tratan como a `img`: nada cam
 
 - `AssetKind::Sound` y `AssetInfo.seconds`. `sound_seconds(archivo)` lee la duración de las cabeceras y
   del final, sin descodificar ni cargar el archivo entero (Studio mira la carpeta cada segundo).
-  WAV: PCM o coma flotante. OGG: solo Vorbis; Opus da `None`.
+  WAV: PCM o coma flotante de 32 bits. OGG: solo Vorbis; Opus da `None`.
 - `list_assets`: `salto.wav sound 0.4s`, o `x.ogg invalid sound`.
 - `simulate` lista `sound(salto.wav)` y al final `; missing sounds: x.ogg` si algún sonido de la escena
   no está o no sirve. Es como un agente, que no oye, se entera.
