@@ -134,6 +134,9 @@ Dragging a number counts as a single step, however far you move it. Studio remem
   every key in [Controls](#controls).
 - **⏸ Pause** stops it without losing its place.
 - **⏭ Step** advances one instant, useful to look at a collision in detail.
+- The game's music and sounds are heard with **▶ Play** and **▶ Play game**. **⏸ Pause** stops them and
+  ▶ Play goes on with them; **⏭ Step** makes no noise. If your computer has no sound, the game works
+  just the same, in silence.
 - **⟲ Reset** puts the scene back **exactly as it was before Play**, including edits you have not
   saved. It does not delete saved games.
 
@@ -143,6 +146,16 @@ rules make you win or lose, the view shows a large sign and the game stops until
 In a **2D** game the camera **follows the player** while you play: it moves smoothly, does not bounce
 with every jump and does not show what is outside the level (at the sides or under the lowest floor).
 Reset puts the camera back where you had it for editing.
+
+If the scene has **its own cameras**, Play and **⏭ Step** show the game from them, in 2D and in 3D:
+one can follow the player and another can stay still and show a place. A rule can **switch camera**
+(at once or over a few seconds) and **shake the camera** (in 3D, only if the scene has one). While
+the game runs, dragging in the view does not move them, unless the camera lets the player turn it:
+then you turn it by dragging with the **right button**. In 3D the player walks according to what you
+see: forward is into the screen. You create and adjust them in
+[Cameras](#cameras).
+There are two examples in `examples/camaras/`: `escena.dsl` (3D) and `lateral.dsl` (2D). A **3D**
+scene without cameras is seen from where you left the view while editing.
 
 The game's **score display** is at the top left of the view: the player's hearts (if it has health)
 and each variable with its value, for example **Coins 1/3** (the `/3` is the variable's maximum).
@@ -176,8 +189,9 @@ Everything can be undone with **Ctrl+Z**.
 3. Choose **what to do**. You can have several actions with **Add action**: win, lose, go back to the
    start, add to a variable or set it to a value, delete something, create a copy of an element, take
    or give health, change something (for example `-col`, so a door is no longer solid), **go to another
-   scene** (see [Several scenes](#several-scenes)), or **save the game** and **load the game** (see
-   [Save and load a game](#save-and-load-a-game)).
+   scene** (see [Several scenes](#several-scenes)), **save the game**, **load the game** (see
+   [Save and load a game](#save-and-load-a-game)) and **play a sound** (see
+   [Sound and music](#sound-and-music)).
 4. Press **Save rule**.
 
 In the actions, **it** is whatever triggered the rule (the one that touches, that interacts, that ran
@@ -230,6 +244,28 @@ gamepad buttons for each one:
 Controls are saved in the scene and everything can be undone with **Ctrl+Z**. While you type in a text
 field, the keys do not move the player.
 
+## Cameras
+
+In **Cameras**, in the **Scene** panel, below Controls, you choose where the game is seen from.
+**➕ Add camera** creates one that follows the player or, if there is no player, a still one that shows
+what the view shows at that moment. Each camera says what it does ("Follows player", "Still, looking
+at lighthouse") and the first one says **at the start**: the scene starts with it. Open it to change
+it:
+
+- **Follows** chooses whom it follows. In 3D you adjust the **Distance**, the **Turn** around it, the
+  **Tilt** (negative looks down) and the **Angle**, which is how much it takes in. In 2D you adjust the
+  **Zoom**. In both, the **Height** it looks at and the **Smoothness**: the seconds it takes to catch
+  up (0 = locked).
+- **Still** stays in its **Position**. In 3D it **looks at** a point or an entity, even if it moves.
+- **The player can turn it with the right button** (3D) lets them look around while playing.
+- **See from this camera** takes the view to where it is. It changes nothing in the game.
+- **Use the current view** puts a still camera where the view is: move the view until you like it and
+  press it.
+- **Use at the start** makes it the first and **Delete** removes it, if no rule uses it.
+
+To switch between them while playing, use a [rule](#game-rules): for example, "When player touches
+lever: switch to camera lighthouse". Everything can be undone with **Ctrl+Z**.
+
 ## Several scenes
 
 A game can have several scenes: levels, rooms, an ending screen. Each is a `.dsl` file and they all go
@@ -265,9 +301,18 @@ appears there, and comes back there after a fall.
 There is an example with three scenes in `examples/proyecto/`: a 2D level, a 3D level seen from above
 that you enter through a door, and an ending screen.
 
+In `examples/sonido/` there is a two-level game with music and sounds: open it with
+`cargo run -p motor-studio -- examples/sonido/nivel1.dsl`.
+
 **Nova** (`examples/nova/`) is the complete demo game: a 2D pixel-art platformer with a title screen, a
 long level and an ending. Open it with `cargo run -p motor-studio -- examples/nova/title.dsl` and
 press **Play game**.
+
+**Faro Astral** (`examples/faro_astral/`, in Spanish) is the **3D** example: a short game on floating
+islands with models, cameras, music and sounds. Open it with
+`cargo run -p motor-studio -- examples/faro_astral/title.dsl`, or from the examples in the list of
+projects, and press **▶ Play game**. You move with **WASD**, jump with **Space**, use the switches
+with **E** and turn the camera by dragging with the right button.
 
 ## Save and load a game
 
@@ -358,9 +403,9 @@ the internet or an account.
 The result is a `.zip`, for example `My game-Windows.zip`: send that file. If you export for your own
 system, the extracted game is left next to it and you can press **Try the game**.
 
-- **What it carries:** every scene of your game and only the images and models they use. It **never**
+- **What it carries:** every scene of your game and only the images, models and sounds they use. It **never**
   carries your keys, your notes for the AI, your ideas or the paths of your computer.
-- **It plays like Play:** same rules, same controls and gamepad. **Esc** opens the pause menu (continue,
+- **It plays like Play:** same rules, same controls and gamepad, same music and sounds. **Esc** opens the pause menu (continue,
   full screen, start again and quit) and **F11** switches to full screen.
 - **Saved games** stay on the player's computer. If you export a new version of the same game, with the
   same name, it finds them. For that, Studio keeps `exportar.orbit` next to your scenes: do not delete it.
@@ -371,7 +416,7 @@ system, the extracted game is left next to it and you can press **Try the game**
   turned on, it cannot be opened.
 - On Linux the icon shows in the game's window, but not on the file.
 
-If an image or a scene is missing, Studio says which one and where it is used, and does not export a
+If an image, a sound or a scene is missing, Studio says which one and where it is used, and does not export a
 broken game.
 
 ## Elements and images
@@ -399,7 +444,7 @@ In the **Elements** tab, the **Files (assets/)** list is at the bottom left:
 - On Windows, macOS and Linux with X11 you can also **drop PNG files on the window**. (On Linux with
   Wayland that does not work yet; use Import….)
 
-Only **PNG** images are accepted. If the name has spaces or symbols, Studio changes it to one the engine
+Images have to be **PNG**. If the name has spaces or symbols, Studio changes it to one the engine
 accepts (`Final Hero (1).PNG` → `Final_Hero__1_.png`). If there is already a different image with that
 name, the new one is saved as `name-2.png`. Importing is the one thing Ctrl+Z does not undo: if you make a
 mistake, delete the file from the folder.
@@ -500,6 +545,29 @@ is still its shape (box, sphere…), and that is what collides, rests on things 
 
 If a model is missing or broken, the entity is drawn with its image or color, as with images. Commit the
 `.glb` files in `assets/` to git together with the scene.
+
+## Sound and music
+
+Sounds live in `assets/`, like images.
+
+- **Bring sounds:** **Import…** accepts `.ogg` (Vorbis) and `.wav` files; you can also drop them on
+  the window, or copy them to `assets/` if their name has no spaces or parentheses. If Studio says that one cannot be used, save it in your audio
+  program as `.wav` or as `.ogg` (Vorbis). `.mp3` files are not accepted.
+- **Listen:** press **▶** next to a sound in the **Files (assets/)** list or in the scene. To stop it, press
+  **⏸** there or in the bar at the bottom. Listening does not change your scene.
+- **Set the music:** in the **Scene** tab, under Controls, there is **Music**. Choose a file and its volume.
+  The music repeats while you are in that scene. If the next scene has the same one, it goes on without a
+  cut; if it has another, it changes. *(none)* removes it.
+
+- **Sounds of an entity:** in the inspector (of the Scene or of an element), **Sounds** shows what is heard
+  without any rule: **When jumping** if the player controls it and it has gravity, **When landing** if it has gravity and **When
+  losing health** if it has health. They share one volume. In a copy it is its own setting: **Same as the
+  element** removes it, with the copy's other ones.
+- **Everything else, with rules:** the action **play a sound** plays a file once, with its volume. For example:
+  when the hero touches a coin, destroy the coin and play `coin.wav`.
+
+For long music use `.ogg`: it is much smaller. If a sound is missing, the game goes on in silence and the
+status bar says so when you press Play.
 
 ## AI assistant
 

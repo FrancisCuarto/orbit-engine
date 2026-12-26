@@ -4,7 +4,7 @@ use egui::RichText;
 
 use crate::i18n::t;
 
-fn shortcuts() -> [(&'static str, &'static str); 9] {
+fn shortcuts() -> [(&'static str, &'static str); 10] {
     [
         ("Ctrl+Z", t("Undo", "Deshacer")),
         ("Ctrl+Shift+Z / Ctrl+Y", t("Redo", "Rehacer")),
@@ -36,6 +36,16 @@ fn shortcuts() -> [(&'static str, &'static str); 9] {
             t(
                 "Turn (3D) or pan (2D) the camera",
                 "Girar (3D) o desplazar (2D) la cámara",
+            ),
+        ),
+        (
+            t(
+                "Drag with the right button",
+                "Arrastrar con el botón derecho",
+            ),
+            t(
+                "Turn the game's camera, if the game allows it (in Play)",
+                "Girar la cámara del juego, si el juego lo permite (en Play)",
             ),
         ),
         (
@@ -119,6 +129,14 @@ pub fn ui(ui: &mut egui::Ui) {
     );
     section(
         ui,
+        t("Cameras", "Cámaras"),
+        &[
+            t("Cameras (in the Scene panel) say where the game is seen from. One can follow the player and another can stay still and show a place.", "En Cámaras (panel de Escena) eliges desde dónde se ve el juego. Una puede seguir al jugador y otra quedarse quieta enseñando un lugar."),
+            t("The scene starts with the first one. A rule can switch camera or shake it.", "La escena empieza con la primera. Una regla puede cambiar de cámara o temblarla."),
+        ],
+    );
+    section(
+        ui,
         t("Saving and loading a game", "Guardar y cargar partida"),
         &[
             t("In the rules, “save the game” and “load the game” store and bring back the player's progress. You can leave the slot empty (it uses slot 1) or type another name, such as 2 or auto.", "En las reglas, «guardar la partida» y «cargar la partida» guardan y recuperan el progreso del jugador. Puedes dejar la ranura vacía (usa la ranura 1) o escribir otro nombre, como 2 o auto."),
@@ -163,6 +181,15 @@ pub fn ui(ui: &mut egui::Ui) {
     );
     section(
         ui,
+        t("Sound and music", "Sonido y música"),
+        &[
+            t("Import… also accepts .ogg and .wav sounds. ▶ next to a sound plays it.", "Importar… también acepta sonidos .ogg y .wav. ▶ junto a un sonido lo reproduce."),
+            t("“Music”, in the Scene tab, is what plays over and over while you are in that scene.", "«Música», en la pestaña Escena, es lo que suena una y otra vez mientras estás en esa escena."),
+            t("“Sounds”, in the inspector, are what something makes by itself when it jumps, lands or loses health. For the rest, use a rule: “play a sound”.", "«Sonidos», en el inspector, es lo que algo hace sonar al saltar, caer al suelo o perder vida. Para lo demás usa una regla: «reproducir un sonido»."),
+        ],
+    );
+    section(
+        ui,
         t("Try the game", "Probar el juego"),
         &[
             t(
@@ -176,6 +203,10 @@ pub fn ui(ui: &mut egui::Ui) {
             t(
                 "⏭ Step advances one instant, useful to look at a collision in detail.",
                 "⏭ Paso avanza un instante, útil para ver un choque en detalle.",
+            ),
+            t(
+                "The music and sounds are heard with ▶ Play. ⏸ Pause stops them and ⏭ Step makes no noise.",
+                "La música y los sonidos se oyen con ▶ Play. ⏸ Pausa los detiene y ⏭ Paso no hace ruido.",
             ),
         ],
     );
