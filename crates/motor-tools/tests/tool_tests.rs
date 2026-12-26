@@ -275,11 +275,15 @@ fn apply_patch_description_mentions_logic() {
         "load[(slot)]",
         "camera(cam [s])",
         "shake(s)",
+        "music=",
+        "sound(",
+        "sfx(jump=file",
+        "-sfx",
     ] {
         assert!(desc.contains(want), "missing {want}");
     }
     assert!(
-        desc.len() < 3000,
+        desc.len() < 3250,
         "description grew to {} chars",
         desc.len()
     );
@@ -294,6 +298,13 @@ fn two_scenes(first: &str) -> MemSource {
         keep: vec![],
         autosave: false,
     }
+}
+
+#[test]
+fn simulate_reports_sounds() {
+    let world = parse_dsl("scene a mode=2d\non every(0.1) -> sound(a.ogg vol=0.5)").unwrap();
+    let report = simulate(&world, &json!({"ticks": 12}), None, None).unwrap();
+    assert!(report.text.contains("sound(a.ogg)x2"), "{}", report.text);
 }
 
 #[test]

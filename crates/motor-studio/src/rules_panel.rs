@@ -5,8 +5,8 @@
 use egui::RichText;
 use motor_core::logic::{cmp_op_str, format_event, format_selector, format_target};
 use motor_core::{
-    effective_bindings, fmt_f32, validate_slot, CmpOp, Rule, RuleAction, RuleEvent, Selector,
-    Target, World, DEFAULT_SLOT,
+    effective_bindings, fmt_f32, format_sound, validate_slot, CmpOp, Rule, RuleAction, RuleEvent,
+    Selector, Sound, Target, World, DEFAULT_SLOT,
 };
 
 use crate::controls::action_label;
@@ -159,6 +159,7 @@ fn action_sentence(a: &RuleAction) -> String {
             "temblar la cámara {} s",
             fmt_f32(*s)
         ),
+        RuleAction::Sound(s) => tf!("play {}", "reproducir {}", s.file),
     }
 }
 
@@ -268,9 +269,10 @@ enum ActionKind {
     Load,
     Camera,
     Shake,
+    Sound,
 }
 
-const ACTION_KINDS: [(ActionKind, Tr); 15] = [
+const ACTION_KINDS: [(ActionKind, Tr); 16] = [
     (ActionKind::Win, Tr("win", "ganar")),
     (ActionKind::Lose, Tr("lose", "perder")),
     (
@@ -304,15 +306,24 @@ const ACTION_KINDS: [(ActionKind, Tr); 15] = [
         ActionKind::Shake,
         Tr("shake the camera", "temblar la cámara"),
     ),
+    (
+        ActionKind::Sound,
+        Tr("play a sound", "reproducir un sonido"),
+    ),
 ];
 
-/// The actions to choose from: Play does not draw cameras or shakes yet, so only a rule that
+/// The actions to choose from: Play has no cameras, shakes or sound yet, so only a rule that
 /// already has one shows it.
-// #59: when Play uses the scene's cameras, delete this and list ACTION_KINDS again.
+// #59: when Play uses the scene's cameras, offer Camera and Shake.
+// F2: offer it when Play has sound.
 fn offered(current: ActionKind) -> impl Iterator<Item = (ActionKind, Tr)> {
-    ACTION_KINDS
-        .into_iter()
-        .filter(move |(k, _)| *k == current || !matches!(k, ActionKind::Camera | ActionKind::Shake))
+    ACTION_KINDS.into_iter().filter(move |(k, _)| {
+        *k == current
+            || !matches!(
+                k,
+                ActionKind::Camera | ActionKind::Shake | ActionKind::Sound
+            )
+    })
 }
 
 #[derive(Debug, Clone)]
@@ -330,6 +341,8 @@ struct ActionDraft {
     slot: String,
     /// `camera`: camera id.
     camera: String,
+    /// `sound`: the file; its volume is `amount`.
+    sound: String,
 }
 
 impl ActionDraft {
@@ -353,6 +366,7 @@ impl ActionDraft {
             at: String::new(),
             slot: String::new(),
             camera: world.cams.first().map(|c| c.id.clone()).unwrap_or_default(),
+            sound: String::new(),
         }
     }
 
@@ -429,6 +443,11 @@ impl ActionDraft {
             RuleAction::Shake(seconds) => {
                 d.kind = ActionKind::Shake;
                 d.amount = *seconds;
+            }
+            RuleAction::Sound(s) => {
+                d.kind = ActionKind::Sound;
+                d.sound = s.file.clone();
+                d.amount = s.vol;
             }
         }
         d
@@ -536,6 +555,18 @@ impl ActionDraft {
                     .to_string());
                 }
                 format!("shake({})", fmt_f32(self.amount))
+            }
+            ActionKind::Sound => {
+                if self.sound.is_empty() {
+                    return Err(t("Choose a sound", "Elige un sonido").to_string());
+                }
+                format!(
+                    "sound({})",
+                    format_sound(&Sound {
+                        file: self.sound.clone(),
+                        vol: self.amount,
+                    })
+                )
             }
         })
     }
@@ -875,6 +906,7 @@ fn draft_editor(
                     match a.kind {
                         ActionKind::Camera => a.amount = 0.0,
                         ActionKind::Shake => a.amount = 0.3,
+                        ActionKind::Sound => a.amount = 1.0,
                         _ => {}
                     }
                 }
@@ -964,6 +996,9 @@ fn draft_editor(
                                 .clamp_existing_to_range(false),
                         );
                         ui.label(t("seconds", "segundos"));
+                    }
+                    ActionKind::Sound => {
+                        ui.label(&a.sound);
                     }
                     ActionKind::Win | ActionKind::Lose => {}
                 }
@@ -1238,6 +1273,24 @@ mod tests {
         assert_eq!(shake.to_dsl().unwrap(), "shake(0.3)");
         shake.amount = 0.0;
         assert!(shake.to_dsl().is_err());
+    }
+
+    #[test]
+    fn sound_draft_roundtrip() {
+        let world = parse_dsl(BASE).unwrap();
+        for line in [
+            "on start -> sound(a.ogg vol=0.5)",
+            "on start -> sound(a.ogg), win",
+        ] {
+            let draft = Draft::from_rule(&rule(line), &world);
+            assert_eq!(draft.patch().unwrap(), line);
+        }
+        assert!(!offered(ActionKind::Win).any(|(k, _)| k == ActionKind::Sound));
+        assert!(offered(ActionKind::Sound).any(|(k, _)| k == ActionKind::Sound));
+        assert_eq!(
+            sentence(&rule("on start -> sound(a.ogg)")),
+            "Al empezar: reproducir a.ogg"
+        );
     }
 
     #[test]
