@@ -109,11 +109,18 @@ impl Camera {
         (near_pt, dir)
     }
 
-    /// Orbits the 3D camera around `target` by `delta_yaw` and `delta_pitch` radians.
+    /// Orbits the 3D camera around `target` by `delta_yaw` and `delta_pitch` radians, upright.
     pub fn orbit(&mut self, delta_yaw: f32, delta_pitch: f32) {
         let offset = self.eye - self.target;
         let radius = offset.length().max(0.1);
-        let yaw = offset.z.atan2(offset.x) + delta_yaw;
+        // A view from straight above has no angle of its own: it was drawn with -Z up.
+        let from = if self.up == Vec3::Y {
+            offset.z.atan2(offset.x)
+        } else {
+            std::f32::consts::FRAC_PI_2.copysign(offset.y)
+        };
+        self.up = Vec3::Y;
+        let yaw = from + delta_yaw;
         let pitch = (offset.y / radius).clamp(-1.0, 1.0).asin() + delta_pitch;
         let clamped_pitch = pitch.clamp(-1.5, 1.5);
 
@@ -401,5 +408,17 @@ mod tests {
         let (origin, dir) = cam.screen_to_ray(400.0, 300.0, 800.0, 600.0);
         assert!((dir - Vec3::new(0.0, 0.0, -1.0)).length() < 1e-4);
         assert!((origin.z - (10.0 - cam.near)).abs() < 1e-2);
+    }
+
+    #[test]
+    fn orbit_straightens_a_top_down_view() {
+        let w = motor_core::parse_dsl("scene s mode=3d\ncam top at(0,10,0)").unwrap();
+        let mut cam = crate::camera_of(&w, "top", 1.5).unwrap();
+        assert_eq!(cam.up, Vec3::NEG_Z);
+        cam.orbit(0.1, 0.0);
+        assert_eq!(cam.up, Vec3::Y);
+        assert!(cam.view_proj(1.5).is_finite());
+        assert!(cam.eye.z > cam.target.z);
+        assert!((cam.eye.x - cam.target.x).abs() < cam.eye.z - cam.target.z);
     }
 }

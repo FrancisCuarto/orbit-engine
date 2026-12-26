@@ -8,6 +8,7 @@ description = "Orbit Engine player: the Play loop, input, on-screen display and 
 
 [dependencies]
 motor-core.workspace = true
+motor-audio.workspace = true
 motor-render.workspace = true
 wgpu.workspace = true
 winit.workspace = true

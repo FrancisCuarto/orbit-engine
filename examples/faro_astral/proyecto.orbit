@@ -1,0 +1,3 @@
+# Orbit Engine: Faro Astral, a short 3D game on floating islands. See README.md.
+game Faro_Astral start=title autosave
+keep Fragmentos hp

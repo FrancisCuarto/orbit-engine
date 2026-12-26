@@ -15,6 +15,26 @@ pub struct SceneConfig {
     pub name: String,
     pub mode: SceneMode,
     pub bg: [f32; 4],
+    /// Music that repeats while the scene plays.
+    #[serde(default)]
+    pub music: Option<Sound>,
+}
+
+/// Sounds an entity makes by itself (`sfx(...)`). At least one of the three is set.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Sfx {
+    pub jump: Option<String>,
+    pub land: Option<String>,
+    pub hurt: Option<String>,
+    /// How loud all of them play, 0 to 1.
+    pub vol: f32,
+}
+
+/// A sound file of `assets/` and how loud it plays (`vol`, 0 to 1).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Sound {
+    pub file: String,
+    pub vol: f32,
 }
 
 impl Default for SceneConfig {
@@ -23,6 +43,7 @@ impl Default for SceneConfig {
             name: "untitled".to_string(),
             mode: SceneMode::D3,
             bg: [0.0706, 0.0706, 0.0941, 1.0], // #121218
+            music: None,
         }
     }
 }
@@ -226,6 +247,9 @@ pub struct Entity {
     /// 3D model drawn over the shape (`mdl(...)`).
     #[serde(default)]
     pub model: Option<ModelRef>,
+    /// Sounds it makes by itself (`sfx(...)`).
+    #[serde(default)]
+    pub sfx: Option<Sfx>,
     /// Element this entity is a copy of (`e <id> :<name>`).
     #[serde(default)]
     pub element: Option<String>,
@@ -255,6 +279,7 @@ impl Entity {
             tags: Vec::new(),
             sprite: None,
             model: None,
+            sfx: None,
             element: None,
             hp: None,
             facing_left: false,
@@ -298,6 +323,9 @@ pub struct ElementDef {
     pub sprite: Option<Sprite>,
     #[serde(default)]
     pub model: Option<ModelRef>,
+    /// Sounds it makes by itself (`sfx(...)`).
+    #[serde(default)]
+    pub sfx: Option<Sfx>,
     pub is_static: bool,
     pub is_dynamic: bool,
     pub has_collider: bool,
@@ -368,6 +396,9 @@ pub struct CamFollow {
     pub smooth: f32,
     pub bounds: Option<(Vec2, Vec2)>,
     pub deadzone: Vec2,
+    /// The player turns it (`InputState::look`).
+    #[serde(default)]
+    pub orbit: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -393,6 +424,16 @@ impl CamFollow {
             smooth: Self::DEFAULT_SMOOTH,
             bounds: None,
             deadzone: Vec2::ZERO,
+            orbit: false,
+        }
+    }
+
+    /// Its `yaw` once the player has turned it `look` degrees.
+    pub fn turned(&self, look: i32) -> i32 {
+        if self.orbit {
+            self.yaw + look
+        } else {
+            self.yaw
         }
     }
 }
@@ -426,6 +467,9 @@ impl Cam {
 pub struct InputState {
     #[serde(default)]
     pub held: BTreeSet<String>,
+    /// Degrees (0 to 359) the player has turned an `orbit` camera, added to its `yaw`.
+    #[serde(default)]
+    pub look: i32,
 }
 
 impl InputState {
@@ -533,6 +577,8 @@ pub enum RuleAction {
     },
     /// `shake(<seconds>)`: shake the camera for `<seconds>` seconds.
     Shake(f32),
+    /// `sound(<file> [vol=V])`: plays a sound once.
+    Sound(Sound),
 }
 
 /// `on <event> -> <action>, <action>…`. At most one rule per event.
@@ -623,6 +669,11 @@ pub enum SimEvent {
     /// The camera was shaken (`shake(<seconds>)`).
     Shake {
         seconds: f32,
+    },
+    /// A sound to play now. Whoever shows the game plays it; the simulation never waits for it.
+    Sound {
+        file: String,
+        vol: f32,
     },
     /// A rule action could not run (the rule is named by its event or action).
     ActionFailed {
