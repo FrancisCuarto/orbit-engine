@@ -1,6 +1,8 @@
 use glam::Vec3;
 use std::collections::BTreeSet;
 
+use crate::camera::cam_back;
+use crate::dsl::strip_func;
 use crate::logic::validate_var_name;
 use crate::types::{Entity, GameStatus, InputState, SceneMode, Sfx, SimEvent, World};
 
@@ -241,19 +243,28 @@ fn carry_riders(world: &mut World, deltas: &[Vec3], is_2d: bool) {
 fn apply_controllers(world: &mut World, dt: f32, is_2d: bool) {
     let held = |a: &str| world.input.is_held(a);
     let axis = |neg: &str, pos: &str| (held(pos) as i8 - held(neg) as i8) as f32;
-    let dir = Vec3::new(
+    let keys = Vec3::new(
         axis("left", "right"),
         0.0,
         if is_2d { 0.0 } else { axis("fwd", "back") },
     );
+    // In 3D the player moves in the directions seen by the camera.
+    let dir = match cam_back(world) {
+        Some(back) => Vec3::new(
+            keys.x * back.y + keys.z * back.x,
+            0.0,
+            keys.z * back.y - keys.x * back.x,
+        ),
+        None => keys,
+    };
     let jump = held("jump");
 
     for entity in &mut world.entities {
         let Some(ctrl) = entity.controller else {
             continue;
         };
-        if dir.x != 0.0 {
-            entity.facing_left = dir.x < 0.0;
+        if keys.x != 0.0 {
+            entity.facing_left = keys.x < 0.0;
         }
         if entity.physics.is_dynamic {
             entity.physics.velocity.x = dir.x * ctrl.speed;
@@ -374,10 +385,12 @@ pub fn simulate(world: &mut World, ticks: u32, dt: f32) -> Vec<SimEvent> {
 /// where `<keys>` joins input action names with `+`: the built-in ones
 /// (`left|right|fwd|back|jump|attack|interact|pause`) or the scene's own (`input` lines).
 /// `up`, `down` and `act` still mean `fwd`, `back` and `interact`.
+/// `look(90)` turns the camera of the game, if the player can turn it.
 /// Example: `"0-90:right,40:right+jump"`. See [`crate::input::check_script_actions`].
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct InputScript {
-    segments: Vec<(u32, u32, InputState)>,
+    /// First and last tick, what is held and, if the segment turns the camera, to where.
+    segments: Vec<(u32, u32, InputState, Option<i32>)>,
 }
 
 impl InputScript {
@@ -403,7 +416,15 @@ impl InputScript {
                 return Err(format!("empty tick range in '{seg}'"));
             }
             let mut state = InputState::default();
+            let mut look = None;
             for key in keys.split('+').map(str::trim) {
+                if let Some(degrees) = strip_func(key, "look") {
+                    let degrees: i32 = degrees.trim().parse().map_err(|_| {
+                        format!("invalid '{key}' in '{seg}': look needs whole degrees, as look(90)")
+                    })?;
+                    look = Some(degrees.rem_euclid(360));
+                    continue;
+                }
                 let action = match key {
                     "up" => "fwd",
                     "down" => "back",
@@ -415,17 +436,18 @@ impl InputScript {
                 })?;
                 state.press(action);
             }
-            segments.push((from, to, state));
+            segments.push((from, to, state, look));
         }
         Ok(Self { segments })
     }
 
-    /// Union of all segments active at relative tick `t`.
+    /// Union of all segments active at relative tick `t`; the last `look` wins.
     pub fn at(&self, t: u32) -> InputState {
         let mut s = InputState::default();
-        for (from, to, k) in &self.segments {
+        for (from, to, k, look) in &self.segments {
             if (*from..=*to).contains(&t) {
                 s.held.extend(k.held.iter().cloned());
+                s.look = look.unwrap_or(s.look);
             }
         }
         s
@@ -435,7 +457,7 @@ impl InputScript {
     pub fn actions(&self) -> BTreeSet<String> {
         self.segments
             .iter()
-            .flat_map(|(_, _, k)| k.held.iter().cloned())
+            .flat_map(|(_, _, k, _)| k.held.iter().cloned())
             .collect()
     }
 }

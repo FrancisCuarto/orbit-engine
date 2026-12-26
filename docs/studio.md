@@ -153,8 +153,10 @@ suelo más bajo). Reset devuelve la cámara a donde la tenías para editar.
 
 Si la escena tiene **cámaras propias**, Play y **⏭ Paso** muestran el juego desde ellas, en 2D y en
 3D: una puede seguir al jugador y otra quedarse quieta enseñando un lugar. Una regla puede
-**cambiar de cámara** (de golpe o en unos segundos) y **temblar la cámara** (en 3D, solo si la escena tiene una). Mientras el juego
-corre, arrastrar en la vista no las mueve. Por ahora las cámaras se piden al asistente o se
+**cambiar de cámara** (de golpe o en unos segundos) y **temblar la cámara** (en 3D, solo si la
+escena tiene una). Mientras el juego corre, arrastrar en la vista no las mueve, salvo que la cámara
+deje que el jugador la gire: entonces se gira arrastrando con el **botón derecho**. En 3D el jugador
+camina según lo que ves: adelante es hacia el fondo de la pantalla. Por ahora las cámaras se piden al asistente o se
 escriben en el archivo de la escena. Hay dos ejemplos en `examples/camaras/`: `escena.dsl` (3D) y
 `lateral.dsl` (2D). Una escena **3D** sin cámaras se ve desde donde la dejaste al editar.
 

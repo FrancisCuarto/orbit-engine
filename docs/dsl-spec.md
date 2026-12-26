@@ -44,7 +44,7 @@ A copy of an element (§3c) uses `e <id> :<element> at(...)` instead and may lea
 - `+dyn` — Dynamic body affected by gravity and velocity.
 - `+col` — Enables AABB collision detection and resolution.
 - `+ctrl_basic` — Player controller (speed 5, jump 7). Reads per-tick input: left/right on X,
-  fwd/back on Z (3D only), jump when grounded. Studio maps WASD/arrows + Space; headless runs
+  fwd/back on Z (3D only; with a camera, as it sees them, §3j), jump when grounded. Studio maps WASD/arrows + Space; headless runs
   use scripted input (see §5).
 - `+patrol(x1,y1,z1..x2,y2,z2 v=<speed>)` — Deterministic back-and-forth patrol between two points at `speed` units/sec.
 - `+hp(<n>)` — Health, a whole number >= 1 (written after `+ctrl_basic`, before `+patrol`).
@@ -394,12 +394,13 @@ default values are omitted on serialization.
 | `smooth=` | `follow` | 2D and 3D | `0.15` | `0` to `10` | seconds to catch up (`0` = locked) |
 | `bounds(x1,y1..x2,y2)` | `follow` | 2D | level bounds | `x1 < x2`, `y1 < y2` | visible area limits on all four sides |
 | `deadzone(w,h)` | `follow` | 2D | `0,0` | `>= 0` | box in which the target moves without moving the camera |
+| `orbit` | `follow` | 3D | no | — | the player turns it by dragging with the right mouse button |
 | `look=<entity>` or `look(x,y,z)` | `at` | 3D | `0,0,0` | — | what the camera looks at |
 | `fov=` | both | 3D | `45` | `10` to `120` | vertical field of view in degrees |
 | `zoom=` | both | 2D | `1` | `0.05` to `100` | `1` = 10 world units tall; `2` = twice as close |
 
 - **Canonical order** inside the line: `follow dist height yaw pitch smooth bounds deadzone`
-  or `at look`, then `fov zoom`. `at` is written with two numbers when `z` is `0`.
+  or `at look`, then `fov zoom orbit`. `at` is written with two numbers when `z` is `0`.
 - **The first `cam` line** is the active camera when the scene starts. Camera ids are separate
   from entity ids (`cam faro at(10,6,-4) look=faro` is valid), and each camera id appears once
   in a file.
@@ -409,6 +410,12 @@ default values are omitted on serialization.
 - **Patches:** `cam <id> …` creates or replaces the camera in place; `cam <id> none` removes
   it. Deleting an entity named by a camera, or a camera used by a rule, fails and leaves the
   world untouched.
+- **Movement in 3D:** `+ctrl_basic` moves in the directions the active camera sees: `fwd` goes away
+  from the camera and `right` to the right of the screen. A `follow` camera uses its `yaw` (plus how
+  far the player has turned it, with `orbit`); an `at` camera, the direction it looks in. Without
+  `cam`, with an `at` camera that looks straight down, or when the entity it looks at is gone, `fwd`
+  is −Z and `right` is +X. During a transition the new camera already decides. The tilt, the
+  smoothing and the shake never change the game.
 - **Rules & saves:** rules switch the active camera with `camera(<id> [s])` and trigger camera
   shake with `shake(<s>)` (§3b). Changing scene (`goto`) starts with the new scene's first
   camera. Saved games store `cam <id>` when the active camera is not the first (§3h).
@@ -484,6 +491,8 @@ action the starting scene does not have is an error that lists the ones it has:
 ```text
 0-500:right,60-70:jump
 ```
+`look(<whole degrees>)` goes with the actions and says how far the player has turned an `orbit`
+camera (§3j): `0-200:fwd+look(90)`. When several segments have one, the last wins; without any it is 0.
 
 Over MCP and Studio's assistant, `simulate` always plays a **copy** of the scene: the scene
 itself never changes, so testing again needs no reload, and `save`/`load` use a fresh

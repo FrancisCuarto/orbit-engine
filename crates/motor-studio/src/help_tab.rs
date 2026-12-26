@@ -4,7 +4,7 @@ use egui::RichText;
 
 use crate::i18n::t;
 
-fn shortcuts() -> [(&'static str, &'static str); 9] {
+fn shortcuts() -> [(&'static str, &'static str); 10] {
     [
         ("Ctrl+Z", t("Undo", "Deshacer")),
         ("Ctrl+Shift+Z / Ctrl+Y", t("Redo", "Rehacer")),
@@ -36,6 +36,16 @@ fn shortcuts() -> [(&'static str, &'static str); 9] {
             t(
                 "Turn (3D) or pan (2D) the camera",
                 "Girar (3D) o desplazar (2D) la cámara",
+            ),
+        ),
+        (
+            t(
+                "Drag with the right button",
+                "Arrastrar con el botón derecho",
+            ),
+            t(
+                "Turn the game's camera, if the game allows it (in Play)",
+                "Girar la cámara del juego, si el juego lo permite (en Play)",
             ),
         ),
         (
