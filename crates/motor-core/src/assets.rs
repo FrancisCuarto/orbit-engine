@@ -291,6 +291,19 @@ pub fn validate_model_path(file: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Like [`validate_asset_path`], for sounds (`music=`, `sound(...)`).
+pub fn validate_sound_path(file: &str) -> Result<(), String> {
+    if file.is_empty() {
+        return Err("a sound needs a file name, e.g. sound(salto.wav)".to_string());
+    }
+    validate_relative_path(file, "sound")?;
+    let lower = file.to_ascii_lowercase();
+    if !lower.ends_with(".ogg") && !lower.ends_with(".wav") {
+        return Err(format!("'{file}': only .ogg and .wav sounds are supported"));
+    }
+    Ok(())
+}
+
 /// Every file of `assets/` that some DSL text names: `img(...)` and `mdl(...)`, also inside rules.
 /// Comments don't count.
 pub fn asset_refs(dsl: &str) -> BTreeSet<String> {

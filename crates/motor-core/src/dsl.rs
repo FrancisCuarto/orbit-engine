@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use glam::{Vec2, Vec3};
 
-use crate::assets::{validate_asset_path, validate_model_path};
+use crate::assets::{validate_asset_path, validate_model_path, validate_sound_path};
 use crate::camera::{format_cam, parse_cam_tokens, validate_cams, CamLine};
 use crate::element::{override_tokens, validate_element_name};
 use crate::error::MotorError;
@@ -13,7 +13,7 @@ use crate::logic::{
 };
 use crate::types::{
     BasicController, ElementDef, Entity, Health, Library, ModelFit, ModelRef, Patrol, Rule,
-    SceneConfig, SceneMode, Shape, Sprite, World,
+    SceneConfig, SceneMode, Shape, Sound, Sprite, World,
 };
 
 /// Parses an Orbit Engine DSL v0.1 string into a `World`. A `use` line fails: reading the
@@ -246,12 +246,16 @@ fn serialize(world: &World, filter: Option<&str>, view: bool) -> String {
         SceneMode::D2 => "2d",
         SceneMode::D3 => "3d",
     };
-    lines.push(format!(
+    let mut scene = format!(
         "scene {} mode={} bg={}",
         world.config.name,
         mode_str,
         format_hex_color(world.config.bg)
-    ));
+    );
+    if let Some(music) = &world.config.music {
+        scene.push_str(&format!(" music={}", format_sound(music)));
+    }
+    lines.push(scene);
     if let (Some(lib), None) = (&world.library, filter) {
         let mut line = format!("use {}", lib.file);
         if view {
@@ -341,7 +345,8 @@ pub(crate) fn tokenize_line(line: &str) -> Result<Vec<String>, String> {
     Ok(tokens)
 }
 
-/// Updates `SceneConfig` from `scene` command arguments (`<name> [mode=2d|3d] [bg=#rrggbb]`).
+/// Updates `SceneConfig` from `scene` command arguments (`<name> [mode=2d|3d] [bg=#rrggbb]
+/// [music=<file>|none] [vol=V]`).
 pub(crate) fn parse_scene_tokens(
     tokens: &[String],
     config: &mut SceneConfig,
@@ -356,6 +361,7 @@ pub(crate) fn parse_scene_tokens(
         idx = 1;
     }
 
+    let mut vol = None;
     for tok in &tokens[idx..] {
         if let Some(mode_val) = tok.strip_prefix("mode=") {
             config.mode = match mode_val {
@@ -365,9 +371,19 @@ pub(crate) fn parse_scene_tokens(
             };
         } else if let Some(bg_val) = tok.strip_prefix("bg=") {
             config.bg = parse_hex_color(bg_val).map_err(|e| e.to_string())?;
+        } else if let Some(file) = tok.strip_prefix("music=") {
+            config.music = match file {
+                "none" => None,
+                _ => Some(parse_sound(file)?),
+            };
+        } else if let Some(v) = tok.strip_prefix("vol=") {
+            vol = Some(parse_vol(v)?);
         } else {
             return Err(format!("unknown scene option '{tok}'"));
         }
+    }
+    if let Some(vol) = vol {
+        config.music.as_mut().ok_or("vol needs music=<file>")?.vol = vol;
     }
 
     Ok(())
@@ -603,6 +619,38 @@ pub(crate) fn parse_model(inner: &str) -> Result<ModelRef, String> {
         };
     }
     Ok(model)
+}
+
+/// Parses a volume: a number from 0 to 1.
+pub(crate) fn parse_vol(v: &str) -> Result<f32, String> {
+    parse_f32(v)
+        .ok()
+        .filter(|v| (0.0..=1.0).contains(v))
+        .ok_or_else(|| format!("vol must be a number from 0 to 1, got '{v}'"))
+}
+
+/// Parses the inside of `sound(<file> [vol=V])`.
+pub(crate) fn parse_sound(inner: &str) -> Result<Sound, String> {
+    let mut parts = inner.split_whitespace();
+    let file = parts.next().unwrap_or("");
+    validate_sound_path(file)?;
+    let vol = match (parts.next(), parts.next()) {
+        (None, _) => 1.0,
+        (Some(v), None) if v.starts_with("vol=") => parse_vol(&v["vol=".len()..])?,
+        _ => return Err("sound(...) needs '<file> [vol=<0..1>]'".to_string()),
+    };
+    Ok(Sound {
+        file: file.to_string(),
+        vol,
+    })
+}
+
+/// Formats a sound as written after `music=` and inside `sound(...)`: `a.ogg` or `a.ogg vol=0.5`.
+pub fn format_sound(s: &Sound) -> String {
+    match fmt_f32(s.vol).as_str() {
+        "1" => s.file.clone(),
+        vol => format!("{} vol={vol}", s.file),
+    }
 }
 
 /// Formats a model as its DSL token: `mdl(a.glb)` or `mdl(a.glb fit=stretch)`.
