@@ -202,6 +202,7 @@ A test without its variables returns early and says so.
 
 **Orbit Engine Studio** is a zero-WebView native editor designed for non-programmers (UI in English and Spanish; it follows your system and you can switch it in the top bar):
 
+- **Projects** — The list of games on this computer, shown when Studio opens without a file. It finds them by itself (read-only, local disks only, in the background) and remembers them.
 - **Scene** — Live 2D/3D viewport, entity list, inspector (transform, color, physics, patrol, tags), game rules written as sentences (touch, interact with E, timers, variables, health, go to another scene, save/load), scene variables, **Controls** (keys, mouse and gamepad buttons of each input action, plus your own actions for rules), the **scenes of the game** (levels, what carries over, autosave, **Play game** from the start scene), **Play / Pause / Step / Reset**, and viewport **Pin notes** (`pin_feedback.json`).
 - **Elements** — Define reusable game elements once with PNG sprites and horizontal sprite-sheet animations (`assets/`), preview animations live, and place linked copies that preserve per-instance overrides. Elements can be **shared by every scene of a game** (`use elementos.dsl`).
 - **Export game…** — Makes a `.zip` for Windows, macOS or Linux, from any of the three, that opens with a double click and needs nothing installed: only the scenes and assets the game uses, never keys, AI notes or ideas.

@@ -31,6 +31,13 @@ pub fn install_examples() {
     }
 }
 
+/// The person's copy of the examples, if there is one.
+pub fn examples() -> Option<PathBuf> {
+    work_dir()
+        .map(|dir| examples_dir(&dir))
+        .filter(|p| p.is_dir())
+}
+
 /// Whichever examples folder is already there, so changing the language does not add another.
 fn examples_dir(dir: &Path) -> PathBuf {
     ["Examples", "Ejemplos"]

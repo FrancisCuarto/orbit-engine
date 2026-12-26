@@ -17,6 +17,8 @@ mod intent_board;
 mod patches;
 mod pin_feedback;
 mod project_panel;
+mod projects;
+mod projects_screen;
 mod rules_panel;
 mod scene_panel;
 mod templates;
