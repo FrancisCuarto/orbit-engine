@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/motor-core",
+    "crates/motor-audio",
     "crates/motor-render",
     "crates/motor-tools",
     "crates/motor-agent",
@@ -12,13 +13,14 @@ members = [
 ]
 
 [workspace.package]
-version = "0.4.0"
+version = "0.5.0"
 edition = "2021"
 license = "Apache-2.0"
 repository = "https://github.com/FrancisCuarto/orbit-engine"
 
 [workspace.dependencies]
 motor-core = { path = "crates/motor-core" }
+motor-audio = { path = "crates/motor-audio" }
 motor-render = { path = "crates/motor-render" }
 motor-tools = { path = "crates/motor-tools" }
 motor-agent = { path = "crates/motor-agent" }

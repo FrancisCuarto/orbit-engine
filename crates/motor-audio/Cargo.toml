@@ -1,0 +1,20 @@
+[package]
+name = "motor-audio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Orbit Engine audio: plays a game's music and sounds, or silence when it can't"
+
+[dependencies]
+motor-core.workspace = true
+# Never its default features: they bring `symphonia` (MPL-2.0).
+rodio = { version = "0.23", default-features = false, features = ["lewton", "hound"] }
+
+# On Linux `rodio`'s own output (`playback`) links ALSA, and a game would not open without it.
+[target.'cfg(target_os = "linux")'.dependencies]
+pulseaudio = "0.3"
+pollster.workspace = true
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+rodio = { version = "0.23", default-features = false, features = ["lewton", "hound", "playback"] }
