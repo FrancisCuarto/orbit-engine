@@ -80,6 +80,9 @@ pub fn inspect_world_summary(world: &World) -> String {
             .collect();
         out.push_str(&format!(" cams:{}", cams.join(",")));
     }
+    if let Some(music) = &world.config.music {
+        out.push_str(&format!(" music:{}", music.file));
+    }
     if world.status != GameStatus::Playing {
         out.push_str(&format!(" status:{}", status_str(world.status)));
     }

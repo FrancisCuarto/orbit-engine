@@ -11,11 +11,12 @@ Orbit Engine's DSL is an ultra-compact, line-oriented declarative format designe
 
 ## 2. Scene Header
 ```text
-scene <name> [mode=2d|3d] [bg=#rrggbb]
+scene <name> [mode=2d|3d] [bg=#rrggbb] [music=<file> [vol=<0..1>]]
 ```
 - `name`: Semantic scene identifier (default: `untitled`).
 - `mode`: `2d` or `3d` (default: `3d`).
 - `bg`: Hex background color (default: `#121218`).
+- `music`: a sound file that repeats while the scene plays; `vol` is its volume (default `1`). See §3k.
 
 ## 3. Entity Declaration
 ```text
@@ -99,6 +100,7 @@ an id.
 | `load`, `load(<slot>)` | after this tick, load the game from `<slot>` (default `1`, written `load`; last one in a tick wins; §3h) |
 | `camera(<id> [s])` | switch the active camera to `<id>` (`s` > 0 = transition in seconds; omitted = cut; no-op if already active; last one in a tick wins; not drawn yet, §3j) |
 | `shake(<s>)` | shake the camera for `s` seconds (`s` > 0; cosmetic, never changes physics; not drawn yet, §3j) |
+| `sound(<file> [vol=<0..1>])` | play a sound once (cosmetic, never changes the game; not played yet, §3k) |
 
 An action that cannot run in the game (e.g. the entity was destroyed) is skipped and reported
 as `failed(<event>: <reason>)`; the game goes on.
@@ -410,6 +412,22 @@ default values are omitted on serialization.
   camera. Saved games store `cam <id>` when the active camera is not the first (§3h).
 - Filtered DSL views (`get_dsl_slice(filter)`) omit `cam` lines, like `var` and `input`.
 
+## 3k. Sounds
+**Not played yet:** the game is silent in this version. Do not add `music=` or `sound(...)` to a
+game; keep the ones it already has.
+
+```text
+scene isla mode=2d bg=#87ceeb music=tema.ogg vol=0.6
+on touch(:heroe :moneda) -> destroy(other), sound(moneda.wav vol=0.5)
+```
+- **Files:** `.ogg` (Vorbis) or `.wav`, relative to `assets/`, with the path rules of `img(...)`
+  (§3d). `vol` goes from `0` to `1` and is only written when it is not `1`.
+- **Music** belongs to the scene and repeats. In a patch, `scene music=<file>` replaces the file
+  and the volume, `scene vol=<v>` changes only the volume (an error without music) and
+  `scene music=none` removes it.
+- **`sound(...)`** is a rule action (§3b): it plays the file once.
+- The simulation only says what should be heard: with or without sounds, a game plays the same.
+
 ## 4. Atomic Patches (`apply_patch`)
 AI agents modify the world using atomic one-line commands (or multi-line patch batches):
 - **Add entity:** `e <id> @<primitive>(...) at(...) ...`
@@ -425,7 +443,7 @@ AI agents modify the world using atomic one-line commands (or multi-line patch b
 - **Delete entity:** `d <id>`
 - **Delete element:** `d :<name>` (copies are kept as plain entities)
 - **Share an element:** `share <name>` (every scene of the game can use it; see §3f)
-- **Scene config:** `scene <name> [mode=2d|3d] [bg=#rrggbb]`
+- **Scene config:** `scene <name> [mode=2d|3d] [bg=#rrggbb] [music=<file>|none] [vol=<0..1>]`
 - **Variable:** `var <name>=<n> [max=<n>]` (create or replace), `var <name> none` (remove)
 - **Input action:** `input <action>=<key>,<key>…` (create or replace), `input <action>=` (remove / reset; see §3i)
 - **Camera:** `cam <id> ...` (create or replace in place), `cam <id> none` (remove; see §3j)
@@ -471,9 +489,9 @@ files across runs.
 Rule effects are listed compactly: `var(monedas=3)` (last value only), `destroyed(id)`,
 `spawned(id)`, `interact(a->b)`, `hurt(id 2/3)`, `dead(id)`, `failed(<event>: <reason>)`,
 `scene(<name>)` (moved to another scene), `saved(<slot>)`, `loaded(<slot> <scene>)` (with
-`skipped=<n>` when entries were skipped), `camera(<id>)`, `shake(<s>)`.
-`inspect_world_summary` adds ` vars:monedas=2,tiempo=28` and ` cams:principal*,faro` (`*`
-marks the active camera), and `get_entity` adds ` hp=2/3` (and ` invuln` while invulnerable).
+`skipped=<n>` when entries were skipped), `camera(<id>)`, `shake(<s>)`, `sound(<file>)`.
+`inspect_world_summary` adds ` vars:monedas=2,tiempo=28`, ` cams:principal*,faro` (`*`
+marks the active camera) and ` music:tema.ogg`, and `get_entity` adds ` hp=2/3` (and ` invuln` while invulnerable).
 
 ## 6. Examples
 A 3D scene with plain entities:

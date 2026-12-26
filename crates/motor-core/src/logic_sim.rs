@@ -454,6 +454,12 @@ fn run_action(world: &mut World, action: &RuleAction, c: &Ctx, t: &mut Tick) -> 
         RuleAction::Shake(seconds) => {
             world.events.push(SimEvent::Shake { seconds: *seconds });
         }
+        RuleAction::Sound(s) => {
+            world.events.push(SimEvent::Sound {
+                file: s.file.clone(),
+                vol: s.vol,
+            });
+        }
     }
     Ok(())
 }
