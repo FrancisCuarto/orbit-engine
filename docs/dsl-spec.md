@@ -11,15 +11,16 @@ Orbit Engine's DSL is an ultra-compact, line-oriented declarative format designe
 
 ## 2. Scene Header
 ```text
-scene <name> [mode=2d|3d] [bg=#rrggbb]
+scene <name> [mode=2d|3d] [bg=#rrggbb] [music=<file> [vol=<0..1>]]
 ```
 - `name`: Semantic scene identifier (default: `untitled`).
 - `mode`: `2d` or `3d` (default: `3d`).
 - `bg`: Hex background color (default: `#121218`).
+- `music`: a sound file that repeats while the scene plays; `vol` is its volume (default `1`). See §3k.
 
 ## 3. Entity Declaration
 ```text
-e <id> @<primitive>(<params>) at(<x>,<y>[,<z>]) [rot(<x>,<y>,<z>)] [col(#rrggbb)] [img(...)] [mdl(...)] [+components...]
+e <id> @<primitive>(<params>) at(<x>,<y>[,<z>]) [rot(<x>,<y>,<z>)] [col(#rrggbb)] [img(...)] [mdl(...)] [sfx(...)] [+components...]
 ```
 A copy of an element (§3c) uses `e <id> :<element> at(...)` instead and may leave out the shape.
 
@@ -36,6 +37,7 @@ A copy of an element (§3c) uses `e <id> :<element> at(...)` instead and may lea
 - `col(#rrggbb)` — Albedo hex color (default `#cccccc`). With an image it is only the fallback.
 - `img(<file>.png [frames=N] [fps=F] [tile[=W]] [parallax=P])` — Draw a PNG instead of the flat color (see §3d).
 - `mdl(<file>.glb [fit=contain|stretch|none])` — Draw a 3D model over the shape (see §3g).
+- `sfx([jump=<file>] [land=<file>] [hurt=<file>] [vol=<0..1>])` — Sounds it makes by itself (see §3k).
 
 ### Components (`+...`)
 - `+static` — Immovable static body.
@@ -97,8 +99,9 @@ an id.
 | `goto(scene [at=id])` | after this tick, the game moves to another scene of its folder (§3e) |
 | `save`, `save(<slot>)` | after this tick, save the game to `<slot>` (default `1`, written `save`; last one in a tick wins; §3h) |
 | `load`, `load(<slot>)` | after this tick, load the game from `<slot>` (default `1`, written `load`; last one in a tick wins; §3h) |
-| `camera(<id> [s])` | switch the active camera to `<id>` (`s` > 0 = transition in seconds; omitted = cut; no-op if already active; last one in a tick wins; not drawn yet, §3j) |
-| `shake(<s>)` | shake the camera for `s` seconds (`s` > 0; cosmetic, never changes physics; not drawn yet, §3j) |
+| `camera(<id> [s])` | switch the active camera to `<id>` (`s` > 0 = transition in seconds; omitted = cut; no-op if already active; last one in a tick wins; §3j) |
+| `shake(<s>)` | shake the camera for `s` seconds (`s` > 0; cosmetic, never changes physics; §3j) |
+| `sound(<file> [vol=<0..1>])` | play a sound once (cosmetic, never changes the game; §3k) |
 
 An action that cannot run in the game (e.g. the entity was destroyed) is skipped and reported
 as `failed(<event>: <reason>)`; the game goes on.
@@ -124,22 +127,23 @@ on goal -> win
 An **element** is a reusable kind of thing in the game (the hero, a bat, a coin). Define it
 once, then place as many **copies** as you want:
 ```text
-def <name> @<primitive>(...) [col(#rrggbb)] [img(...)] [mdl(...)] [+components...] [+tags...]
+def <name> @<primitive>(...) [col(#rrggbb)] [img(...)] [mdl(...)] [sfx(...)] [+components...] [+tags...]
 e <id> :<name> at(<x>,<y>[,<z>]) [rot(...)] [overrides...] [+patrol(...)]
 ```
 - `<name>`: any text without spaces or parentheses that does not start with `+ - @ # :`
   (e.g. `heroe`, `murcielago_rojo`).
-- A `def` holds what every copy shares: shape, color, image, model, components and tags.
+- A `def` holds what every copy shares: shape, color, image, model, sounds, components and tags.
   Position, rotation and `+patrol` belong to each copy, so `at`, `rot`, `+patrol`, `-<x>` and
   `:<x>` are rejected inside a `def`.
 - In a file, a `def` must come before the copies that use it, and each name is defined once.
   A copy of an unknown element is an error that names the line.
 - **Overrides** on a copy are only the differences from its element: `@shape(...)`,
-  `col(...)`, `img(...)` or `-img` (no image), `mdl(...)` or `-mdl` (no model), `+comp`/`-comp`, `+tag`/`-tag`.
+  `col(...)`, `img(...)` or `-img` (no image), `mdl(...)` or `-mdl` (no model),
+  `sfx(...)` or `-sfx` (no sounds), `+comp`/`-comp`, `+tag`/`-tag`.
 
 **Inheritance rules**
 - A copy is "element + its overrides". The serializer writes only the overrides, in this order:
-  shape, `col`, `img`/`-img`, `mdl`/`-mdl`, components, removed tags, added tags.
+  shape, `col`, `img`/`-img`, `mdl`/`-mdl`, `sfx`/`-sfx`, components, removed tags, added tags.
 - Replacing a `def` (sending `def` again for an existing name) updates every copy: each copy
   keeps its own overrides and takes everything else from the new definition.
 - `p <id> :<name>` links an entity to an element and resets it to the element (position,
@@ -368,8 +372,8 @@ on press(dash) -> p(self at(4,0))
 
 ## 3j. Cameras (`cam`)
 
-**Not drawn yet:** the game does not show these cameras, transitions or shakes in this version.
-Do not add `cam` lines, `camera(...)` or `shake(...)` to a game; keep the ones it already has.
+Without `cam` lines, a 2D game follows the first `+ctrl_basic` entity inside the level, and a 3D
+game is seen from a still view that the player can turn and zoom with the mouse (`shake` does nothing there).
 
 ```text
 cam principal follow=jugador dist=9 pitch=-25
@@ -410,13 +414,35 @@ default values are omitted on serialization.
   camera. Saved games store `cam <id>` when the active camera is not the first (§3h).
 - Filtered DSL views (`get_dsl_slice(filter)`) omit `cam` lines, like `var` and `input`.
 
+## 3k. Sounds
+```text
+scene isla mode=2d bg=#87ceeb music=tema.ogg vol=0.6
+on touch(:heroe :moneda) -> destroy(other), sound(moneda.wav vol=0.5)
+```
+- **Files:** `.ogg` (Vorbis) or `.wav`, relative to `assets/`, with the path rules of `img(...)`
+  (§3d). `vol` goes from `0` to `1` and is only written when it is not `1`.
+  A `.wav` holds plain samples (PCM of 8 to 32 bits, or 32-bit float); Opus and compressed `.wav`
+  files don't play.
+- **Music** belongs to the scene and repeats. In a patch, `scene music=<file>` replaces the file
+  and the volume, `scene vol=<v>` changes only the volume (an error without music) and
+  `scene music=none` removes it.
+- **`sound(...)`** is a rule action (§3b): it plays the file once.
+- **`sfx(...)`** goes on `e`, `def` and `p`: at least one of `jump=` (the controller really jumps),
+  `land=` (a `+dyn` body touches the ground after falling at 2 units/s or more, about 0.2 units)
+  and `hurt=` (it really loses health, not while invulnerable), with one `vol=` for all. A new
+  `sfx(...)` replaces the whole previous one; `-sfx` removes it. On a copy it is an override.
+- `simulate` lists what would be heard and ends with `; missing sounds: a.ogg` when a sound of the
+  scene is not in `assets/` or cannot be played.
+- The simulation only says what should be heard: with or without sounds, a game plays the same.
+
 ## 4. Atomic Patches (`apply_patch`)
 AI agents modify the world using atomic one-line commands (or multi-line patch batches):
 - **Add entity:** `e <id> @<primitive>(...) at(...) ...`
 - **Add a copy:** `e <id> :<element> at(...) [overrides...]`
-- **Patch entity:** `p <id> [@shape(...)] [at(x,y,z)] [rot(x,y,z)] [col(#hex)] [img(...)|-img] [mdl(...)|-mdl] [v=<speed>] [+comp] [-comp]`
+- **Patch entity:** `p <id> [@shape(...)] [at(x,y,z)] [rot(x,y,z)] [col(#hex)] [img(...)|-img] [mdl(...)|-mdl] [sfx(...)|-sfx] [v=<speed>] [+comp] [-comp]`
   - `@box(w,h,d)` / `@sphere(r)` / `@rect(w,h)` / `@circle(r)` replaces the entity's shape.
-  - `img(...)` sets the image; `-img` removes it. `mdl(...)` / `-mdl` do the same for the model.
+  - `img(...)` sets the image; `-img` removes it. `mdl(...)` / `-mdl` do the same for the model
+    and `sfx(...)` / `-sfx` for its sounds.
   - `v=<speed>` updates patrol speed (if entity has `+patrol`) or controller speed.
   - `-<comp>` removes a component or tag (e.g. `-col`, `-patrol`, `-dyn`).
   - On a copy, these become overrides of its element.
@@ -425,7 +451,7 @@ AI agents modify the world using atomic one-line commands (or multi-line patch b
 - **Delete entity:** `d <id>`
 - **Delete element:** `d :<name>` (copies are kept as plain entities)
 - **Share an element:** `share <name>` (every scene of the game can use it; see §3f)
-- **Scene config:** `scene <name> [mode=2d|3d] [bg=#rrggbb]`
+- **Scene config:** `scene <name> [mode=2d|3d] [bg=#rrggbb] [music=<file>|none] [vol=<0..1>]`
 - **Variable:** `var <name>=<n> [max=<n>]` (create or replace), `var <name> none` (remove)
 - **Input action:** `input <action>=<key>,<key>…` (create or replace), `input <action>=` (remove / reset; see §3i)
 - **Camera:** `cam <id> ...` (create or replace in place), `cam <id> none` (remove; see §3j)
@@ -437,10 +463,10 @@ The patch summary counts elements, variables, input actions and cameras too (`de
 are checked after all lines, so a patch may declare a camera or variable before or after what uses it.
 
 ### Assets over MCP
-- `list_assets([dir])` lists the PNG files and `.glb` models in the scene's `assets/` folder
+- `list_assets([dir])` lists the PNG files, `.glb` models and `.ogg`/`.wav` sounds in the scene's `assets/` folder
   (or `dir`), e.g. `heroe.png 64x16`, `casa.glb model 2 meshes, 2.2x1.5x1.2` (width × height ×
-  depth in meters), or `invalid PNG` / `invalid GLB` for broken files. Use it before writing
-  `img(...)` or `mdl(...)`.
+  depth in meters), `salto.wav sound 0.4s`, or `invalid PNG` / `invalid GLB` / `invalid sound` for
+  files that cannot be used. Use it before writing `img(...)`, `mdl(...)` or a sound.
 - `make_model(name, code?, preview?)` builds a model with Sculta (a separate program) and
   saves it as `assets/<name>.glb`. Without `code` it returns the Sculta-Pipe language
   reference. It returns a one-line report with the size; it returns an image only with
@@ -471,9 +497,10 @@ files across runs.
 Rule effects are listed compactly: `var(monedas=3)` (last value only), `destroyed(id)`,
 `spawned(id)`, `interact(a->b)`, `hurt(id 2/3)`, `dead(id)`, `failed(<event>: <reason>)`,
 `scene(<name>)` (moved to another scene), `saved(<slot>)`, `loaded(<slot> <scene>)` (with
-`skipped=<n>` when entries were skipped), `camera(<id>)`, `shake(<s>)`.
-`inspect_world_summary` adds ` vars:monedas=2,tiempo=28` and ` cams:principal*,faro` (`*`
-marks the active camera), and `get_entity` adds ` hp=2/3` (and ` invuln` while invulnerable).
+`skipped=<n>` when entries were skipped), `camera(<id>)`, `shake(<s>)`, `sound(<file>)`.
+`inspect_world_summary` adds ` vars:monedas=2,tiempo=28`, ` cams:principal*,faro` (`*`
+marks the active camera) and ` music:tema.ogg`, and `get_entity` adds ` hp=2/3` (and ` invuln` while invulnerable)
+and ` sfx=jump:salto.wav,hurt:ay.wav`.
 
 ## 6. Examples
 A 3D scene with plain entities:

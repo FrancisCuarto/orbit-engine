@@ -13,16 +13,16 @@ use crate::edit::EditSession;
 use crate::i18n::{t, tf};
 use crate::patches::{
     color_patch, component_patch, delete_patch, fit_body_patch, hp_patch, instance_patch,
-    link_patch, model_patch, patrol_patch, pos_patch, rot_patch, shape_patch, sprite_patch,
-    tag_patch,
+    link_patch, model_patch, patrol_patch, pos_patch, rot_patch, sfx_patch, shape_patch,
+    sprite_patch, tag_patch,
 };
 use crate::pin_feedback::PinFeedback;
 use crate::project_panel::{FolderView, ProjectAction};
 use crate::templates::{next_free_id, EntityTemplate};
 use crate::theme;
 use crate::widgets::{
-    behavior_editor, classify, model_editor, shape_editor, sprite_editor, tag_list_editor,
-    vec3_editor, Change,
+    behavior_editor, classify, model_editor, sfx_editor, shape_editor, sprite_editor,
+    tag_list_editor, vec3_editor, Change, Listen, SfxFor,
 };
 
 /// What the Escena side panel needs from the app besides the scene.
@@ -31,7 +31,7 @@ pub struct PanelEnv<'a> {
     pub pin_path: &'a Path,
     /// Where new entities appear (the point the camera looks at).
     pub spawn_at: Vec3,
-    /// The PNGs in `assets/`.
+    /// The images, models and sounds in `assets/`.
     pub files: &'a [AssetInfo],
     /// The game's folder, when the scene has a file.
     pub folder: Option<&'a FolderView>,
@@ -41,6 +41,7 @@ pub struct PanelEnv<'a> {
     pub pressed: &'a Pressed,
     /// Saved game slots currently stored for this game.
     pub saved: &'a [String],
+    pub listen: &'a Listen<'a>,
 }
 
 /// Side panel content for the Escena tab. Returns the element to show when the user asks to
@@ -64,12 +65,14 @@ pub fn ui(
     egui::ScrollArea::vertical()
         .id_salt("inspector_scroll")
         .show(ui, |ui| {
-            let show_element = inspector(ui, session, selected, status, env.pin_path, env.files);
+            let show_element = inspector(ui, session, selected, status, env);
             ui.separator();
             let scenes = env.folder.map_or(&[][..], |f| &f.scenes[..]);
-            crate::rules_panel::ui(ui, session, status, scenes);
+            crate::rules_panel::ui(ui, session, status, scenes, env.files, env.listen);
             ui.separator();
             crate::controls_panel::ui(ui, session, status, env.pressed);
+            ui.separator();
+            crate::music_panel::ui(ui, session, status, env.files, env.listen);
             ui.separator();
             *project = crate::project_panel::ui(
                 ui,
@@ -204,9 +207,9 @@ fn inspector(
     session: &mut EditSession,
     selected: &mut Option<String>,
     status: &mut String,
-    pin_path: &Path,
-    files: &[AssetInfo],
+    env: &PanelEnv,
 ) -> Option<String> {
+    let (pin_path, files) = (env.pin_path, env.files);
     ui.label(RichText::new("Inspector").strong());
     let Some(id) = selected.clone() else {
         ui.weak(t(
@@ -309,6 +312,17 @@ fn inspector(
                     }
                 });
                 ui.end_row();
+
+                let shown = SfxFor {
+                    jump: entity.controller.is_some() && entity.physics.is_dynamic,
+                    land: entity.physics.is_dynamic,
+                    hurt: entity.hp.is_some(),
+                };
+                let (c, sfx) =
+                    sfx_editor(ui, &id, entity.sfx.as_ref(), shown, files, env.listen);
+                if c != Change::None {
+                    edits.push((c, sfx_patch(&id, sfx.as_ref())));
+                }
 
                 ui.label(t("Size", "Tamaño"));
                 let mut shape = entity.shape;

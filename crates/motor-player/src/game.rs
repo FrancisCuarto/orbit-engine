@@ -10,7 +10,7 @@ use motor_core::{
     effective_bindings, GameStatus, InputState, SaveStore, SceneMode, SimEvent, World,
 };
 use motor_player::{
-    actions_from, hud, read_keyboard_and_mouse, Gamepads, PlayLoop, Pressed, Screen,
+    actions_from, hud, read_keyboard_and_mouse, Audio, Gamepads, PlayLoop, Pressed, Screen,
 };
 use motor_render::Camera;
 use winit::application::ApplicationHandler;
@@ -137,6 +137,7 @@ struct Game {
     saves: Box<dyn SaveStore>,
     world: World,
     play: PlayLoop,
+    audio: Audio,
     camera: Camera,
     input: InputState,
     pressed: Pressed,
@@ -153,7 +154,10 @@ struct Game {
 
 impl Game {
     fn new(files: GameFiles, saves: Box<dyn SaveStore>, world: World) -> Self {
+        let mut audio = Audio::default();
+        audio.set_dir(Some(files.source.dir().join("assets")));
         Self {
+            audio,
             camera: Camera::for_mode(world.config.mode),
             files,
             saves,
@@ -174,6 +178,7 @@ impl Game {
 
     /// Plays `dt` seconds, unless the pause menu is open.
     fn advance(&mut self, dt: f32, aspect: f32) {
+        self.audio.set_paused(self.pause.is_some());
         if self.pause.is_some() {
             return;
         }
@@ -184,16 +189,14 @@ impl Game {
             &self.files.source,
             self.saves.as_mut(),
         );
+        self.audio.frame(&self.world, &events);
         for event in &events {
             if let Some(text) = message(event) {
                 self.message = Some((text, Instant::now()));
             }
         }
-        if self.camera.mode != self.world.config.mode {
-            self.camera = Camera::for_mode(self.world.config.mode);
-        }
         self.play
-            .follow_player(&self.world, &mut self.camera, aspect, dt);
+            .move_camera(&self.world, &mut self.camera, aspect, dt);
         if self.world.status == GameStatus::Playing {
             self.end = None;
         } else if self.end.is_none() {
@@ -208,6 +211,7 @@ impl Game {
                 self.camera = Camera::for_mode(world.config.mode);
                 self.world = world;
                 self.play = PlayLoop::default();
+                self.audio.stop();
                 self.end = None;
             }
             Err(_) => self.message = Some((scene_unreadable(), Instant::now())),
@@ -275,7 +279,8 @@ impl Game {
                 let size = ui.available_size();
                 let image = egui::Image::new((view, size)).sense(Sense::click_and_drag());
                 let response = ui.add(image);
-                if self.camera.mode == SceneMode::D3 && self.pause.is_none() {
+                let free = self.camera.mode == SceneMode::D3 && self.world.cams.is_empty();
+                if free && self.pause.is_none() {
                     // As in Studio's Play: drag to turn the camera, wheel to get closer.
                     let drag = response.drag_delta();
                     self.camera.orbit(-drag.x * 0.008, drag.y * 0.008);
@@ -368,6 +373,68 @@ fn message(event: &SimEvent) -> Option<&'static str> {
 mod tests {
     use super::*;
 
+    fn open(dir: &Path) -> Game {
+        let files = GameFiles::open(dir).unwrap();
+        let world = files.first_world().unwrap();
+        Game::new(files, Box::new(motor_core::MemSaves::default()), world)
+    }
+
+    #[test]
+    fn the_music_follows_the_menus() {
+        let dir = std::env::temp_dir().join(format!("orbit-player-music-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("assets")).unwrap();
+        // A second that gets louder and louder, to know where it is: 16 bits, 24000 Hz.
+        let mut wav = b"RIFF\0\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0".to_vec();
+        wav.extend(24000u32.to_le_bytes());
+        wav.extend(48000u32.to_le_bytes());
+        wav.extend(b"\x02\0\x10\0data");
+        wav.extend(48000u32.to_le_bytes());
+        wav.extend((0..24000i16).flat_map(i16::to_le_bytes));
+        std::fs::write(dir.join("assets/m.wav"), wav).unwrap();
+        for (file, text) in [
+            (motor_core::EXPORT_FILE, "title M\nid m2\n"),
+            ("proyecto.orbit", "game M start=a\n"),
+            (
+                "a.dsl",
+                "scene a mode=2d music=m.wav\non press(jump) -> win\n",
+            ),
+        ] {
+            std::fs::write(dir.join(file), text).unwrap();
+        }
+        let mut game = open(&dir);
+        let (audio, mut heard) = Audio::offline();
+        game.audio = audio;
+        game.audio.set_dir(Some(dir.join("assets")));
+        // The loudest in a tenth of a second. A change takes a moment: 20 ms are skipped.
+        let mut listen = |game: &mut Game| {
+            game.advance(motor_player::FIXED_DT, 1.0);
+            let samples = heard.by_ref().skip(1920).take(9600);
+            samples.fold(0.0f32, |max, s| max.max(s.abs()))
+        };
+        let keys = |game: &mut Game, key| {
+            game.use_keys(Pressed([key].into()));
+            game.use_keys(Pressed::default());
+        };
+
+        let start = listen(&mut game);
+        assert!(start > 0.05);
+        let later = listen(&mut game);
+        assert!(later > start);
+        keys(&mut game, "Escape");
+        assert_eq!(listen(&mut game), 0.0, "the pause menu");
+        keys(&mut game, "Escape");
+        let on = listen(&mut game);
+        assert!(on > later && on < later + 0.15, "goes on: {later} {on}");
+
+        game.choose(Choice::Restart);
+        assert!((listen(&mut game) - start).abs() < 0.02, "from the start");
+
+        game.use_keys(Pressed(["Space"].into()));
+        listen(&mut game);
+        assert!(game.end.is_some(), "won");
+        assert!(listen(&mut game) > start, "the music goes on");
+    }
+
     #[test]
     fn the_key_that_closes_a_menu_does_not_reach_the_game() {
         let dir = std::env::temp_dir().join(format!("orbit-player-menu-{}", std::process::id()));
@@ -379,9 +446,7 @@ mod tests {
         ] {
             std::fs::write(dir.join(file), text).unwrap();
         }
-        let files = GameFiles::open(&dir).unwrap();
-        let world = files.first_world().unwrap();
-        let mut game = Game::new(files, Box::new(motor_core::MemSaves::default()), world);
+        let mut game = open(&dir);
         let mut keys = |keys: &[&'static str]| {
             game.use_keys(Pressed(keys.iter().copied().collect()));
             let held = ["jump", "right", "pause"].map(|a| game.input.is_held(a));
