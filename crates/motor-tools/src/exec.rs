@@ -6,7 +6,7 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
-use motor_core::assets::{list_assets as list_asset_files, AssetInfo, AssetKind};
+use motor_core::assets::{list_assets as list_asset_files, missing_sounds, AssetInfo, AssetKind};
 use motor_core::feedback::{INTENT_IR_FILE, PIN_FEEDBACK_FILE};
 use motor_core::logic::format_action;
 use motor_core::project::{
@@ -123,6 +123,17 @@ pub fn simulate(
             unfollowed(&copy)
         ),
     })
+}
+
+/// `; missing sounds: a.ogg, b.wav`, or nothing. Hosts that know the scene's `assets/` folder add
+/// it to what `simulate` says: an agent cannot hear that a sound is not there.
+pub fn missing_sounds_note(world: &World, assets_dir: Option<&Path>) -> String {
+    let missing = assets_dir.map_or(Vec::new(), |dir| missing_sounds(world, dir));
+    if missing.is_empty() {
+        String::new()
+    } else {
+        format!("; missing sounds: {}", missing.join(", "))
+    }
 }
 
 fn copy_with_scene(world: &World, scene: Option<&str>) -> World {
@@ -242,7 +253,8 @@ pub fn probe(world: &World) -> String {
     probe_spatial(world)
 }
 
-/// `list_assets`: a count line, then `<file> <w>x<h>` (or `invalid PNG`) per file.
+/// `list_assets`: a count line, then `<file> <w>x<h>` (or `invalid PNG`), a model's size or
+/// a sound's length per file.
 pub fn list_assets(dir: &Path) -> String {
     format_asset_list(&dir.display().to_string(), &list_asset_files(dir))
 }
@@ -368,6 +380,7 @@ fn summarize_events(events: &[SimEvent], overlaps: bool) -> String {
             } => format!("loaded({slot} {scene} skipped={skipped})"),
             SimEvent::CameraChanged { camera, .. } => format!("camera({camera})"),
             SimEvent::Shake { seconds } => format!("shake({})", fmt_f32(*seconds)),
+            SimEvent::Sound { file, .. } => format!("sound({file})"),
         };
         *counts.entry(key).or_insert(0) += 1;
     }
@@ -437,7 +450,9 @@ fn format_pin(pin: &Value) -> String {
 
 fn format_asset_list(dir: &str, assets: &[AssetInfo]) -> String {
     if assets.is_empty() {
-        return format!("assets in {dir}: 0 (add PNG images or .glb models there)");
+        return format!(
+            "assets in {dir}: 0 (add PNG images, .glb models or .ogg/.wav sounds there)"
+        );
     }
     let mut lines = vec![format!("assets in {dir}: {}", assets.len())];
     for a in assets {
@@ -454,6 +469,14 @@ fn format_asset_list(dir: &str, assets: &[AssetInfo]) -> String {
                 format!("{} model {} meshes{clips}, {x}x{y}x{z}", a.file, m.meshes)
             }
             (AssetKind::Model, None) => format!("{} invalid GLB", a.file),
+            (AssetKind::Sound, _) => match a.seconds {
+                Some(s) => format!(
+                    "{} sound {}s",
+                    a.file,
+                    fmt_f32(((s * 10.0).round() / 10.0).max(0.1))
+                ),
+                None => format!("{} invalid sound", a.file),
+            },
         });
     }
     lines.join("\n")

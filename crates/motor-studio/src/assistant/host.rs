@@ -45,8 +45,12 @@ pub fn execute_tool(
         }),
         "simulate" => {
             let scene = tools.scene_name();
-            motor_tools::simulate(session.world(), input, tools.scenes(), scene.as_deref())
-                .map(|report| report.text)
+            motor_tools::simulate(session.world(), input, tools.scenes(), scene.as_deref()).map(
+                |report| {
+                    let dir = tools.assets_dir();
+                    report.text + &motor_tools::missing_sounds_note(session.world(), dir.as_deref())
+                },
+            )
         }
         "get_entity" => motor_tools::get_entity(session.world(), input),
         "probe_spatial" => Ok(motor_tools::probe(session.world())),
