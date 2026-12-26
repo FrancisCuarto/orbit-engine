@@ -51,6 +51,7 @@ LangString Scene ${LANG_SPANISHINTERNATIONAL} "Escena de Orbit Engine"
   Delete "$INSTDIR\NOTICE.txt"
   Delete "$INSTDIR\THIRD-PARTY-LICENSES.txt"
   RMDir /r "$INSTDIR\examples"
+  RMDir /r "$INSTDIR\players"
 !macroend
 
 Section

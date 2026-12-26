@@ -6,6 +6,7 @@ pub mod camera;
 pub mod dsl;
 pub mod element;
 pub mod error;
+pub mod export_info;
 pub mod feedback;
 pub mod input;
 pub mod library;
@@ -18,13 +19,16 @@ pub mod save;
 pub mod sim;
 pub mod types;
 
-pub use camera::{active_cam, format_cam};
+pub use camera::{active_cam, cam_is_vertical, format_cam};
 pub use dsl::{
     fmt_f32, format_def, format_hex_color, format_hp, format_model, format_shape, format_sprite,
     parse_dsl, parse_dsl_with, serialize_dsl, serialize_dsl_filtered,
 };
 pub use element::{has_overrides, override_tokens, validate_element_name};
 pub use error::MotorError;
+pub use export_info::{
+    parse_export_info, serialize_export_info, ExportInfo, EXPORT_FILE, EXPORT_ICON,
+};
 pub use input::{
     canonical_key, check_script_actions, effective_bindings, format_input, has_action,
     is_builtin_action, parse_input_tokens, BUILTIN_ACTIONS, KEY_NAMES, STICK_DEADZONE,

@@ -10,13 +10,15 @@ mod controls;
 mod controls_panel;
 mod edit;
 mod elements_tab;
+mod export_window;
 mod help_tab;
-mod hud;
 mod i18n;
 mod intent_board;
 mod patches;
 mod pin_feedback;
 mod project_panel;
+mod projects;
+mod projects_screen;
 mod rules_panel;
 mod scene_panel;
 mod templates;
@@ -30,6 +32,8 @@ use winit::event_loop::{ControlFlow, EventLoop};
 
 use crate::app::StudioApp;
 use crate::i18n::tf;
+
+const VERSION: &str = concat!("Orbit Engine Studio ", env!("CARGO_PKG_VERSION"));
 
 /// Studio opened from an icon has no terminal: without this, a crash (say, no graphics driver)
 /// would just make it vanish.

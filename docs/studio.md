@@ -22,16 +22,60 @@ Descarga el instalador de tu sistema desde
 
 La primera vez, Studio crea la carpeta **Orbit Engine** en tus documentos: ahí te propone guardar
 tus juegos y ahí tienes los **Ejemplos**, que puedes cambiar sin miedo. Para jugar a la demo, pulsa
-**Abrir…** y elige `Ejemplos/nova-es/inicio.dsl`. Desinstalar Orbit Engine no borra esa carpeta.
+**Nova (nova-es)** en los ejemplos de la lista de [proyectos](#proyectos). Desinstalar Orbit Engine no borra esa carpeta.
 
 Si compilas el código, abre Studio con `cargo run -p motor-studio -- examples/minigame.dsl`. Si no
-indicas un archivo, Studio abre `scene.dsl` de la carpeta actual o, si no existe, una escena de
-demostración.
+indicas un archivo, Studio muestra la lista de [proyectos](#proyectos).
 
 ### Idioma
 
 Studio está en español e inglés. La primera vez usa el idioma de tu computadora; cámbialo cuando
 quieras con el menú de la barra de arriba.
+
+## Proyectos
+
+Al abrir Studio ves los juegos que hay en tu computadora. Un proyecto es una carpeta con un archivo
+`proyecto.orbit`. Cada fila muestra el nombre del juego, su carpeta y cuándo cambió por última vez.
+Primero van los que abriste hace poco.
+
+- **Abrir un juego:** haz doble clic, o elígelo y pulsa **Abrir** o Enter. Se abre en su escena de
+  inicio.
+- **Buscar:** escribe parte del nombre o de la carpeta. Con la flecha abajo pasas a la lista.
+- **Nuevo proyecto…** crea una carpeta con una primera escena vacía, en 2D o 3D.
+- **Abrir escena…** abre cualquier archivo `.dsl`, aunque no esté en un proyecto.
+- **Agregar carpeta…** añade un proyecto a mano. Si la carpeta no es un proyecto, Studio busca
+  dentro de ella, ahora y las próximas veces.
+- **Quitar de la lista** solo lo oculta: nunca borra archivos. Para verlo otra vez, usa **Agregar
+  carpeta…** o abre una de sus escenas.
+- **Escena de demostración** abre una escena de prueba sin archivo.
+- Abajo están los **ejemplos** que vienen con Studio.
+
+Para volver desde el editor, pulsa **Proyectos** en la barra de arriba. Si tienes cambios sin
+guardar, Studio pregunta antes. Si abres un archivo `.dsl` con doble clic o desde la terminal, Studio
+va directo a esa escena.
+
+### Cómo busca Studio los proyectos
+
+Studio busca solo, sin frenar la ventana, y recuerda la lista para la próxima vez. **Volver a buscar**
+lo repite cuando quieras.
+
+- Mira tu carpeta personal y los discos conectados, hasta 8 carpetas de profundidad. Si un juego está
+  más adentro, usa **Agregar carpeta…**.
+- Solo lee: no cambia nada y nada sale de tu computadora.
+- No entra en carpetas ocultas o del sistema, discos de red, enlaces, ni carpetas de archivos
+  generados como `node_modules` o `target`. Tampoco muestra los juegos ya exportados.
+- En **macOS**, el sistema pide permiso para leer el Escritorio, Documentos, Descargas y los discos
+  externos. Por eso Studio solo mira ahí si pulsas **Buscar en más lugares**.
+
+| Si ves… | Qué significa |
+| --- | --- |
+| "La carpeta no está" | El juego se movió, se borró o está en un disco que no está conectado. Conecta el disco, o quítalo de la lista. |
+| "Su archivo proyecto.orbit está dañado" | Studio no puede saber en qué escena empieza. Usa **Abrir escena…** para abrir una de sus escenas. |
+
+Si usas git: un juego que está en varias copias del mismo repositorio hechas con `git worktree`
+aparece una sola vez, el de la carpeta principal. Si solo está en las copias, aparece la que cambió
+más recientemente. Una copia que abriste o agregaste a mano siempre tiene su propia fila. Los clones
+separados cuentan como proyectos distintos.
 
 ## Las pestañas
 
@@ -41,7 +85,7 @@ quieras con el menú de la barra de arriba.
 | **Elementos** | Los personajes y objetos de tu juego (héroe, enemigos, monedas…) y sus imágenes. |
 | **Ideas** | Tablero para anotar qué quieres que tenga el juego (personajes, reglas, estética). |
 | **Agentes** | Conectar las IA que puede usar el asistente. |
-| **Ayuda** | Resumen de cómo se usa Studio y lista de atajos. |
+| **Ayuda** | Resumen de cómo se usa Studio, lista de atajos y la versión que tienes. |
 
 Arriba está la barra de herramientas y abajo la barra de estado, que te dice si estás
 **Editando** o **Jugando**, el instante del juego (tick), cuántas entidades hay y el último
@@ -318,6 +362,35 @@ Studio está abierto:
 Recargar borra el historial de deshacer, porque la escena del archivo pasa a ser el nuevo
 punto de partida.
 
+## Exportar el juego
+
+**📦 Exportar juego…**, en la barra de arriba, crea un archivo que cualquiera puede abrir y jugar sin
+tener Orbit Engine, ni internet, ni una cuenta.
+
+1. Escribe el **Nombre** del juego y, si quieres, elige un **Icono** (una imagen PNG, mejor cuadrada).
+2. Elige el **Sistema** de quien va a jugar: Windows, macOS o Linux. Puedes exportar para los tres desde
+   cualquiera de ellos; expórtalo una vez para cada uno.
+3. Elige la **Carpeta**. Studio propone `Juegos exportados`, dentro de tu carpeta **Orbit Engine**.
+4. Pulsa **Exportar**. Si hay cambios sin guardar, el botón dice **Guardar y exportar**.
+
+El resultado es un `.zip`, por ejemplo `Mi juego-Windows.zip`: envía ese archivo. Si exportas para tu
+propio sistema, al lado queda también el juego descomprimido y puedes pulsar **Probar el juego**.
+
+- **Qué lleva:** todas las escenas de tu juego y solo las imágenes y modelos que usan. **Nunca** lleva
+  tus claves, tus notas para la IA, tus ideas ni las rutas de tu computadora.
+- **Se juega como en Play:** mismas reglas, mismos controles y mando. **Esc** abre la pausa (continuar,
+  pantalla completa, empezar de nuevo y salir) y **F11** cambia a pantalla completa.
+- **Partidas guardadas:** quedan en la computadora de quien juega. Si exportas una versión nueva del
+  mismo juego, con el mismo nombre, las encuentra. Para eso Studio guarda `exportar.orbit` junto a tus
+  escenas: no lo borres.
+- **Si ya lo exportaste ahí**, Studio pregunta antes de reemplazarlo. Nunca toca archivos que no hizo él.
+- **La primera vez que se abre**, Windows y macOS avisan de que no conocen el juego, porque no está
+  firmado. El `.zip` trae un archivo `LEEME` que explica qué pulsar. En Windows con el *Control
+  inteligente de aplicaciones* activado, no se puede abrir.
+- En Linux el icono se ve en la ventana del juego, pero no en el archivo.
+
+Si falta una imagen o una escena, Studio dice cuál y dónde se usa, y no exporta un juego roto.
+
 ## Elementos e imágenes
 
 Un **elemento** es un tipo de cosa de tu juego: el héroe, un murciélago, una moneda. Lo
@@ -526,10 +599,17 @@ mientras esté abierto.
 
 ### Qué se envía
 
-Tus mensajes, el texto de la escena y las capturas de la vista van al proveedor que elijas.
-Nada más de tu juego sale de tu computadora. Claude Code y Codex envían además lo que envían
-siempre, como los datos de tu cuenta. Claude Code guarda en tu computadora sus conversaciones,
-también las que tiene con Studio. Con Ollama o LM Studio en tu computadora, no sale nada.
+La IA recibe tus mensajes y lo que necesita de tu juego: el texto de la escena, tus notas e ideas,
+los nombres y la carpeta de tus imágenes y modelos, los resultados de las pruebas y las capturas de
+la vista (solo si la IA puede ver imágenes). Adónde llegan depende de la conexión:
+
+- **Con tu propia cuenta**: a Anthropic (Claude Code), a OpenAI (Codex) o al servicio de empresa que
+  tenga configurado tu programa. El programa también envía a su fabricante sus datos habituales, como
+  los de tu cuenta. Claude Code guarda en tu computadora sus conversaciones, también las que tiene
+  con Studio.
+- **Con una clave u otro servicio**: al servicio que elijas, junto con tu clave si la tiene.
+- **Con un modelo que corre en tu computadora** (Ollama o LM Studio): no sale nada de ella. Ollama
+  también ofrece modelos que corren en la nube: con esos, lo que envías sí sale a internet.
 
 ### Pedir cambios
 

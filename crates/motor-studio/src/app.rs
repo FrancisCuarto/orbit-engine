@@ -5,17 +5,18 @@ use std::time::{Duration, Instant, SystemTime};
 use egui::{Key, Modifiers, Sense, Vec2 as EguiVec2};
 use glam::{Vec2, Vec3};
 use motor_core::feedback::{assets_dir, feedback_dir, INTENT_IR_FILE, PIN_FEEDBACK_FILE};
-use motor_core::project::{after_tick, game_key, scene_name_for, DirSource, SceneSource};
+use motor_core::project::{game_key, scene_name_for, DirSource, MemSource, SceneSource};
 
 use crate::i18n::{self, lang, t, tf, Lang, Tr};
 use crate::project_panel::{FolderView, ProjectAction};
 use motor_core::{
-    effective_bindings, parse_dsl, read_scene_file, saves_dir_in, step, write_scene_file, DirSaves,
+    effective_bindings, parse_dsl, read_scene_file, saves_dir_in, write_scene_file, DirSaves,
     GameStatus, InputState, MemSaves, SaveStore, SceneMode, SimEvent, World, PROJECT_FILE,
 };
-use motor_render::{
-    follow_height, level_bounds, pick_entity, player_position, Camera, MotorRenderer,
+use motor_player::{
+    actions_from, hud, read_keyboard_and_mouse, Gamepads, PlayLoop, Pressed, Screen,
 };
+use motor_render::{pick_entity, Camera, MotorRenderer};
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
 use winit::event::WindowEvent;
@@ -28,13 +29,14 @@ use crate::assistant::controller::Assistant;
 use crate::assistant::host::StudioTools;
 use crate::assistant::panel::{ui_panel, PanelAction, PanelState};
 use crate::assistant::settings::{AssistantSettings, SystemKeys};
-use crate::controls::{actions_from, read_keyboard_and_mouse, Gamepads, Pressed};
 use crate::edit::{reload_action, valid_selection, EditSession, ReloadAction};
 use crate::elements_tab::{import_into_library, ElementsAction, ElementsTab};
+use crate::export_window::{ExportAction, ExportWindow};
 use crate::intent_board::IntentBoard;
+use crate::projects::Projects;
+use crate::projects_screen::{ProjectsAction, ProjectsScreen};
 use crate::theme;
 
-const FIXED_DT: f32 = 1.0 / 60.0;
 const HOT_RELOAD_INTERVAL: Duration = Duration::from_millis(250);
 const DEFAULT_SAVE_NAME: Tr = Tr("scene.dsl", "escena.dsl");
 
@@ -80,34 +82,28 @@ impl Tab {
     }
 }
 
-struct GpuState {
-    window: Arc<Window>,
-    surface: wgpu::Surface<'static>,
-    device: wgpu::Device,
-    queue: wgpu::Queue,
-    surface_config: wgpu::SurfaceConfiguration,
-    egui_state: egui_winit::State,
-    egui_renderer: egui_wgpu::Renderer,
-    motor_renderer: MotorRenderer,
-    viewport_texture: wgpu::Texture,
-    viewport_view: wgpu::TextureView,
-    viewport_tex_id: egui::TextureId,
-    viewport_size: [u32; 2],
+/// Where to go once the unsaved changes are settled.
+#[derive(Debug, Clone, PartialEq)]
+enum Next {
+    Scene(PathBuf),
+    /// The list of projects.
+    Projects,
 }
 
 pub struct StudioState {
+    /// The games of this computer.
+    projects: Projects,
+    /// The list of projects, while it is shown instead of the editor.
+    projects_screen: Option<ProjectsScreen>,
     session: EditSession,
     selected: Option<String>,
     tab: Tab,
     camera: Camera,
     /// The editing camera, kept while Play follows the player; Reset brings it back.
     edit_camera: Option<Camera>,
-    /// The follow camera jumps to the player on the next frame (new scene) instead of gliding.
-    camera_snap: bool,
-    /// The height the follow camera aims at (see `follow_height`).
-    follow_y: f32,
     playing: bool,
-    accumulator: f32,
+    /// The running game's loop, the same one an exported game uses.
+    play: PlayLoop,
     last_frame_time: Instant,
     scene_path: Option<PathBuf>,
     /// The scene's folder: the other scenes of the game and its `proyecto.orbit`.
@@ -116,8 +112,8 @@ pub struct StudioState {
     saves: Box<dyn SaveStore>,
     /// Cached list of saved slot names, refreshed when saves or the folder change.
     saved_slots: Vec<String>,
-    /// A scene picked in "Escenas del juego" while there were unsaved edits.
-    pending_open: Option<PathBuf>,
+    /// Where the person wanted to go while there were unsaved edits.
+    pending_open: Option<Next>,
     last_mtime: Option<SystemTime>,
     last_poll: Instant,
     scene_status: String,
@@ -134,6 +130,8 @@ pub struct StudioState {
     save_dialog: Option<String>,
     /// The "Abrir escena" window, when it is open.
     open_dialog: Option<OpenDialog>,
+    /// The "Exportar juego" window, when it is open.
+    export_window: Option<ExportWindow>,
     /// The scene file changed on disk while there were unsaved edits.
     reload_prompt: bool,
     /// The window was asked to close while there were unsaved edits.
@@ -172,11 +170,15 @@ struct GpuTools<'a> {
 }
 
 impl StudioTools for GpuTools<'_> {
-    fn capture(&mut self, world: &World) -> Result<Vec<u8>, String> {
+    fn capture(&mut self, world: &World, camera: Option<&str>) -> Result<Vec<u8>, String> {
+        let view = match camera {
+            Some(id) => motor_render::camera_of(world, id, 800.0 / 600.0)?,
+            None => *self.camera,
+        };
         self.renderer.set_assets_dir(self.assets_dir.clone());
         self.renderer.set_highlight(None);
         self.renderer
-            .render_offscreen_png(world, self.camera, 800, 600)
+            .render_offscreen_png(world, &view, 800, 600)
             .map_err(|e| e.to_string())
     }
 
@@ -198,33 +200,17 @@ impl StudioTools for GpuTools<'_> {
 }
 
 pub struct StudioApp {
-    gpu: Option<GpuState>,
+    gpu: Option<Screen>,
     state: StudioState,
 }
 
 impl StudioApp {
     pub fn new(cli_scene_path: Option<PathBuf>) -> Self {
-        let resolved_path = match cli_scene_path {
-            Some(p) => Some(p),
-            None => {
-                let default = PathBuf::from("scene.dsl");
-                if default.exists() {
-                    Some(default)
-                } else {
-                    None
-                }
-            }
-        };
-
         let mut world = demo_world();
         let mut last_mtime = None;
-        let mut scene_status = t(
-            "Demo scene (no file)",
-            "Escena de demostración (sin archivo)",
-        )
-        .to_string();
+        let mut scene_status = demo_status();
 
-        if let Some(path) = &resolved_path {
+        if let Some(path) = &cli_scene_path {
             match load_world_from_file(path) {
                 Ok((loaded, mtime)) => {
                     world = loaded;
@@ -239,7 +225,7 @@ impl StudioApp {
 
         let camera = Camera::for_mode(world.config.mode);
         let mut assets = AssetLibrary::default();
-        assets.set_dir(scene_assets_dir(resolved_path.as_deref()));
+        assets.set_dir(scene_assets_dir(cli_scene_path.as_deref()));
 
         // Tests never read or write the person's real settings.
         let ai_settings_path = if cfg!(test) {
@@ -252,24 +238,27 @@ impl StudioApp {
             .map(AssistantSettings::load)
             .unwrap_or_default();
 
+        let projects = Projects::open_default();
         let mut app = Self {
             gpu: None,
             state: StudioState {
+                projects_screen: cli_scene_path
+                    .is_none()
+                    .then(|| ProjectsScreen::new(&projects)),
+                projects,
                 session: EditSession::new(world),
                 selected: None,
                 tab: Tab::Escena,
                 camera,
                 edit_camera: None,
-                camera_snap: false,
-                follow_y: 0.0,
                 playing: false,
-                accumulator: 0.0,
+                play: PlayLoop::default(),
                 last_frame_time: Instant::now(),
                 folder: None,
                 saves: Box::new(MemSaves::default()),
                 saved_slots: Vec::new(),
                 pending_open: None,
-                scene_path: resolved_path,
+                scene_path: cli_scene_path,
                 last_mtime,
                 last_poll: Instant::now(),
                 scene_status,
@@ -278,9 +267,10 @@ impl StudioApp {
                 input: InputState::default(),
                 view_rect: None,
                 pressed: Pressed::default(),
-                gamepads: Gamepads::new(),
+                gamepads: Gamepads::default(),
                 save_dialog: None,
                 open_dialog: None,
+                export_window: None,
                 reload_prompt: false,
                 confirm_exit: false,
                 exit_requested: false,
@@ -298,6 +288,9 @@ impl StudioApp {
             },
         };
         app.state.refresh_folder();
+        if app.state.last_mtime.is_some() {
+            app.state.remember_project();
+        }
         app
     }
 
@@ -308,10 +301,7 @@ impl StudioApp {
         }
 
         let now = Instant::now();
-        let dt = now
-            .duration_since(self.state.last_frame_time)
-            .as_secs_f32()
-            .min(0.1);
+        let dt = now.duration_since(self.state.last_frame_time).as_secs_f32();
         self.state.last_frame_time = now;
 
         if self.state.playing {
@@ -323,7 +313,7 @@ impl StudioApp {
         };
 
         let mut tools = GpuTools {
-            renderer: &mut gpu.motor_renderer,
+            renderer: &mut gpu.renderer,
             camera: &self.state.camera,
             folder: self.state.folder.as_ref().map(|f| &f.source),
             scene_path: self.state.scene_path.as_deref(),
@@ -338,129 +328,23 @@ impl StudioApp {
             .assistant
             .pump(&mut self.state.session, &mut tools);
 
-        if gpu.surface_config.width == 0 || gpu.surface_config.height == 0 {
-            return;
-        }
-
-        // Resize offscreen viewport texture if needed
-        let target_w = self.state.desired_viewport_px[0].max(64);
-        let target_h = self.state.desired_viewport_px[1].max(64);
-        if gpu.viewport_size != [target_w, target_h] {
-            let (tex, view) = create_viewport_texture(&gpu.device, target_w, target_h);
-            gpu.egui_renderer.update_egui_texture_from_wgpu_texture(
-                &gpu.device,
-                &view,
-                wgpu::FilterMode::Linear,
-                gpu.viewport_tex_id,
-            );
-            gpu.viewport_texture = tex;
-            gpu.viewport_view = view;
-            gpu.viewport_size = [target_w, target_h];
-        }
-
         // Render 2D/3D world into the offscreen viewport texture
-        let renderer = &mut gpu.motor_renderer;
+        let renderer = &mut gpu.renderer;
         renderer.set_assets_dir(self.state.assets.dir().map(Path::to_path_buf));
         if self.state.last_asset_refresh.elapsed() >= HOT_RELOAD_INTERVAL {
             renderer.refresh_assets();
             self.state.last_asset_refresh = Instant::now();
         }
         renderer.set_highlight(self.state.selected.as_deref());
-        renderer.render_to_view(
+        gpu.draw_world(
             self.state.session.world(),
             &self.state.camera,
-            &gpu.viewport_view,
-            gpu.viewport_size[0],
-            gpu.viewport_size[1],
+            self.state.desired_viewport_px,
         );
-        self.state.missing_assets = renderer.missing_assets();
+        self.state.missing_assets = gpu.renderer.missing_assets();
 
-        let surface_texture = match gpu.surface.get_current_texture() {
-            Ok(frame) => frame,
-            Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
-                gpu.surface.configure(&gpu.device, &gpu.surface_config);
-                return;
-            }
-            Err(wgpu::SurfaceError::Timeout) => return,
-            Err(err) => {
-                eprintln!("Surface error: {err}");
-                return;
-            }
-        };
-
-        let surface_view = surface_texture
-            .texture
-            .create_view(&wgpu::TextureViewDescriptor::default());
-
-        let raw_input = gpu.egui_state.take_egui_input(&gpu.window);
-        let egui_ctx = gpu.egui_state.egui_ctx().clone();
-
-        let viewport_tex_id = gpu.viewport_tex_id;
         let state = &mut self.state;
-        let full_output = egui_ctx.run(raw_input, |ctx| {
-            state.build_ui(ctx, viewport_tex_id);
-        });
-
-        gpu.egui_state
-            .handle_platform_output(&gpu.window, full_output.platform_output);
-
-        let paint_jobs = egui_ctx.tessellate(full_output.shapes, full_output.pixels_per_point);
-        let screen_descriptor = egui_wgpu::ScreenDescriptor {
-            size_in_pixels: [gpu.surface_config.width, gpu.surface_config.height],
-            pixels_per_point: full_output.pixels_per_point,
-        };
-
-        for (id, image_delta) in &full_output.textures_delta.set {
-            gpu.egui_renderer
-                .update_texture(&gpu.device, &gpu.queue, *id, image_delta);
-        }
-
-        let mut encoder = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("studio_egui_encoder"),
-            });
-
-        gpu.egui_renderer.update_buffers(
-            &gpu.device,
-            &gpu.queue,
-            &mut encoder,
-            &paint_jobs,
-            &screen_descriptor,
-        );
-
-        {
-            let clear = egui::Rgba::from(theme::CANVAS);
-            let rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("studio_egui_pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &surface_view,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color {
-                            r: f64::from(clear.r()),
-                            g: f64::from(clear.g()),
-                            b: f64::from(clear.b()),
-                            a: 1.0,
-                        }),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                occlusion_query_set: None,
-                timestamp_writes: None,
-            });
-            let mut rpass = rpass.forget_lifetime();
-            gpu.egui_renderer
-                .render(&mut rpass, &paint_jobs, &screen_descriptor);
-        }
-
-        for id in &full_output.textures_delta.free {
-            gpu.egui_renderer.free_texture(id);
-        }
-
-        gpu.queue.submit(std::iter::once(encoder.finish()));
-        surface_texture.present();
+        gpu.draw_ui(theme::CANVAS, |ctx, viewport| state.build_ui(ctx, viewport));
     }
 }
 
@@ -573,95 +457,46 @@ impl StudioState {
         }
         self.begin_play_session();
         self.playing = false;
-        let world = self.session.world_mut();
-        world.input = self.input.clone();
-        step(world, FIXED_DT);
-        self.after_play_tick();
+        self.run_play(None);
     }
 
-    /// Runs the fixed-step simulation for `dt` seconds of Play, handling save, load and scene
-    /// changes.
+    /// Plays `dt` seconds of the game and moves the camera.
     fn advance_play(&mut self, dt: f32) {
-        self.accumulator += dt;
-        while self.accumulator >= FIXED_DT {
-            let world = self.session.world_mut();
-            world.input = self.input.clone();
-            step(world, FIXED_DT);
-            self.accumulator -= FIXED_DT;
-            self.after_play_tick();
-        }
-        self.follow_player(dt);
-    }
-
-    /// In a 2D game the camera follows the player smoothly, inside the level. The first
-    /// frame of Play (and of each new scene) jumps straight to the player.
-    fn follow_player(&mut self, dt: f32) {
-        let world = self.session.world();
-        if world.config.mode != SceneMode::D2 {
-            return;
-        }
-        let Some((player, grounded)) = player_position(world) else {
-            return;
-        };
-        let first = self.edit_camera.is_none();
-        if first {
-            self.edit_camera = Some(self.camera);
-        }
-        let snap = first || std::mem::take(&mut self.camera_snap);
-        self.follow_y = if snap {
-            player.y
-        } else {
-            follow_height(self.follow_y, player.y, grounded)
-        };
-        let blend = if snap { 1.0 } else { 1.0 - (-6.0 * dt).exp() };
-        let player = Vec2::new(player.x, self.follow_y);
+        self.run_play(Some(dt));
         let [w, h] = self.desired_viewport_px;
         let aspect = w as f32 / h.max(1) as f32;
-        self.camera
-            .follow_2d(player, level_bounds(world), aspect, blend);
+        let before = self.camera;
+        let world = self.session.world();
+        if self.play.follow_player(world, &mut self.camera, aspect, dt) {
+            self.edit_camera.get_or_insert(before);
+        }
     }
 
-    /// Handles save, load, scene changes and autosave after a Play tick.
-    fn after_play_tick(&mut self) {
-        let Some(folder) = self.folder.as_ref().map(|f| &f.source) else {
-            let logic = &mut self.session.world_mut().logic;
-            let save = logic.save.take();
-            let load = logic.load.take();
-            let goto = logic.goto.take();
-            if save.is_some() {
-                self.scene_status = t(
-                    "Save the scene first so the game can be saved",
-                    "Guarda la escena para poder guardar la partida",
-                )
-                .to_string();
-            } else if load.is_some() {
-                self.scene_status = t(
-                    "Save the scene first so a game can be loaded",
-                    "Guarda la escena para poder cargar la partida",
-                )
-                .to_string();
-            } else if let Some(g) = goto {
-                self.scene_status = tf!(
-                    "Save the scene first to go to scene {} (a game's scenes live in the same folder)", "Guarda la escena para poder ir a la escena {} (las escenas de un juego van en la misma carpeta)",
-                    g.scene
-                );
-            }
-            return;
+    /// Runs `dt` seconds of the game, or a single tick, and tells what happened.
+    fn run_play(&mut self, dt: Option<f32>) {
+        let no_folder = MemSource::default();
+        let src: &dyn SceneSource = match &self.folder {
+            Some(folder) => &folder.source,
+            None => &no_folder,
         };
-        let dirty = self.session.is_dirty();
-        let name = self.scene_path.as_deref().and_then(scene_name_for);
-        let has_file = self.scene_path.is_some();
         let world = self.session.world_mut();
         // No scene yet means Play never left the open scene, which may have been saved during Play.
         if world.logic.scene.is_none() {
-            world.logic.scene = name;
+            world.logic.scene = self.scene_path.as_deref().and_then(scene_name_for);
         }
-        let wanted_goto = world.logic.goto.as_ref().map(|g| g.scene.clone());
-        let events = after_tick(world, folder, self.saves.as_mut());
-        if events.is_empty() {
-            return;
-        }
+        let saves = self.saves.as_mut();
+        let events = match dt {
+            Some(dt) => self.play.advance(world, dt, &self.input, src, saves),
+            None => self.play.tick(world, &self.input, src, saves),
+        };
+        self.tell_play_events(events);
+    }
 
+    /// Shows the saves, loads, scene changes and failures of Play in the status bar.
+    fn tell_play_events(&mut self, events: Vec<SimEvent>) {
+        let dirty = self.session.is_dirty();
+        let has_file = self.scene_path.is_some();
+        let has_folder = self.folder.is_some();
         let mut messages = Vec::new();
         let mut camera_changed = false;
         let mut saves_changed = false;
@@ -700,12 +535,7 @@ impl StudioState {
                     camera_changed = true;
                 }
                 SimEvent::ActionFailed { rule, msg } => {
-                    messages.push(format_play_failure(
-                        &rule,
-                        &msg,
-                        wanted_goto.as_deref(),
-                        has_file,
-                    ));
+                    messages.extend(format_play_failure(&rule, &msg, has_file, has_folder));
                 }
                 _ => {}
             }
@@ -713,7 +543,6 @@ impl StudioState {
 
         if camera_changed {
             self.match_camera_to_scene();
-            self.camera_snap = true;
         }
         if saves_changed {
             self.saved_slots = self.saves.slots();
@@ -754,7 +583,7 @@ impl StudioState {
                 world.logic.scene = Some(start.clone());
                 self.session.start_play();
                 *self.session.world_mut() = world;
-                self.accumulator = 0.0;
+                self.play = PlayLoop::default();
                 self.playing = true;
                 self.match_camera_to_scene();
                 self.scene_status = tf!(
@@ -771,17 +600,73 @@ impl StudioState {
         }
     }
 
-    /// Opens a scene picked in "Escenas del juego", asking first when there are unsaved edits.
-    fn open_from_project(&mut self, path: PathBuf) {
+    /// Goes to another scene or to the list, asking first when there are unsaved edits.
+    fn leave_scene(&mut self, next: Next) {
         if self.session.is_dirty() {
-            self.pending_open = Some(path);
+            self.pending_open = Some(next);
         } else {
-            self.open_scene(path);
+            self.go_to(next);
         }
     }
 
+    fn go_to(&mut self, next: Next) {
+        match next {
+            Next::Scene(path) => {
+                self.open_scene(path);
+            }
+            Next::Projects => self.show_projects(),
+        }
+    }
+
+    /// Closes the scene and shows the list of projects.
+    fn show_projects(&mut self) {
+        if self.blocked_by_assistant() {
+            return;
+        }
+        self.show_world(demo_world(), None, None);
+        self.scene_status = demo_status();
+        self.tab = Tab::Escena;
+        self.save_dialog = None;
+        self.open_dialog = None;
+        self.projects_screen = Some(ProjectsScreen::new(&self.projects));
+    }
+
+    /// The open scene's game goes to the top of the list of projects.
+    fn remember_project(&mut self) {
+        if let Some(folder) = &self.folder {
+            if folder.source.project().is_some() {
+                self.projects.opened(folder.source.dir());
+            }
+        }
+    }
+
+    fn projects_ui(&mut self, ctx: &egui::Context) {
+        egui::TopBottomPanel::top("projects_top").show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                ui.heading(t("Projects", "Proyectos"));
+                ui.weak(crate::VERSION);
+                self.language_menu(ui);
+            });
+        });
+        let Some(screen) = &mut self.projects_screen else {
+            return;
+        };
+        match screen.ui(ctx, &mut self.projects) {
+            Some(ProjectsAction::Open(path)) => {
+                self.open_scene(path);
+            }
+            Some(ProjectsAction::OpenFile) => self.show_open_dialog(),
+            Some(ProjectsAction::Demo) => {
+                self.projects_screen = None;
+                self.open_dialog = None;
+            }
+            None => {}
+        }
+        self.open_window(ctx);
+    }
+
     fn pending_open_window(&mut self, ctx: &egui::Context) {
-        let Some(path) = self.pending_open.clone() else {
+        let Some(next) = self.pending_open.clone() else {
             return;
         };
         let mut choice = None;
@@ -794,14 +679,21 @@ impl StudioState {
                     "This scene has unsaved changes.",
                     "Tienes cambios sin guardar en esta escena.",
                 ));
+                let (save, discard) = match next {
+                    Next::Scene(_) => (
+                        t("Save and open", "Guardar y abrir"),
+                        t("Open without saving", "Abrir sin guardar"),
+                    ),
+                    Next::Projects => (
+                        t("Save and go to projects", "Guardar e ir a proyectos"),
+                        t("Go without saving", "Ir sin guardar"),
+                    ),
+                };
                 ui.horizontal(|ui| {
-                    if ui.button(t("Save and open", "Guardar y abrir")).clicked() {
+                    if ui.button(save).clicked() {
                         choice = Some(true);
                     }
-                    if ui
-                        .button(t("Open without saving", "Abrir sin guardar"))
-                        .clicked()
-                    {
+                    if ui.button(discard).clicked() {
                         choice = Some(false);
                     }
                     if ui.button(t("Cancel", "Cancelar")).clicked() {
@@ -813,14 +705,14 @@ impl StudioState {
             Some(true) => {
                 self.save();
                 self.pending_open = None;
-                // Open only if the save went through.
+                // Leave only if the save went through.
                 if !self.session.is_dirty() {
-                    self.open_scene(path);
+                    self.go_to(next);
                 }
             }
             Some(false) => {
                 self.pending_open = None;
-                self.open_scene(path);
+                self.go_to(next);
             }
             None => {}
         }
@@ -877,7 +769,7 @@ impl StudioState {
             return;
         }
         self.playing = false;
-        self.accumulator = 0.0;
+        self.play = PlayLoop::default();
         self.session.reset_play();
         if let Some(cam) = self.edit_camera.take() {
             self.camera = cam;
@@ -922,20 +814,11 @@ impl StudioState {
         }
         match load_world_from_file(&path) {
             Ok((loaded, mtime)) => {
-                self.camera = Camera::for_mode(loaded.config.mode);
-                self.session.replace_world(loaded);
-                self.last_mtime = mtime;
-                self.playing = false;
-                self.accumulator = 0.0;
-                self.reload_prompt = false;
-                self.selected = None;
-                self.elements_tab = ElementsTab::default();
-                self.missing_assets.clear();
-                self.assets.set_dir(scene_assets_dir(Some(&path)));
                 self.scene_status = tf!("Loaded: {}", "Cargado: {}", path.display());
-                self.scene_path = Some(path);
-                self.refresh_folder();
-                self.assistant.new_conversation(&mut self.session);
+                self.show_world(loaded, Some(path), mtime);
+                self.remember_project();
+                self.projects_screen = None;
+                self.open_dialog = None;
                 true
             }
             Err(err) => {
@@ -944,9 +827,30 @@ impl StudioState {
                     "No se pudo abrir {}: {err}",
                     path.display()
                 );
+                if let Some(screen) = &mut self.projects_screen {
+                    screen.message = self.scene_status.clone();
+                }
                 false
             }
         }
+    }
+
+    /// Starts editing `world`, which is in `path` (nowhere for the demo scene).
+    fn show_world(&mut self, world: World, path: Option<PathBuf>, mtime: Option<SystemTime>) {
+        self.camera = Camera::for_mode(world.config.mode);
+        self.session.replace_world(world);
+        self.last_mtime = mtime;
+        self.playing = false;
+        self.play = PlayLoop::default();
+        self.reload_prompt = false;
+        self.selected = None;
+        self.elements_tab = ElementsTab::default();
+        self.missing_assets.clear();
+        self.assets.set_dir(scene_assets_dir(path.as_deref()));
+        self.scene_path = path;
+        self.export_window = None; // it was about the other game
+        self.refresh_folder();
+        self.assistant.new_conversation(&mut self.session);
     }
 
     fn reload_scene_from_disk(&mut self) {
@@ -962,7 +866,7 @@ impl StudioState {
                 self.session.replace_world(loaded);
                 self.last_mtime = mtime;
                 self.playing = false;
-                self.accumulator = 0.0;
+                self.play = PlayLoop::default();
                 self.reload_prompt = false;
                 if mode_changed {
                     self.camera = Camera::for_mode(self.session.world().config.mode);
@@ -1025,6 +929,10 @@ impl StudioState {
     }
 
     fn build_ui(&mut self, ctx: &egui::Context, viewport_tex_id: egui::TextureId) {
+        if self.projects_screen.is_some() {
+            self.projects_ui(ctx);
+            return;
+        }
         self.capture_input(ctx);
         if self.playing && !ctx.wants_keyboard_input() {
             swallow_activation_keys(ctx);
@@ -1090,7 +998,7 @@ impl StudioState {
                             self.tab = Tab::Elementos;
                         }
                         match project_action {
-                            Some(ProjectAction::Open(path)) => self.open_from_project(path),
+                            Some(ProjectAction::Open(path)) => self.leave_scene(Next::Scene(path)),
                             Some(ProjectAction::Changed) => self.refresh_folder(),
                             Some(ProjectAction::ClearSaves) => self.clear_saves(),
                             None => {}
@@ -1165,6 +1073,7 @@ impl StudioState {
         self.save_window(ctx);
         self.pending_open_window(ctx);
         self.open_window(ctx);
+        self.show_export_window(ctx);
         self.exit_window(ctx);
     }
 
@@ -1211,6 +1120,18 @@ impl StudioState {
         egui::TopBottomPanel::top("top_bar").show(ctx, |ui| {
             ui.horizontal_wrapped(|ui| {
                 let idle = !self.assistant.is_busy();
+                if ui
+                    .add_enabled(idle, egui::Button::new(t("Projects", "Proyectos")))
+                    .on_hover_text(t(
+                        "Back to the list of projects",
+                        "Volver a la lista de proyectos",
+                    ))
+                    .on_disabled_hover_text(ASSISTANT_BUSY.get())
+                    .clicked()
+                {
+                    self.leave_scene(Next::Projects);
+                }
+                ui.separator();
                 for tab in Tab::ALL {
                     if ui.selectable_label(self.tab == tab, tab.label()).clicked() {
                         self.tab = tab;
@@ -1308,6 +1229,20 @@ impl StudioState {
                     .clicked()
                 {
                     self.save();
+                }
+                if ui
+                    .add_enabled(
+                        idle,
+                        egui::Button::new(t("📦 Export game…", "📦 Exportar juego…")),
+                    )
+                    .on_hover_text(t(
+                        "Make a file that anyone can open and play",
+                        "Crear un archivo que cualquiera pueda abrir y jugar",
+                    ))
+                    .on_disabled_hover_text(ASSISTANT_BUSY.get())
+                    .clicked()
+                {
+                    self.open_export_window();
                 }
                 ui.separator();
 
@@ -1461,10 +1396,18 @@ impl StudioState {
             );
             self.view_rect = Some(response.rect);
             if self.session.is_play_session() {
-                crate::hud::draw(
+                hud::draw(
                     ui.painter(),
                     response.rect,
-                    &crate::hud::hud(self.session.world()),
+                    &hud::hud(self.session.world()),
+                    &hud::EndTexts {
+                        won: t("You won!", "¡Ganaste!"),
+                        lost: t("You lost", "Perdiste"),
+                        again: t(
+                            "Press Reset to play again",
+                            "Pulsa Reset para volver a jugar",
+                        ),
+                    },
                 );
             }
 
@@ -1628,9 +1571,56 @@ impl StudioState {
                     "Escribe la ruta de la escena o pulsa Buscar…",
                 )
                 .to_string();
-            } else if self.open_scene(PathBuf::from(text)) {
-                self.open_dialog = None;
+            } else {
+                self.open_scene(PathBuf::from(text));
             }
+        }
+    }
+
+    fn open_export_window(&mut self) {
+        let Some(scene) = self.scene_path.clone() else {
+            self.scene_status = t(
+                "Save the scene first, then export the game",
+                "Guarda la escena primero y luego exporta el juego",
+            )
+            .to_string();
+            self.save();
+            return;
+        };
+        let dir = scene
+            .parent()
+            .filter(|dir| !dir.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        let project = dir.join(PROJECT_FILE);
+        let out = crate::workdir::work_dir()
+            .unwrap_or_else(|| dir.to_path_buf())
+            .join(t("Exported games", "Juegos exportados"));
+        let game = if project.is_file() { project } else { scene };
+        self.export_window = Some(ExportWindow::new(game, &out));
+    }
+
+    fn show_export_window(&mut self, ctx: &egui::Context) {
+        let dirty = self.session.is_dirty();
+        let busy = self.assistant.is_busy().then(|| ASSISTANT_BUSY.get());
+        let Some(window) = &mut self.export_window else {
+            return;
+        };
+        match window.ui(ctx, dirty, busy) {
+            Some(ExportAction::Close) => self.export_window = None,
+            Some(ExportAction::SaveAndExport { replace }) => self.save_and_export(replace),
+            None => {}
+        }
+    }
+
+    fn save_and_export(&mut self, replace: bool) {
+        self.save();
+        let Some(window) = &mut self.export_window else {
+            return;
+        };
+        if self.session.is_dirty() {
+            window.not_saved(self.scene_status.clone());
+        } else {
+            window.start(replace);
         }
     }
 
@@ -1688,7 +1678,8 @@ impl ApplicationHandler for StudioApp {
         };
         let window = Arc::new(event_loop.create_window(attrs).expect("create window"));
 
-        let gpu = pollster::block_on(init_gpu(window));
+        let gpu = Screen::open(window).unwrap_or_else(|err| panic!("{err}"));
+        theme::apply(gpu.egui_ctx());
         self.gpu = Some(gpu);
     }
 
@@ -1699,7 +1690,7 @@ impl ApplicationHandler for StudioApp {
         event: WindowEvent,
     ) {
         if let Some(gpu) = self.gpu.as_mut() {
-            let resp = gpu.egui_state.on_window_event(&gpu.window, &event);
+            let resp = gpu.on_window_event(&event);
             if resp.repaint {
                 gpu.window.request_redraw();
             }
@@ -1720,11 +1711,7 @@ impl ApplicationHandler for StudioApp {
             }
             WindowEvent::Resized(new_size) => {
                 if let Some(gpu) = self.gpu.as_mut() {
-                    if new_size.width > 0 && new_size.height > 0 {
-                        gpu.surface_config.width = new_size.width;
-                        gpu.surface_config.height = new_size.height;
-                        gpu.surface.configure(&gpu.device, &gpu.surface_config);
-                    }
+                    gpu.resize(new_size);
                 }
             }
             WindowEvent::RedrawRequested => {
@@ -1749,151 +1736,6 @@ impl ApplicationHandler for StudioApp {
     }
 }
 
-/// Opens the graphics card through one of `backends`.
-async fn open_gpu(
-    window: &Arc<Window>,
-    backends: wgpu::Backends,
-) -> Result<
-    (
-        wgpu::Surface<'static>,
-        wgpu::Adapter,
-        wgpu::Device,
-        wgpu::Queue,
-    ),
-    String,
-> {
-    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
-        backends,
-        ..Default::default()
-    });
-    let surface = instance
-        .create_surface(window.clone())
-        .map_err(|e| e.to_string())?;
-    let mut options = wgpu::RequestAdapterOptions {
-        power_preference: wgpu::PowerPreference::HighPerformance,
-        compatible_surface: Some(&surface),
-        force_fallback_adapter: false,
-    };
-    let mut adapter = instance.request_adapter(&options).await;
-    if adapter.is_none() {
-        options.power_preference = wgpu::PowerPreference::LowPower;
-        options.force_fallback_adapter = true;
-        adapter = instance.request_adapter(&options).await;
-    }
-    let adapter = adapter.ok_or("no suitable GPU adapter found")?;
-    let (device, queue) = adapter
-        .request_device(&wgpu::DeviceDescriptor::default(), None)
-        .await
-        .map_err(|e| e.to_string())?;
-    Ok((surface, adapter, device, queue))
-}
-
-async fn init_gpu(window: Arc<Window>) -> GpuState {
-    // A broken Vulkan driver must not keep Studio from opening: try the other ways too.
-    let mut errors = Vec::new();
-    let mut opened = None;
-    for backends in [
-        wgpu::Backends::all(),
-        wgpu::Backends::DX12,
-        wgpu::Backends::GL,
-    ] {
-        match open_gpu(&window, backends).await {
-            Ok(gpu) => {
-                opened = Some(gpu);
-                break;
-            }
-            Err(err) => errors.push(err),
-        }
-    }
-    let (surface, adapter, device, queue) =
-        opened.unwrap_or_else(|| panic!("no usable GPU: {}", errors.join("; ")));
-
-    let size = window.inner_size();
-    let caps = surface.get_capabilities(&adapter);
-    let surface_format = caps
-        .formats
-        .iter()
-        .copied()
-        .find(|f| f.is_srgb())
-        .unwrap_or(caps.formats[0]);
-
-    let surface_config = wgpu::SurfaceConfiguration {
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-        format: surface_format,
-        width: size.width.max(1),
-        height: size.height.max(1),
-        present_mode: wgpu::PresentMode::AutoVsync,
-        alpha_mode: caps.alpha_modes[0],
-        view_formats: vec![],
-        desired_maximum_frame_latency: 2,
-    };
-    surface.configure(&device, &surface_config);
-
-    let egui_ctx = egui::Context::default();
-    theme::apply(&egui_ctx);
-
-    let egui_state = egui_winit::State::new(
-        egui_ctx,
-        egui::ViewportId::ROOT,
-        &window,
-        Some(window.scale_factor() as f32),
-        None,
-        None,
-    );
-
-    let mut egui_renderer = egui_wgpu::Renderer::new(&device, surface_format, None, 1, false);
-
-    let viewport_size = [800, 600];
-    let (viewport_texture, viewport_view) =
-        create_viewport_texture(&device, viewport_size[0], viewport_size[1]);
-    let viewport_tex_id =
-        egui_renderer.register_native_texture(&device, &viewport_view, wgpu::FilterMode::Linear);
-
-    let motor_renderer = MotorRenderer::new(
-        device.clone(),
-        queue.clone(),
-        wgpu::TextureFormat::Rgba8UnormSrgb,
-    );
-
-    GpuState {
-        window,
-        surface,
-        device,
-        queue,
-        surface_config,
-        egui_state,
-        egui_renderer,
-        motor_renderer,
-        viewport_texture,
-        viewport_view,
-        viewport_tex_id,
-        viewport_size,
-    }
-}
-
-fn create_viewport_texture(
-    device: &wgpu::Device,
-    width: u32,
-    height: u32,
-) -> (wgpu::Texture, wgpu::TextureView) {
-    let texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("studio_viewport_texture"),
-        size: wgpu::Extent3d {
-            width: width.max(1),
-            height: height.max(1),
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8UnormSrgb,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-        view_formats: &[],
-    });
-    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-    (texture, view)
-}
-
 /// The `assets/` folder next to the scene file, if there is one.
 fn scene_assets_dir(scene_path: Option<&Path>) -> Option<PathBuf> {
     scene_path.map(|p| assets_dir(Some(p)))
@@ -1912,12 +1754,14 @@ fn make_saves(folder: Option<&FolderView>) -> Box<dyn SaveStore> {
     Box::new(MemSaves::default())
 }
 
-fn format_play_failure(rule: &str, msg: &str, wanted_goto: Option<&str>, has_file: bool) -> String {
-    if rule == "save" || rule.starts_with("save(") {
+/// Why a save, load or scene change of Play failed. `None` for the failures of other actions,
+/// which are for whoever debugs the rules.
+fn format_play_failure(rule: &str, msg: &str, has_file: bool, has_folder: bool) -> Option<String> {
+    let text = if rule == "save" || rule.starts_with("save(") {
         // A saved scene has no game scene name only when its file name is not a valid one.
         if msg.contains("save the scene first") && has_file {
             t("Rename the scene file (only unaccented letters, numbers, _ or -) so the game can be saved", "Cambia el nombre del archivo de la escena (solo letras sin acentos, números, _ o -) para poder guardar la partida").to_string()
-        } else if msg.contains("save the scene first") {
+        } else if !has_folder || msg.contains("save the scene first") {
             t(
                 "Save the scene first so the game can be saved",
                 "Guarda la escena para poder guardar la partida",
@@ -1930,7 +1774,13 @@ fn format_play_failure(rule: &str, msg: &str, wanted_goto: Option<&str>, has_fil
             )
         }
     } else if rule == "load" || rule.starts_with("load(") {
-        if let Some(slot) = msg.strip_prefix("no saved game in slot ") {
+        if !has_folder {
+            t(
+                "Save the scene first so a game can be loaded",
+                "Guarda la escena para poder cargar la partida",
+            )
+            .to_string()
+        } else if let Some(slot) = msg.strip_prefix("no saved game in slot ") {
             tf!(
                 "There is no saved game in slot {slot}",
                 "No hay ninguna partida guardada en la ranura {slot}"
@@ -1941,18 +1791,21 @@ fn format_play_failure(rule: &str, msg: &str, wanted_goto: Option<&str>, has_fil
                 "No se pudo cargar la partida: {msg}"
             )
         }
-    } else if rule.starts_with("goto(") {
-        tf!(
-            "Could not go to scene {}: {msg}",
-            "No se pudo ir a la escena {}: {msg}",
-            wanted_goto.unwrap_or_default()
-        )
     } else {
-        tf!(
-            "Could not run {rule}: {msg}",
-            "No se pudo ejecutar {rule}: {msg}"
-        )
-    }
+        let scene = rule.strip_prefix("goto(")?.split([' ', ')']).next()?;
+        if has_folder {
+            tf!(
+                "Could not go to scene {scene}: {msg}",
+                "No se pudo ir a la escena {scene}: {msg}"
+            )
+        } else {
+            tf!(
+                "Save the scene first to go to scene {scene} (a game's scenes live in the same folder)",
+                "Guarda la escena para poder ir a la escena {scene} (las escenas de un juego van en la misma carpeta)"
+            )
+        }
+    };
+    Some(text)
 }
 
 /// Status-bar warning for sprite files that could not be drawn.
@@ -2004,6 +1857,14 @@ fn window_icon() -> Option<winit::window::Icon> {
     winit::window::Icon::from_rgba(image.into_raw(), w, h).ok()
 }
 
+fn demo_status() -> String {
+    t(
+        "Demo scene (no file)",
+        "Escena de demostración (sin archivo)",
+    )
+    .to_string()
+}
+
 fn demo_world() -> World {
     const DEMO: &str = "scene studio_demo mode=3d bg=#121218
 e ground @box(10,0.5,6) at(0,-1.5,0) col(#384052) +static +col +ground
@@ -2037,6 +1898,7 @@ fn swallow_activation_keys(ctx: &egui::Context) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use motor_player::FIXED_DT;
 
     fn press(key: Key) -> egui::Event {
         egui::Event::Key {
@@ -2514,6 +2376,26 @@ mod tests {
         assert_eq!(motor_core::save_scene_of(&saved), Ok("b".to_string()));
     }
 
+    /// A rule about something already destroyed does nothing: no message for the player.
+    #[test]
+    fn play_says_nothing_about_other_failed_actions() {
+        let mut state = StudioApp::new(None).state;
+        state
+            .session
+            .apply("e x @box(1,1,1) at(0,9,0)\non start -> destroy(x), hurt(x)")
+            .unwrap();
+        let before = state.scene_status.clone();
+        state.step_once();
+        let events = &state.session.world().events;
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e, SimEvent::ActionFailed { .. })),
+            "{events:?}"
+        );
+        assert_eq!(state.scene_status, before);
+    }
+
     #[test]
     fn play_without_file_cannot_save() {
         let mut state = StudioApp::new(None).state;
@@ -2809,8 +2691,13 @@ mod tests {
         theme::apply(&ctx);
         // Closed sections open too.
         ctx.memory_mut(|m| m.set_everything_is_visible(true));
-        for tab in Tab::ALL {
-            state.tab = tab;
+        state.open_export_window();
+        // The tabs, and last the list of projects.
+        for tab in Tab::ALL.map(Some).into_iter().chain([None]) {
+            match tab {
+                Some(tab) => state.tab = tab,
+                None => state.projects_screen = Some(ProjectsScreen::new(&state.projects)),
+            }
             let input = egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
@@ -2830,7 +2717,7 @@ mod tests {
                     .iter()
                     .for_each(|s| texts(&s.shape, &mut found));
             }
-            assert!(found.len() > 15, "{tab:?}: {found:?}");
+            assert!(found.len() > 10, "{tab:?}: {found:?}");
             for text in found {
                 ctx.fonts(|f| {
                     let font = egui::FontId::proportional(14.0);
@@ -2849,5 +2736,95 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_list_opens_games_and_comes_back() {
+        let dir = scene_dir("list");
+        let a = dir.join("a.dsl");
+        std::fs::write(&a, "scene a mode=2d\n").unwrap();
+        std::fs::write(dir.join("b.dsl"), "scene b mode=2d\n").unwrap();
+        std::fs::write(dir.join(PROJECT_FILE), "game J start=a\n").unwrap();
+
+        // With a file, straight to it.
+        let mut state = StudioApp::new(Some(a.clone())).state;
+        assert!(state.projects_screen.is_none());
+        assert_eq!(state.projects.rows("").len(), 1);
+
+        // Without one, the list; a scene that can't be read leaves it there, with the reason.
+        let mut list = StudioApp::new(None).state;
+        assert!(!list.open_scene(dir.join("nada.dsl")));
+        assert!(!list.projects_screen.as_ref().unwrap().message.is_empty());
+        list.show_open_dialog();
+        assert!(list.open_scene(a.clone()));
+        assert!(list.projects_screen.is_none());
+        assert!(list.open_dialog.is_none(), "it was about the list");
+        assert_eq!(list.projects.rows("").len(), 1);
+
+        // Unsaved changes: it asks, and only leaves when told to.
+        state.session.apply("e nueva @rect(1,1) at(0,0)").unwrap();
+        state.leave_scene(Next::Projects);
+        assert_eq!(state.pending_open, Some(Next::Projects));
+        assert!(state.projects_screen.is_none());
+        assert_eq!(state.scene_path.as_ref(), Some(&a));
+        state.pending_open = None;
+        state.save();
+        state.leave_scene(Next::Projects);
+        assert!(state.projects_screen.is_some());
+        assert_eq!(state.scene_path, None);
+        assert!(!state.session.is_dirty());
+        assert!(std::fs::read_to_string(&a).unwrap().contains("nueva"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn exporting_saves_first_and_makes_the_game() {
+        use std::time::Duration;
+        let dir = scene_dir("export");
+        let a = dir.join("a.dsl");
+        let mut state = StudioApp::new(None).state;
+        state.scene_path = None;
+        state.open_export_window();
+        assert!(state.export_window.is_none());
+        assert!(
+            state.save_dialog.is_some(),
+            "a scene without a file is saved first"
+        );
+
+        std::fs::write(&a, "scene a mode=2d\n").unwrap();
+        let players = dir.join("players");
+        for file in ["motor-player", "LICENSES.txt"] {
+            std::fs::create_dir_all(players.join("linux")).unwrap();
+            std::fs::write(players.join("linux").join(file), "x").unwrap();
+        }
+        let mut state = StudioApp::new(Some(a.clone())).state;
+        state.open_export_window();
+        assert!(state.open_scene(a.clone()));
+        assert!(state.export_window.is_none(), "it was about the other game");
+
+        state.session.apply("e nueva @rect(1,1) at(0,0)").unwrap();
+        state.open_export_window();
+        let window = state.export_window.as_mut().unwrap();
+        window.for_tests(motor_export::Target::Linux, players);
+        state.scene_path = Some(dir.clone()); // a folder: it can't be saved there
+        state.save_and_export(false);
+        assert!(state.session.is_dirty());
+        assert!(!dir.join("Juegos exportados").exists());
+
+        state.scene_path = Some(a.clone());
+        state.save_and_export(false);
+        assert!(!state.session.is_dirty());
+        assert!(std::fs::read_to_string(&a).unwrap().contains("nueva"));
+        for _ in 0..500 {
+            let window = state.export_window.as_mut().unwrap();
+            window.poll();
+            if let Some(result) = &window.result {
+                let done = result.as_ref().unwrap();
+                assert_eq!(done.zip, dir.join("Juegos exportados").join("a-Linux.zip"));
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        panic!("the export never ended");
     }
 }

@@ -128,8 +128,8 @@ Conexiones de IA                                   [Agregar conexión]
 │ Claude (Anthropic) · claude-opus-5-5 · Funciona   [Probar][Editar][Quitar] │
 │ Ollama (en tu computadora) · llama… · No responde: ¿está abierto Ollama?   │
 └──────────────────────────────────────────────────────────────────┘
-Qué se envía: tus mensajes, el texto de la escena y las capturas de la
-vista van al proveedor que elijas. Nada más sale de tu computadora.
+Qué se envía a la IA y adónde va, según la conexión: el texto vigente es
+`PRIVACY` en `crates/motor-studio/src/agents_tab.rs`.
 
 ▸ Para programadores: conectar un agente externo por MCP
 ```

@@ -17,7 +17,7 @@ cat "$files/NOTICE.txt" "$files/LICENSE.txt" "$files/THIRD-PARTY-LICENSES.txt" >
 install -Dm644 "$files/Guia.md" "$root/usr/share/doc/orbit-engine/Guia.md"
 install -Dm644 "$files/Guide.md" "$root/usr/share/doc/orbit-engine/Guide.md"
 mkdir -p "$root/usr/share/orbit-engine"
-cp -r "$files/examples" "$root/usr/share/orbit-engine/examples"
+cp -r "$files/examples" "$files/players" "$root/usr/share/orbit-engine/"
 chmod -R u=rwX,go=rX "$root"
 desktop-file-validate "$root/usr/share/applications/orbit-engine.desktop"
 

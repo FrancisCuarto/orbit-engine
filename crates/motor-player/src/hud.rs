@@ -1,8 +1,28 @@
 //! The game's on-screen display while playing: the player's hearts, the game's numbers
 //! (variables) and a banner when the game is won or lost. Drawn over the viewport only.
 
-use egui::{Align2, Color32, CornerRadius, FontId, Painter, Pos2, Rect, Stroke, Vec2};
+use std::sync::Arc;
+
+use egui::{
+    Align2, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Painter, Pos2,
+    Rect, Stroke, Vec2,
+};
 use motor_core::{fmt_f32, GameStatus, World};
+
+/// The font of the display: Inter, with egui's fonts for the symbols it lacks.
+pub fn fonts() -> FontDefinitions {
+    let inter = include_bytes!("../assets/fonts/Inter-Regular.ttf");
+    let mut fonts = FontDefinitions::default();
+    fonts
+        .font_data
+        .insert("Inter".into(), Arc::new(FontData::from_static(inter)));
+    fonts
+        .families
+        .entry(FontFamily::Proportional)
+        .or_default()
+        .insert(0, "Inter".into());
+    fonts
+}
 
 /// What the display shows, read from the running game.
 #[derive(Debug, Clone, PartialEq)]
@@ -49,11 +69,21 @@ pub fn hud(world: &World) -> Hud {
     }
 }
 
-use crate::i18n::t;
-use crate::theme::{
-    HUD_HEART as HEART, HUD_HEART_EMPTY as HEART_EMPTY, HUD_PANEL as PANEL, HUD_TEXT as TEXT,
-    HUD_VALUE as GOLD, HUD_WON,
-};
+/// The display is drawn over the game, so its colors don't follow Studio's theme.
+const PANEL: Color32 = Color32::from_rgba_premultiplied(8, 10, 20, 170);
+const HEART: Color32 = Color32::from_rgb(0xff, 0x4d, 0x6d);
+const HEART_EMPTY: Color32 = Color32::from_rgb(0x4a, 0x4e, 0x69);
+const TEXT: Color32 = Color32::from_rgb(0xf4, 0xf4, 0xf8);
+const GOLD: Color32 = Color32::from_rgb(0xff, 0xd1, 0x66);
+const WON: Color32 = Color32::from_rgb(0x7c, 0xe0, 0x8a);
+
+/// The words of the end banner, in the language of whoever draws it.
+pub struct EndTexts<'a> {
+    pub won: &'a str,
+    pub lost: &'a str,
+    /// The line under them: how to play again.
+    pub again: &'a str,
+}
 
 /// A pixel heart (7×6 cells) with its top-left corner at `at`.
 fn heart(painter: &Painter, at: Pos2, cell: f32, color: Color32) {
@@ -71,7 +101,7 @@ fn heart(painter: &Painter, at: Pos2, cell: f32, color: Color32) {
 }
 
 /// Draws the display inside `rect` (the viewport).
-pub fn draw(painter: &Painter, rect: Rect, hud: &Hud) {
+pub fn draw(painter: &Painter, rect: Rect, hud: &Hud, end: &EndTexts) {
     let pad = 12.0;
     let font = FontId::proportional(18.0);
     let line_h = 26.0;
@@ -114,8 +144,8 @@ pub fn draw(painter: &Painter, rect: Rect, hud: &Hud) {
 
     let banner = match hud.status {
         GameStatus::Playing => return,
-        GameStatus::Won => (t("You won!", "¡Ganaste!"), HUD_WON),
-        GameStatus::Lost => (t("You lost", "Perdiste"), HEART),
+        GameStatus::Won => (end.won, WON),
+        GameStatus::Lost => (end.lost, HEART),
     };
     let center = rect.center();
     let size = Vec2::new(rect.width().min(420.0), 110.0);
@@ -136,10 +166,7 @@ pub fn draw(painter: &Painter, rect: Rect, hud: &Hud) {
     painter.text(
         center + Vec2::new(0.0, 30.0),
         Align2::CENTER_CENTER,
-        t(
-            "Press Reset to play again",
-            "Pulsa Reset para volver a jugar",
-        ),
+        end.again,
         FontId::proportional(15.0),
         TEXT,
     );

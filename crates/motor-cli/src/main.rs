@@ -4,15 +4,12 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
-use motor_core::project::{
-    scene_name_for, simulate_game_with_saves, DirSource, MemSource, SceneSource,
-};
+use motor_core::project::{scene_name_for, DirSource, MemSource, SceneSource};
 use motor_core::{
-    check_script_actions, inspect_world_summary, probe_spatial, read_scene_file, DirSaves,
-    InputScript, MemSaves, SaveStore, PROJECT_FILE,
+    check_script_actions, read_scene_file, DirSaves, InputScript, MemSaves, SaveStore, EXPORT_FILE,
+    PROJECT_FILE,
 };
-
-const DEFAULT_DT: f32 = 1.0 / 60.0;
+use motor_export::{export, players_dir, Export, ExportError, Target};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -43,6 +40,26 @@ enum Commands {
         #[arg(long)]
         saves: Option<PathBuf>,
     },
+    /// Export a game that opens with a double click, without Orbit Engine
+    Export {
+        /// proyecto.orbit, or a scene of the game
+        game: PathBuf,
+        /// windows, macos or linux (default: this computer's system)
+        #[arg(long)]
+        target: Option<String>,
+        /// Folder to leave the .zip in
+        #[arg(long, default_value = ".")]
+        out: PathBuf,
+        /// The game's name (default: the last one used, or the project's)
+        #[arg(long)]
+        title: Option<String>,
+        /// PNG image for the icon (default: the last one used, or Orbit Engine's)
+        #[arg(long)]
+        icon: Option<PathBuf>,
+        /// Replace an earlier export of the same game
+        #[arg(long)]
+        replace: bool,
+    },
 }
 
 fn main() -> ExitCode {
@@ -63,6 +80,63 @@ fn main() -> ExitCode {
             inputs,
             saves,
         } => run_scene(&file, ticks, inputs.as_deref(), saves.as_deref()),
+        Commands::Export {
+            game,
+            target,
+            out,
+            title,
+            icon,
+            replace,
+        } => {
+            let target = match target {
+                None => Target::host(),
+                Some(name) => match Target::ALL
+                    .into_iter()
+                    .find(|t| t.name().eq_ignore_ascii_case(&name))
+                {
+                    Some(target) => target,
+                    None => {
+                        eprintln!("unknown --target '{name}': use windows, macos or linux");
+                        return ExitCode::FAILURE;
+                    }
+                },
+            };
+            export_game(&Export {
+                game,
+                title,
+                icon,
+                target,
+                out,
+                replace,
+                players: players_dir(),
+            })
+        }
+    }
+}
+
+fn export_game(request: &Export) -> ExitCode {
+    match export(request) {
+        Ok(done) => {
+            println!("{}", done.zip.display());
+            if let Some(folder) = done.folder {
+                println!("{}", folder.display());
+            }
+            if !done.remembered {
+                eprintln!(
+                    "warning: could not write {EXPORT_FILE} next to the scenes; the next version \
+                     of the game will not find its players' saved games"
+                );
+            }
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            let hint = match e {
+                ExportError::Exists(_) => " (use --replace to replace it)",
+                _ => "",
+            };
+            eprintln!("not exported: {e}{hint}");
+            ExitCode::FAILURE
+        }
     }
 }
 
@@ -129,12 +203,9 @@ fn run_scene(file: &Path, ticks: u32, inputs: Option<&str>, saves_dir: Option<&P
         Some(ds) => ds,
         None => &mut mem_saves,
     };
-    let events = simulate_game_with_saves(&mut world, ticks, DEFAULT_DT, &script, src, saves);
-    println!("{}", inspect_world_summary(&world));
-    println!(
+    print!(
         "{}",
-        motor_tools::format_sim_summary(&world, ticks, DEFAULT_DT, &events)
+        motor_tools::play_script(&mut world, ticks, &script, src, saves)
     );
-    println!("{}", probe_spatial(&world));
     ExitCode::SUCCESS
 }

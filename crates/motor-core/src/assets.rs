@@ -1,6 +1,7 @@
 //! Files referenced from the DSL and stored in the scene's `assets/` folder: PNG images
 //! (`img(...)`) and `.glb` 3D models (`mdl(...)`).
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use glam::{Mat4, Quat, Vec3};
@@ -290,6 +291,28 @@ pub fn validate_model_path(file: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Every file of `assets/` that some DSL text names: `img(...)` and `mdl(...)`, also inside rules.
+/// Comments don't count.
+pub fn asset_refs(dsl: &str) -> BTreeSet<String> {
+    let mut refs = BTreeSet::new();
+    for line in dsl.lines().filter(|l| !l.trim_start().starts_with('#')) {
+        for open in ["img(", "mdl("] {
+            for (at, _) in line.match_indices(open) {
+                let starts_token = !line[..at].ends_with(|c: char| c.is_alphanumeric() || c == '_');
+                let file = line[at + open.len()..]
+                    .trim_start()
+                    .split(|c: char| c.is_whitespace() || c == ')')
+                    .next()
+                    .unwrap_or_default();
+                if starts_token && !file.is_empty() {
+                    refs.insert(file.to_string());
+                }
+            }
+        }
+    }
+    refs
+}
+
 fn validate_relative_path(file: &str, what: &str) -> Result<(), String> {
     if file
         .chars()
@@ -305,4 +328,18 @@ fn validate_relative_path(file: &str, what: &str) -> Result<(), String> {
         ));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod asset_refs_tests {
+    use super::asset_refs;
+
+    #[test]
+    fn finds_the_files_of_entities_elements_and_rules() {
+        let dsl = "scene a\n# e x img(notes.png)\ndef d @rect(1,1) img(d/tira.png frames=4)\n\
+            e m @box(1,1,1) mdl(casa.glb fit=none)\n\
+            on start -> p(m img(on.png)), p(m mdl(b.glb)), spawn(:d)\n";
+        let refs: Vec<_> = asset_refs(dsl).into_iter().collect();
+        assert_eq!(refs, ["b.glb", "casa.glb", "d/tira.png", "on.png"]);
+    }
 }
