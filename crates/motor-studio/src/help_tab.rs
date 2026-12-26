@@ -223,6 +223,7 @@ pub fn ui(ui: &mut egui::Ui) {
         });
 
     ui.add_space(8.0);
+    ui.label(crate::VERSION);
     ui.hyperlink_to(
         t("Full guide", "Guía completa"),
         t(

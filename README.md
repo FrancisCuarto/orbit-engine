@@ -109,7 +109,7 @@ Measured via `cargo run -p motor-core --example token_bench` (see full methodolo
 
 ## Architecture
 
-Orbit Engine is organized as a modular 6-crate Cargo workspace (internal crates keep the `motor-*` prefix):
+Orbit Engine is organized as a modular 8-crate Cargo workspace (internal crates keep the `motor-*` prefix):
 
 ```text
   AI Agent (Claude / GPT / Local) ──stdio MCP──▶ motor-cli ──┐

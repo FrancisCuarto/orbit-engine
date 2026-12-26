@@ -85,7 +85,7 @@ separados cuentan como proyectos distintos.
 | **Elementos** | Los personajes y objetos de tu juego (héroe, enemigos, monedas…) y sus imágenes. |
 | **Ideas** | Tablero para anotar qué quieres que tenga el juego (personajes, reglas, estética). |
 | **Agentes** | Conectar las IA que puede usar el asistente. |
-| **Ayuda** | Resumen de cómo se usa Studio y lista de atajos. |
+| **Ayuda** | Resumen de cómo se usa Studio, lista de atajos y la versión que tienes. |
 
 Arriba está la barra de herramientas y abajo la barra de estado, que te dice si estás
 **Editando** o **Jugando**, el instante del juego (tick), cuántas entidades hay y el último

@@ -85,7 +85,7 @@ projects.
 | **Elements** | Your game's characters and objects (hero, enemies, coins…) and their images. |
 | **Ideas** | A board to note what you want the game to have (characters, rules, style). |
 | **Agents** | Connect the AIs the assistant can use. |
-| **Help** | A summary of how Studio works and the list of shortcuts. |
+| **Help** | A summary of how Studio works, the list of shortcuts and the version you have. |
 
 The toolbar is at the top. The status bar at the bottom tells you whether you are **Editing** or
 **Playing**, the current moment of the game (tick), how many entities there are and the last message

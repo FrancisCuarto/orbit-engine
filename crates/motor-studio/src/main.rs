@@ -33,6 +33,8 @@ use winit::event_loop::{ControlFlow, EventLoop};
 use crate::app::StudioApp;
 use crate::i18n::tf;
 
+const VERSION: &str = concat!("Orbit Engine Studio ", env!("CARGO_PKG_VERSION"));
+
 /// Studio opened from an icon has no terminal: without this, a crash (say, no graphics driver)
 /// would just make it vanish.
 fn show_crashes() {
