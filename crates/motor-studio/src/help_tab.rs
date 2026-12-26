@@ -163,6 +163,14 @@ pub fn ui(ui: &mut egui::Ui) {
     );
     section(
         ui,
+        t("Sound and music", "Sonido y música"),
+        &[
+            t("Import… also accepts .ogg and .wav sounds. ▶ next to a sound plays it.", "Importar… también acepta sonidos .ogg y .wav. ▶ junto a un sonido lo reproduce."),
+            t("“Music”, in the Scene tab, is what plays over and over while you are in that scene.", "«Música», en la pestaña Escena, es lo que suena una y otra vez mientras estás en esa escena."),
+        ],
+    );
+    section(
+        ui,
         t("Try the game", "Probar el juego"),
         &[
             t(
@@ -176,6 +184,10 @@ pub fn ui(ui: &mut egui::Ui) {
             t(
                 "⏭ Step advances one instant, useful to look at a collision in detail.",
                 "⏭ Paso avanza un instante, útil para ver un choque en detalle.",
+            ),
+            t(
+                "The music and sounds are heard with ▶ Play. ⏸ Pause stops them and ⏭ Step makes no noise.",
+                "La música y los sonidos se oyen con ▶ Play. ⏸ Pausa los detiene y ⏭ Paso no hace ruido.",
             ),
         ],
     );

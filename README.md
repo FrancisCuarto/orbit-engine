@@ -109,7 +109,7 @@ Measured via `cargo run -p motor-core --example token_bench` (see full methodolo
 
 ## Architecture
 
-Orbit Engine is organized as a modular 8-crate Cargo workspace (internal crates keep the `motor-*` prefix):
+Orbit Engine is organized as a modular 9-crate Cargo workspace (internal crates keep the `motor-*` prefix):
 
 ```text
   AI Agent (Claude / GPT / Local) ──stdio MCP──▶ motor-cli ──┐
@@ -122,6 +122,7 @@ Orbit Engine is organized as a modular 8-crate Cargo workspace (internal crates 
 | Crate | Responsibility |
 | :--- | :--- |
 | **[`motor-core`](crates/motor-core)** | Deterministic ECS, DSL v0.1 parser/serializer, reusable `def` elements & linked copies, atomic patches, AABB physics + patrol, symbolic probes, asset paths. Zero GPU dependencies. |
+| **[`motor-audio`](crates/motor-audio)** | Music and sounds of the running game (`rodio`: OGG and WAV). Without a sound device or a file there is silence, never an error; on Linux it needs nothing installed. |
 | **[`motor-render`](crates/motor-render)** | Native `wgpu 24` 2D/3D renderer, WGSL shaders, hot-reloaded PNG sprite-sheet animations (`assets/`), 2D/3D camera switching, ray-AABB picking, render-to-texture, and offscreen PNG capture. |
 | **[`motor-tools`](crates/motor-tools)** | Shared AI tool definitions and execution layer used identically by both the MCP server and Studio's integrated assistant. |
 | **[`motor-agent`](crates/motor-agent)** | Headless multi-provider AI runtime (Anthropic + OpenAI-compatible APIs, and the person's own Claude Code or Codex), SSE streaming, retries, and tool-execution loop (no GPU/UI dependency). |
@@ -158,6 +159,9 @@ cargo run -p motor-studio -- examples/modelos/escena.dsl
 # Play Nova, the 2D pixel-art demo game: title screen, a long level and an ending
 cargo run -p motor-studio -- examples/nova/title.dsl
 
+# Play a two-level game with music and sounds
+cargo run -p motor-studio -- examples/sonido/nivel1.dsl
+
 # Run a headless deterministic play-test with scripted inputs (wins at tick ~127)
 cargo run -p motor-cli -- run examples/minigame.dsl --ticks 600 --inputs "0-500:right,60-70:jump"
 
@@ -169,6 +173,9 @@ cargo run -p motor-cli -- run examples/modelos/escena.dsl --ticks 600 --inputs "
 
 # Play a three-scene game from its start scene (proyecto.orbit): coins and health carry over
 cargo run -p motor-cli -- run examples/proyecto/proyecto.orbit --ticks 900 --inputs "0-195:right,196-899:fwd"
+
+# Play the sound example headless: the events say what would be heard (wins at tick ~182)
+cargo run -p motor-cli -- run examples/sonido/proyecto.orbit --ticks 900 --inputs "0-899:right,45:jump"
 
 # Input actions: the scene's own "turbo" action (Shift / gamepad B) wins twice as fast
 cargo run -p motor-cli -- run examples/controles/escena.dsl --ticks 600 --inputs "0-599:right,5:turbo"

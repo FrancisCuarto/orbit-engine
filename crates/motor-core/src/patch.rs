@@ -24,7 +24,7 @@ use crate::types::{ElementDef, Library, Rule, World};
 /// - `input <action>=<key>,<key>…` / `input <action>=` (set an action's keys; with no keys,
 ///   remove a custom action or reset a built-in one)
 /// - `cam <id> ...` / `cam <id> none` (set or remove a game camera)
-/// - `scene <name> [mode=2d|3d] [bg=#rrggbb]` (update scene config)
+/// - `scene <name> [mode=2d|3d] [bg=#rrggbb] [music=<file>|none] [vol=V]` (update scene config)
 /// - `on <event> -> <action>[, <action>…]` / `on <event> -> none` (set/remove a rule)
 pub fn apply_patch(world: &mut World, patch: &str) -> Result<String, MotorError> {
     apply_patch_sharing_in(world, patch, DEFAULT_LIBRARY)
