@@ -167,6 +167,7 @@ pub fn ui(ui: &mut egui::Ui) {
         &[
             t("Import… also accepts .ogg and .wav sounds. ▶ next to a sound plays it.", "Importar… también acepta sonidos .ogg y .wav. ▶ junto a un sonido lo reproduce."),
             t("“Music”, in the Scene tab, is what plays over and over while you are in that scene.", "«Música», en la pestaña Escena, es lo que suena una y otra vez mientras estás en esa escena."),
+            t("“Sounds”, in the inspector, are what something makes by itself when it jumps, lands or loses health. For the rest, use a rule: “play a sound”.", "«Sonidos», en el inspector, es lo que algo hace sonar al saltar, caer al suelo o perder vida. Para lo demás usa una regla: «reproducir un sonido»."),
         ],
     );
     section(
