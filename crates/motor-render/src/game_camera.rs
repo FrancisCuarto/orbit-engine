@@ -17,6 +17,9 @@ const SHAKE_MAX: f32 = 0.25;
 /// Drives a `Camera` from the game's cameras while playing. Cosmetic: only reads the World.
 #[derive(Debug, Clone, Default)]
 pub struct GameCamera {
+    /// Degrees the player has tilted an `orbit` camera, added to its `pitch`. Only the view: the
+    /// turn is part of the game (`InputState::look`).
+    pub look_pitch: f32,
     started: bool,
     follow_y: f32,
     /// Seconds of the last `CameraChanged` seen by `observe`; the next `update` turns it
@@ -58,10 +61,15 @@ impl GameCamera {
     /// Moves `camera`; false (and no change) when the game has no camera of its own.
     pub fn update(&mut self, world: &World, camera: &mut Camera, aspect: f32, dt: f32) -> bool {
         self.remove_offset(camera);
-        let Some(cam) = playing_cam(world, camera.zoom) else {
+        let Some(mut cam) = playing_cam(world, camera.zoom) else {
             self.shake = (0.0, 0.0);
             return false;
         };
+        if let CamAim::Follow(f) = &mut cam.aim {
+            if f.orbit {
+                f.pitch = (f.pitch + self.look_pitch.round() as i32).clamp(-89, 89);
+            }
+        }
 
         let mut snap = !self.started;
         if let Some(seconds) = self.pending.take() {
@@ -234,7 +242,8 @@ fn still_cam(world: &World, cam: &Cam, aspect: f32) -> Result<Camera, String> {
     let mut out = Camera::for_mode(world.config.mode);
     match (world.config.mode, &cam.aim) {
         (SceneMode::D3, CamAim::Follow(f)) => {
-            let (yaw, pitch) = ((f.yaw as f32).to_radians(), (f.pitch as f32).to_radians());
+            let yaw = (f.turned(world.input.look) as f32).to_radians();
+            let pitch = (f.pitch as f32).to_radians();
             out.target = entity_pos(&f.target)? + Vec3::new(0.0, f.height, 0.0);
             out.eye = out.target
                 + Vec3::new(
@@ -337,6 +346,37 @@ mod tests {
     fn assert_finite_mat4(m: Mat4) {
         for c in m.to_cols_array() {
             assert!(c.is_finite(), "non-finite view_proj: {m:?}");
+        }
+    }
+
+    #[test]
+    fn look_orbits_the_view() {
+        let view = |cam: &str, look: i32, look_pitch: f32| {
+            let scene = format!("scene s mode=3d\n{cam}\ne h @box(1,1,1) at(0,0,0)");
+            let mut world = parse_dsl(&scene).unwrap();
+            world.input.look = look;
+            let mut camera = Camera::default_3d();
+            let mut game = GameCamera {
+                look_pitch,
+                ..GameCamera::default()
+            };
+            assert!(game.update(&world, &mut camera, 1.5, 0.0));
+            assert_eq!(camera.up, Vec3::Y);
+            assert_finite_mat4(camera.view_proj(1.5));
+            camera
+        };
+        let plain = view("cam a follow=h", 0, 0.0);
+        assert_eq!(view("cam a follow=h", 90, -30.0), plain, "no orbit");
+        assert_eq!(view("cam a follow=h orbit", 0, 0.0), plain);
+        assert_eq!(
+            view("cam a follow=h orbit", 90, -30.0),
+            view("cam a follow=h yaw=90 pitch=-50", 0, 0.0)
+        );
+        for (tilt, limit) in [(-200.0, -89), (200.0, 89)] {
+            assert_eq!(
+                view("cam a follow=h orbit", 0, tilt),
+                view(&format!("cam a follow=h pitch={limit}"), 0, 0.0)
+            );
         }
     }
 

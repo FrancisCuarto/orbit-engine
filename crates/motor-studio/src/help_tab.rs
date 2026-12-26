@@ -4,7 +4,7 @@ use egui::RichText;
 
 use crate::i18n::t;
 
-fn shortcuts() -> [(&'static str, &'static str); 9] {
+fn shortcuts() -> [(&'static str, &'static str); 10] {
     [
         ("Ctrl+Z", t("Undo", "Deshacer")),
         ("Ctrl+Shift+Z / Ctrl+Y", t("Redo", "Rehacer")),
@@ -36,6 +36,16 @@ fn shortcuts() -> [(&'static str, &'static str); 9] {
             t(
                 "Turn (3D) or pan (2D) the camera",
                 "Girar (3D) o desplazar (2D) la cámara",
+            ),
+        ),
+        (
+            t(
+                "Drag with the right button",
+                "Arrastrar con el botón derecho",
+            ),
+            t(
+                "Turn the game's camera, if the game allows it (in Play)",
+                "Girar la cámara del juego, si el juego lo permite (en Play)",
             ),
         ),
         (
@@ -94,6 +104,7 @@ pub fn ui(ui: &mut egui::Ui) {
             t("Variables hold the game's numbers, such as coins or keys. Create them in “Variables” and use them in the rules.", "Las variables guardan números del juego, como monedas o llaves. Créalas en «Variables» y úsalas en las reglas."),
             t("“Health” in the inspector lets something take damage. Hazards take away 1.", "«Vida» en el inspector hace que algo pueda recibir daño. Los peligros le quitan 1."),
             t("While you play, the bar at the bottom shows the variables and your health.", "Mientras juegas, la barra de abajo muestra las variables y tu vida."),
+            t("If the scene has cameras of its own, Play shows the game from them. A rule can switch camera or shake it.", "Si la escena tiene cámaras propias, Play muestra el juego desde ellas. Una regla puede cambiar de cámara o temblarla."),
         ],
     );
     section(
@@ -163,6 +174,15 @@ pub fn ui(ui: &mut egui::Ui) {
     );
     section(
         ui,
+        t("Sound and music", "Sonido y música"),
+        &[
+            t("Import… also accepts .ogg and .wav sounds. ▶ next to a sound plays it.", "Importar… también acepta sonidos .ogg y .wav. ▶ junto a un sonido lo reproduce."),
+            t("“Music”, in the Scene tab, is what plays over and over while you are in that scene.", "«Música», en la pestaña Escena, es lo que suena una y otra vez mientras estás en esa escena."),
+            t("“Sounds”, in the inspector, are what something makes by itself when it jumps, lands or loses health. For the rest, use a rule: “play a sound”.", "«Sonidos», en el inspector, es lo que algo hace sonar al saltar, caer al suelo o perder vida. Para lo demás usa una regla: «reproducir un sonido»."),
+        ],
+    );
+    section(
+        ui,
         t("Try the game", "Probar el juego"),
         &[
             t(
@@ -176,6 +196,10 @@ pub fn ui(ui: &mut egui::Ui) {
             t(
                 "⏭ Step advances one instant, useful to look at a collision in detail.",
                 "⏭ Paso avanza un instante, útil para ver un choque en detalle.",
+            ),
+            t(
+                "The music and sounds are heard with ▶ Play. ⏸ Pause stops them and ⏭ Step makes no noise.",
+                "La música y los sonidos se oyen con ▶ Play. ⏸ Pausa los detiene y ⏭ Paso no hace ruido.",
             ),
         ],
     );
