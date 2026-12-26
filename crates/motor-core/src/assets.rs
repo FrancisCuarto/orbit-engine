@@ -1,11 +1,16 @@
 //! Files referenced from the DSL and stored in the scene's `assets/` folder: PNG images
-//! (`img(...)`) and `.glb` 3D models (`mdl(...)`).
+//! (`img(...)`), `.glb` 3D models (`mdl(...)`) and `.ogg`/`.wav` sounds (`music=`, `sound(...)`,
+//! `sfx(...)`).
 
 use std::collections::BTreeSet;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
 use glam::{Mat4, Quat, Vec3};
 use serde_json::Value;
+
+use crate::dsl::{parse_sfx, strip_func};
+use crate::types::{RuleAction, Sfx, World};
 
 /// What kind of file an asset is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -13,10 +18,11 @@ pub enum AssetKind {
     #[default]
     Image,
     Model,
+    Sound,
 }
 
-/// A file found in `assets/`. An image with `width == height == 0`, or a model with no
-/// `model` info, is listed but not usable (broken or unsupported).
+/// A file found in `assets/`. An image with `width == height == 0`, a model with no
+/// `model` info, or a sound with no `seconds`, is listed but not usable (broken or unsupported).
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct AssetInfo {
     /// Path relative to `assets/`, with `/` separators (what `img(...)`/`mdl(...)` expect).
@@ -26,6 +32,8 @@ pub struct AssetInfo {
     pub kind: AssetKind,
     /// Model details, for valid `.glb` files.
     pub model: Option<GlbInfo>,
+    /// Length of a valid sound.
+    pub seconds: Option<f32>,
 }
 
 impl AssetInfo {
@@ -33,6 +41,7 @@ impl AssetInfo {
         match self.kind {
             AssetKind::Image => self.width > 0 && self.height > 0,
             AssetKind::Model => self.model.is_some(),
+            AssetKind::Sound => self.seconds.is_some(),
         }
     }
 }
@@ -212,7 +221,7 @@ pub fn list_png_assets(dir: &Path) -> Vec<AssetInfo> {
     out
 }
 
-/// Every `.png` and `.glb` (any case) under `dir`, recursively, sorted by path.
+/// Every `.png`, `.glb`, `.ogg` and `.wav` (any case) under `dir`, recursively, sorted by path.
 pub fn list_assets(dir: &Path) -> Vec<AssetInfo> {
     let mut out = Vec::new();
     collect_assets(dir, "", &mut out);
@@ -255,12 +264,180 @@ fn collect_assets(dir: &Path, prefix: &str, out: &mut Vec<AssetInfo>) {
                 model,
                 ..AssetInfo::default()
             });
+        } else if is_sound(&lower) {
+            out.push(AssetInfo {
+                file: rel,
+                kind: AssetKind::Sound,
+                seconds: seconds_of(&path),
+                ..AssetInfo::default()
+            });
         }
     }
 }
 
+fn is_sound(lowercase_name: &str) -> bool {
+    lowercase_name.ends_with(".ogg") || lowercase_name.ends_with(".wav")
+}
+
+fn seconds_of(path: &Path) -> Option<f32> {
+    sound_seconds(std::fs::File::open(path).ok()?)
+}
+
+/// Length of a `.wav` (PCM or float) or `.ogg` (Vorbis), from its headers. `None` when the engine
+/// cannot play it.
+pub fn sound_seconds(mut file: impl Read + Seek) -> Option<f32> {
+    let magic: [u8; 4] = read_bytes(&mut file)?;
+    match &magic {
+        b"RIFF" => wav_seconds(file),
+        b"OggS" => vorbis_seconds(file),
+        _ => None,
+    }
+}
+
+fn read_bytes<const N: usize>(file: &mut impl Read) -> Option<[u8; N]> {
+    let mut bytes = [0; N];
+    file.read_exact(&mut bytes).ok()?;
+    Some(bytes)
+}
+
+/// `file` is just after `RIFF`. Accepts what the decoder (`hound`) reads, and nothing else.
+fn wav_seconds(mut file: impl Read + Seek) -> Option<f32> {
+    let [_, _, _, _, wave @ ..] = read_bytes::<8>(&mut file)?;
+    if wave != *b"WAVE" {
+        return None;
+    }
+    let mut fmt = None;
+    // A damaged file can be millions of empty chunks.
+    for _ in 0..64 {
+        let head: [u8; 8] = read_bytes(&mut file)?;
+        let len = u32::from_le_bytes(head[4..].try_into().ok()?);
+        let start = file.stream_position().ok()?;
+        match &head[..4] {
+            b"fmt " => fmt = Some(wav_format(&mut file, len)?),
+            b"data" => {
+                let (block, byte_rate) = fmt?;
+                if len % block != 0 {
+                    return None;
+                }
+                let there = file.seek(SeekFrom::End(0)).ok()?.saturating_sub(start);
+                let seconds = there.min(len.into()) as f32 / byte_rate as f32;
+                return (seconds > 0.0).then_some(seconds);
+            }
+            // The decoder always reads 4 bytes of this one, and forgets the padding of odd ones.
+            b"fact" if len != 4 => return None,
+            _ if len % 2 != 0 => return None,
+            _ => {}
+        }
+        file.seek(SeekFrom::Start(start + u64::from(len))).ok()?;
+    }
+    None
+}
+
+/// Bytes per sample of all the channels and per second of a `fmt ` chunk of `len` bytes, if its
+/// samples can be decoded.
+fn wav_format(file: &mut impl Read, len: u32) -> Option<(u32, u32)> {
+    const PCM: u16 = 1;
+    const FLOAT: u16 = 3;
+    const EXTENSIBLE: u16 = 0xfffe;
+    let fmt: [u8; 16] = read_bytes(file)?;
+    let u16_at = |at: usize| u16::from_le_bytes([fmt[at], fmt[at + 1]]);
+    let u32_at = |at: usize| u32::from(u16_at(at)) | u32::from(u16_at(at + 2)) << 16;
+    let (channels, rate, byte_rate) = (u16_at(2), u32_at(4), u32_at(8));
+    let (block, bits) = (u16_at(12), u16_at(14));
+    let container = block.checked_div(channels)?;
+    let consistent = block % channels == 0 && Some(byte_rate) == u32::from(block).checked_mul(rate);
+    let int = |bits| matches!((bits, container), (8, 1) | (16, 2) | (24, 3 | 4) | (32, 4));
+    let float = |bits| (bits, container) == (32, 4);
+    let playable = match (u16_at(0), len) {
+        (PCM, 16) => int(bits),
+        (PCM, 18 | 40) => int(bits) && bits != 32,
+        (FLOAT, 16) => float(bits),
+        (FLOAT, 18) => float(bits) && read_bytes(file)? == [0, 0],
+        (EXTENSIBLE, 40) => {
+            let extra: [u8; 24] = read_bytes(file)?;
+            // The size of what follows, and the end every standard subformat shares.
+            let standard = extra[..2] == [22, 0]
+                && extra[10..] == *b"\0\0\0\0\x10\0\x80\0\0\xaa\0\x38\x9b\x71";
+            let valid = match u16::from_le_bytes([extra[2], extra[3]]) {
+                0 => bits,
+                valid => valid,
+            };
+            standard
+                && bits % 8 == 0
+                && (1..=container).contains(&(bits / 8))
+                && match u16::from_le_bytes([extra[8], extra[9]]) {
+                    PCM => int(valid),
+                    FLOAT => float(valid),
+                    _ => false,
+                }
+        }
+        _ => false,
+    };
+    (playable && consistent && byte_rate > 0).then_some((block.into(), byte_rate))
+}
+
+/// `file` is just after the first `OggS`. The last page says how many samples there are.
+fn vorbis_seconds(mut file: impl Read + Seek) -> Option<f32> {
+    /// The longest a page can be.
+    const PAGE: u64 = 65307;
+    let head: [u8; 40] = read_bytes(&mut file)?;
+    if head[24..31] != *b"\x01vorbis" {
+        return None;
+    }
+    let rate = u32::from_le_bytes(head[36..40].try_into().ok()?);
+    let len = file.seek(SeekFrom::End(0)).ok()?;
+    file.seek(SeekFrom::Start(len.saturating_sub(PAGE))).ok()?;
+    let mut tail = Vec::new();
+    file.read_to_end(&mut tail).ok()?;
+    let samples = tail.windows(14).rev().find_map(|w| {
+        let samples = i64::from_le_bytes(w[6..].try_into().ok()?);
+        (w.starts_with(b"OggS") && samples >= 0).then_some(samples)
+    })?;
+    (rate > 0 && samples > 0).then_some(samples as f32 / rate as f32)
+}
+
+/// Every sound file the scene names, also in elements without copies and inside rules.
+fn sound_refs(world: &World) -> BTreeSet<String> {
+    fn own(sfx: &Sfx) -> impl Iterator<Item = String> + '_ {
+        [&sfx.jump, &sfx.land, &sfx.hurt]
+            .into_iter()
+            .flatten()
+            .cloned()
+    }
+    let mut refs: BTreeSet<String> = world
+        .elements
+        .iter()
+        .filter_map(|d| d.sfx.as_ref())
+        .chain(world.entities.iter().filter_map(|e| e.sfx.as_ref()))
+        .flat_map(own)
+        .collect();
+    refs.extend(world.config.music.iter().map(|m| m.file.clone()));
+    for action in world.rules.iter().flat_map(|r| &r.actions) {
+        match action {
+            RuleAction::Sound(s) => {
+                refs.insert(s.file.clone());
+            }
+            RuleAction::Patch { tokens, .. } => refs.extend(
+                tokens
+                    .iter()
+                    .filter_map(|t| parse_sfx(strip_func(t, "sfx")?).ok())
+                    .flat_map(|s| own(&s).collect::<Vec<_>>()),
+            ),
+            _ => {}
+        }
+    }
+    refs
+}
+
+/// Sound files the scene names that are missing from `assets_dir` or cannot be played, sorted.
+pub fn missing_sounds(world: &World, assets_dir: &Path) -> Vec<String> {
+    sound_refs(world)
+        .into_iter()
+        .filter(|f| seconds_of(&assets_dir.join(f)).is_none())
+        .collect()
+}
+
 fn read_header(path: &Path) -> Option<(u32, u32)> {
-    use std::io::Read;
     let mut head = [0u8; 24];
     std::fs::File::open(path).ok()?.read_exact(&mut head).ok()?;
     png_dimensions(&head)
@@ -287,6 +464,18 @@ pub fn validate_model_path(file: &str) -> Result<(), String> {
     validate_relative_path(file, "model")?;
     if !file.to_ascii_lowercase().ends_with(".glb") {
         return Err(format!("'{file}': only .glb models are supported"));
+    }
+    Ok(())
+}
+
+/// Like [`validate_asset_path`], for sounds (`music=`, `sound(...)`).
+pub fn validate_sound_path(file: &str) -> Result<(), String> {
+    if file.is_empty() {
+        return Err("a sound needs a file name, e.g. sound(salto.wav)".to_string());
+    }
+    validate_relative_path(file, "sound")?;
+    if !is_sound(&file.to_ascii_lowercase()) {
+        return Err(format!("'{file}': only .ogg and .wav sounds are supported"));
     }
     Ok(())
 }
