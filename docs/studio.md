@@ -156,8 +156,8 @@ Si la escena tiene **cámaras propias**, Play y **⏭ Paso** muestran el juego d
 **cambiar de cámara** (de golpe o en unos segundos) y **temblar la cámara** (en 3D, solo si la
 escena tiene una). Mientras el juego corre, arrastrar en la vista no las mueve, salvo que la cámara
 deje que el jugador la gire: entonces se gira arrastrando con el **botón derecho**. En 3D el jugador
-camina según lo que ves: adelante es hacia el fondo de la pantalla. Por ahora las cámaras se piden al asistente o se
-escriben en el archivo de la escena. Hay dos ejemplos en `examples/camaras/`: `escena.dsl` (3D) y
+camina según lo que ves: adelante es hacia el fondo de la pantalla. Se crean y se ajustan en
+[Cámaras](#cámaras). Hay dos ejemplos en `examples/camaras/`: `escena.dsl` (3D) y
 `lateral.dsl` (2D). Una escena **3D** sin cámaras se ve desde donde la dejaste al editar.
 
 Arriba a la izquierda de la vista aparece el **marcador** del juego: los corazones del
@@ -250,6 +250,27 @@ botones del ratón y del mando de cada una:
 
 Los controles se guardan en la escena y todo se puede deshacer con **Ctrl+Z**. Mientras
 escribes en un campo de texto, las teclas no mueven al jugador.
+
+## Cámaras
+
+En **Cámaras**, en el panel de **Escena**, debajo de Controles, eliges desde dónde se ve el juego.
+**➕ Añadir cámara** crea una que sigue al jugador o, si no hay jugador, una quieta que enseña lo
+mismo que la vista en ese momento. Cada cámara dice qué hace ("Sigue a jugador", "Quieta, mirando a
+faro") y la primera dice **al empezar**: con ella empieza la escena. Ábrela para cambiarla:
+
+- **Sigue a** elige a quién sigue. En 3D ajustas la **Distancia**, el **Giro** alrededor, la
+  **Inclinación** (negativa mira hacia abajo) y el **Ángulo**, que es cuánto abarca. En 2D ajustas el
+  **Acercamiento**. En los dos casos, la **Altura** a la que mira y la **Suavidad**: los segundos que
+  tarda en alcanzarlo (0 = pegada).
+- **Quieta** se queda en su **Posición**. En 3D **mira a** un punto o a una entidad, aunque se mueva.
+- **El jugador puede girarla con el botón derecho** (3D) deja mirar alrededor mientras se juega.
+- **Ver desde esta cámara** lleva la vista a donde está. No cambia nada del juego.
+- **Usar la vista actual** pone una cámara quieta donde está la vista: muévela hasta que te guste y
+  púlsalo.
+- **Usar al empezar** la pone la primera y **Borrar** la quita, si ninguna regla la usa.
+
+Para cambiar de una a otra mientras se juega, usa una [regla](#reglas-del-juego): por ejemplo, "Al
+tocar jugador a palanca: cambiar de cámara faro". Todo se puede deshacer con **Ctrl+Z**.
 
 ## Varias escenas
 

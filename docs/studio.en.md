@@ -152,8 +152,8 @@ one can follow the player and another can stay still and show a place. A rule ca
 (at once or over a few seconds) and **shake the camera** (in 3D, only if the scene has one). While
 the game runs, dragging in the view does not move them, unless the camera lets the player turn it:
 then you turn it by dragging with the **right button**. In 3D the player walks according to what you
-see: forward is into the screen. For now, you ask the assistant for cameras or write them in the
-scene file.
+see: forward is into the screen. You create and adjust them in
+[Cameras](#cameras).
 There are two examples in `examples/camaras/`: `escena.dsl` (3D) and `lateral.dsl` (2D). A **3D**
 scene without cameras is seen from where you left the view while editing.
 
@@ -243,6 +243,28 @@ gamepad buttons for each one:
 
 Controls are saved in the scene and everything can be undone with **Ctrl+Z**. While you type in a text
 field, the keys do not move the player.
+
+## Cameras
+
+In **Cameras**, in the **Scene** panel, below Controls, you choose where the game is seen from.
+**➕ Add camera** creates one that follows the player or, if there is no player, a still one that shows
+what the view shows at that moment. Each camera says what it does ("Follows player", "Still, looking
+at lighthouse") and the first one says **at the start**: the scene starts with it. Open it to change
+it:
+
+- **Follows** chooses whom it follows. In 3D you adjust the **Distance**, the **Turn** around it, the
+  **Tilt** (negative looks down) and the **Angle**, which is how much it takes in. In 2D you adjust the
+  **Zoom**. In both, the **Height** it looks at and the **Smoothness**: the seconds it takes to catch
+  up (0 = locked).
+- **Still** stays in its **Position**. In 3D it **looks at** a point or an entity, even if it moves.
+- **The player can turn it with the right button** (3D) lets them look around while playing.
+- **See from this camera** takes the view to where it is. It changes nothing in the game.
+- **Use the current view** puts a still camera where the view is: move the view until you like it and
+  press it.
+- **Use at the start** makes it the first and **Delete** removes it, if no rule uses it.
+
+To switch between them while playing, use a [rule](#game-rules): for example, "When player touches
+lever: switch camera lighthouse". Everything can be undone with **Ctrl+Z**.
 
 ## Several scenes
 

@@ -6,6 +6,7 @@ mod agents_tab;
 mod app;
 mod asset_library;
 mod assistant;
+mod cameras_panel;
 mod controls;
 mod controls_panel;
 mod edit;

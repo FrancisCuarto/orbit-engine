@@ -983,6 +983,24 @@ impl StudioState {
         let patch = format!("scene {} mode={next}", world.config.name);
         match self.session.apply(&patch) {
             Ok(_) => self.camera = Camera::for_mode(self.session.world().config.mode),
+            // Every camera is checked again with the new mode, and the error names the first.
+            Err(err) => {
+                self.scene_status = match err.strip_prefix("cam '").and_then(|e| e.split_once('\'')) {
+                    Some((cam, _)) => tf!(
+                        "Cannot switch between 2D and 3D: the camera {cam} has settings that only work here. Delete it, or create it again afterwards",
+                        "No se puede cambiar entre 2D y 3D: la cámara {cam} tiene ajustes que solo valen aquí. Bórrala o créala de nuevo después"
+                    ),
+                    None => err,
+                }
+            }
+        }
+    }
+
+    /// Moves the editing view to where the camera `id` sees the scene from.
+    fn look_from(&mut self, id: &str) {
+        let [w, h] = self.desired_viewport_px;
+        match motor_render::camera_of(self.session.world(), id, w as f32 / h.max(1) as f32) {
+            Ok(view) => self.camera = view,
             Err(err) => self.scene_status = err,
         }
     }
@@ -1050,8 +1068,10 @@ impl StudioState {
                             pressed: &self.pressed,
                             saved: &self.saved_slots,
                             listen: &listen,
+                            view: &self.camera,
                         };
                         let mut project_action = None;
+                        let mut look_from = None;
                         if let Some(element) = crate::scene_panel::ui(
                             ui,
                             &mut self.session,
@@ -1059,9 +1079,13 @@ impl StudioState {
                             &mut self.scene_status,
                             &env,
                             &mut project_action,
+                            &mut look_from,
                         ) {
                             self.elements_tab.selected = Some(element);
                             self.tab = Tab::Elementos;
+                        }
+                        if let Some(id) = look_from {
+                            self.look_from(&id);
                         }
                         match project_action {
                             Some(ProjectAction::Open(path)) => self.leave_scene(Next::Scene(path)),
@@ -2356,6 +2380,30 @@ mod tests {
         assert_eq!(state.camera, Camera::default_3d());
         state.reset();
         assert_eq!(state.camera, before);
+    }
+
+    #[test]
+    fn look_from_a_camera_moves_only_the_editing_view() {
+        let (mut state, _) = camera_scene("cam-look", "");
+        let world = state.session.world().clone();
+        state.look_from("b");
+        assert_eq!(state.camera.eye, Vec3::new(0.0, 3.0, 9.0));
+        assert_eq!(*state.session.world(), world);
+        assert!(!state.session.is_dirty());
+    }
+
+    #[test]
+    fn changing_2d_3d_with_cameras_explains_why() {
+        crate::i18n::set_lang(Lang::Es);
+        let (mut state, before) = camera_scene("cam-toggle", "");
+        state.toggle_mode();
+        assert_eq!(state.session.world().config.mode, SceneMode::D3);
+        assert_eq!(state.camera, before);
+        assert_eq!(
+            state.scene_status,
+            "No se puede cambiar entre 2D y 3D: la cámara a tiene ajustes que solo valen aquí. \
+             Bórrala o créala de nuevo después"
+        );
     }
 
     #[test]
