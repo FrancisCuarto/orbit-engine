@@ -15,7 +15,7 @@ use crate::camera::active_cam;
 use crate::error::MotorError;
 use crate::logic::format_event;
 use crate::patch::apply_entity_patch;
-use crate::sim::{broadphase_pairs, is_actor};
+use crate::sim::{broadphase_pairs, is_actor, own_sound};
 use crate::types::{
     CmpOp, Entity, GameStatus, GotoRequest, Rule, RuleAction, RuleEvent, SceneMode, Selector,
     SimEvent, Target, World,
@@ -454,13 +454,22 @@ fn run_action(world: &mut World, action: &RuleAction, c: &Ctx, t: &mut Tick) -> 
         RuleAction::Shake(seconds) => {
             world.events.push(SimEvent::Shake { seconds: *seconds });
         }
+        RuleAction::Sound(s) => {
+            world.events.push(SimEvent::Sound {
+                file: s.file.clone(),
+                vol: s.vol,
+            });
+        }
     }
     Ok(())
 }
 
 /// Takes `n` health from `id` unless it is invulnerable or already at 0.
 fn hurt(world: &mut World, id: &str, n: u32, t: &mut Tick) {
-    let Some(h) = world.get_entity_mut(id).and_then(|e| e.hp.as_mut()) else {
+    let Some(e) = world.get_entity_mut(id) else {
+        return;
+    };
+    let Some(h) = &mut e.hp else {
         return;
     };
     if h.invuln > 0 || h.current == 0 {
@@ -469,11 +478,13 @@ fn hurt(world: &mut World, id: &str, n: u32, t: &mut Tick) {
     h.current = h.current.saturating_sub(n);
     h.invuln = INVULN_TICKS;
     let (hp, max) = (h.current, h.max);
+    let sound = own_sound(e, |s| &s.hurt);
     world.events.push(SimEvent::Hurt {
         entity: id.to_string(),
         hp,
         max,
     });
+    world.events.extend(sound);
     if hp == 0 {
         world.events.push(SimEvent::Dead {
             entity: id.to_string(),
