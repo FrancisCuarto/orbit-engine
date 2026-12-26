@@ -153,6 +153,26 @@ fn at_most_32_effects() {
     assert!((all / 0.01 - 32.0).abs() < 1.0, "{all}");
 }
 
+/// A device that is open but does not ask for samples must not gather open files.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_stalled_device_does_not_gather_files() {
+    let dir = folder("stalled", &[("s.wav", beep(0.1))]);
+    let file = dir.join("s.wav");
+    let (mut audio, mut heard) = offline(&dir);
+    for _ in 0..300 {
+        audio.frame(&scene(""), &[sound("s.wav", 1.0)]);
+    }
+    let open = std::fs::read_dir("/proc/self/fd")
+        .unwrap()
+        .filter(|f| std::fs::read_link(f.as_ref().unwrap().path()).is_ok_and(|to| to == file))
+        .count();
+    assert!(open <= 64, "{open}");
+    peak(&mut heard, 0.3);
+    audio.frame(&scene(""), &[sound("s.wav", 1.0)]);
+    assert!(peak(&mut heard, 0.1) > 0.4, "it is heard again");
+}
+
 #[test]
 fn pause_and_stop() {
     let ramp = wav(24000, (0..24000).map(|i| i as f32 / 24000.0));

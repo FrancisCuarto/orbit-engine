@@ -21,6 +21,9 @@ pub(crate) const CHANNELS: NonZero<u16> = NonZero::new(2).unwrap();
 pub(crate) const RATE: NonZero<u32> = NonZero::new(48000).unwrap();
 /// Most sounds playing at once, without the music. One more takes the place of the oldest.
 const MAX_EFFECTS: usize = 32;
+/// Most sounds waiting in the mix. A device that stops asking for samples (macOS without any output
+/// does) would gather one open file for each sound of the game.
+const MAX_QUEUED: usize = 64;
 
 /// Plays a game's music and sounds. Without a sound device or a file there is silence, never an
 /// error.
@@ -39,6 +42,8 @@ pub struct Audio {
 struct Mix {
     mixer: Mixer,
     playing: Weak<()>,
+    /// Each sound in the mix has a copy.
+    queued: Arc<()>,
     /// Dropping it closes the sound device.
     _open: Option<mpsc::Sender<()>>,
 }
@@ -51,6 +56,7 @@ fn new_mix() -> (Mix, MixerSource) {
     let mix = Mix {
         mixer,
         playing,
+        queued: Arc::new(()),
         _open: None,
     };
     (mix, source)
@@ -150,7 +156,11 @@ impl Audio {
     pub fn stop(&mut self) {
         self.music = None;
         self.effects.clear();
-        // The device was lost or was not there: look for one again the next time.
+        self.forget_lost_device();
+    }
+
+    /// If the device was lost or was not there, the next sound looks for one again.
+    fn forget_lost_device(&mut self) {
         if self.mix.as_ref().is_some_and(|m| !m.is_heard()) {
             self.mix = None;
         }
@@ -161,6 +171,7 @@ impl Audio {
         let same = self.listening() == Some(file);
         self.listening = None;
         if !same {
+            self.forget_lost_device();
             self.listening = self
                 .start(file, vol, false)
                 .map(|player| (file.to_string(), player));
@@ -192,15 +203,16 @@ impl Audio {
         sound_seconds(&mut data)?;
         data.rewind().ok()?;
         let mix = self.mix.get_or_insert_with(Mix::open);
-        if !mix.is_heard() {
+        let queued = mix.queued.clone();
+        if !mix.is_heard() || Arc::strong_count(&queued) > MAX_QUEUED {
             return None;
         }
         let player = Player::connect_new(&mix.mixer);
         player.set_volume(vol);
         if repeat {
-            player.append(Guarded::new(|| Decoder::new_looped(data).ok())?);
+            player.append(Guarded::new(queued, || Decoder::new_looped(data).ok())?);
         } else {
-            player.append(Guarded::new(|| Decoder::new(data).ok())?);
+            player.append(Guarded::new(queued, || Decoder::new(data).ok())?);
         }
         Some(player)
     }

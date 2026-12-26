@@ -35,24 +35,31 @@ impl Source for Silence {
 
 /// A sound being decoded. A damaged file that makes the decoder panic ends the sound: on Windows
 /// and macOS that panic would happen inside the system's audio callback and close the game.
-pub(crate) struct Guarded<S>(Option<S>);
+pub(crate) struct Guarded<S> {
+    source: Option<S>,
+    /// Counts the sounds that are still in the mix.
+    _queued: Arc<()>,
+}
 
 impl<S: Source> Guarded<S> {
     /// `None` when `open` fails or panics.
-    pub(crate) fn new(open: impl FnOnce() -> Option<S>) -> Option<Self> {
+    pub(crate) fn new(queued: Arc<()>, open: impl FnOnce() -> Option<S>) -> Option<Self> {
         let source = catch_unwind(AssertUnwindSafe(open)).ok()??;
-        Some(Self(Some(source)))
+        Some(Self {
+            source: Some(source),
+            _queued: queued,
+        })
     }
 }
 
 impl<S: Source> Iterator for Guarded<S> {
     type Item = f32;
     fn next(&mut self) -> Option<f32> {
-        let source = self.0.as_mut()?;
+        let source = self.source.as_mut()?;
         let sample = catch_unwind(AssertUnwindSafe(|| source.next()));
         let sample = sample.ok().flatten().filter(|s| s.is_finite());
         if sample.is_none() {
-            self.0 = None;
+            self.source = None;
         }
         sample
     }
@@ -60,13 +67,19 @@ impl<S: Source> Iterator for Guarded<S> {
 
 impl<S: Source> Source for Guarded<S> {
     fn current_span_len(&self) -> Option<usize> {
-        self.0.as_ref().map_or(Some(0), Source::current_span_len)
+        self.source
+            .as_ref()
+            .map_or(Some(0), Source::current_span_len)
     }
     fn channels(&self) -> NonZero<u16> {
-        self.0.as_ref().map_or(crate::CHANNELS, Source::channels)
+        self.source
+            .as_ref()
+            .map_or(crate::CHANNELS, Source::channels)
     }
     fn sample_rate(&self) -> NonZero<u32> {
-        self.0.as_ref().map_or(crate::RATE, Source::sample_rate)
+        self.source
+            .as_ref()
+            .map_or(crate::RATE, Source::sample_rate)
     }
     fn total_duration(&self) -> Option<Duration> {
         None
