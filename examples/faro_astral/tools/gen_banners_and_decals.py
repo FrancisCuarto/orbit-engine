@@ -11,10 +11,8 @@ os.makedirs(ASSETS_DIR, exist_ok=True)
 os.makedirs(DECALS_DIR, exist_ok=True)
 
 FONT_SERIF_BOLD = "/usr/share/fonts/truetype/noto/NotoSerif-Bold.ttf"
-FONT_SERIF_REG = "/usr/share/fonts/truetype/noto/NotoSerif-Regular.ttf"
 FONT_SERIF_ITALIC = "/usr/share/fonts/truetype/noto/NotoSerif-Italic.ttf"
 FONT_SANS_BOLD = "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf"
-FONT_SANS_REG = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
 
 
 def draw_star_4(draw, cx, cy, r_outer, r_inner, fill):
@@ -206,7 +204,7 @@ def generate_title_banner():
     pill_box = [76, 376, w - 76, 444]
     d.rounded_rectangle(pill_box, radius=14, fill=(15, 22, 46, 225), outline=(218, 174, 82, 220), width=2)
     font_ctrl = ImageFont.truetype(FONT_SANS_BOLD, 22)
-    ctrl_text = "WASD / Flechas: Mover · Espacio: Saltar · E: Activar — Cruzá el portal"
+    ctrl_text = "WASD / Flechas: Mover · Espacio: Saltar · E: Activar — Cruza el portal"
     cb = d.textbbox((0, 0), ctrl_text, font=font_ctrl)
     cx_t = (w - (cb[2] - cb[0])) // 2
     cy_t = 376 + (68 - (cb[3] - cb[1])) // 2 - cb[1]

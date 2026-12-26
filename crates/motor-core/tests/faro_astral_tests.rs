@@ -3,9 +3,10 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
+use glam::Vec3;
 use motor_core::assets::{asset_refs, list_assets};
 use motor_core::project::{check_project, simulate_game, DirSource, SceneSource};
-use motor_core::{serialize_dsl, GameStatus, InputScript, SimEvent};
+use motor_core::{apply_patch, serialize_dsl, GameStatus, InputScript, SimEvent, World};
 
 /// From the title to the lighthouse: the 9 fragments, every switch and gate, damage and hearts.
 const SCRIPT: &str = "\
@@ -77,4 +78,38 @@ fn it_is_won_with_a_script() {
         .collect();
     let all = "gate_open heal hurt jump portal shard switch victory";
     assert_eq!(heard, all.split(' ').collect());
+}
+
+/// Plays an island with the hero placed at `at`; gives where they end and the world.
+fn from(island: &str, at: &str, script: &str) -> (Vec3, World) {
+    let src = DirSource::open(&folder()).unwrap();
+    let mut world = src.load(island).unwrap();
+    apply_patch(&mut world, &format!("p jugador at({at})")).unwrap();
+    let script = InputScript::parse(script).unwrap();
+    simulate_game(&mut world, 200, 1.0 / 60.0, &script, &src);
+    let pos = world.get_entity("jugador").unwrap().transform.pos;
+    (pos, world)
+}
+
+#[test]
+fn the_gates_cannot_be_jumped() {
+    // Standing at the foot of each closed gate.
+    for (island, foot, gate) in [
+        ("isla1", "0,1.8,-15.95", -16.6),
+        ("isla2", "0,1.1,-6.55", -7.2),
+        ("isla3", "0,3.6,-16.15", -16.8),
+    ] {
+        let (pos, _) = from(island, foot, "20-21:jump+fwd,22-200:fwd");
+        assert!(pos.z > gate, "{island}: {pos}");
+    }
+}
+
+#[test]
+fn nothing_behind_a_gate_works_before_its_switch() {
+    for (island, behind) in [("isla1", "0,1.8,-17.5"), ("isla2", "0,1.1,-8.1")] {
+        let (_, world) = from(island, behind, "0-200:fwd");
+        assert_eq!(world.config.name, island);
+    }
+    let (_, world) = from("isla3", "0,3.6,-18.5", "60-61:interact");
+    assert_eq!(world.var("Faro").unwrap().value, 0.0);
 }

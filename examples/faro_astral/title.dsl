@@ -29,7 +29,7 @@ e deco_farol_der :farol at(7.5,2.75,-8.2)
 
 # --- Cartel de portada y portal
 e cartel_titulo @rect(6.6,3.3) at(0,4.85,-4.4) img(title_banner.png)
-e portal_inicio :portal at(0,1.3,-4.2)
+e portal_inicio :portal at(0,1.3,-4.2) +goal
 
 # --- Protagonista Lumen
 e jugador :lumen at(0,0.5,1.6)

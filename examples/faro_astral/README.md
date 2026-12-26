@@ -17,8 +17,8 @@ cargo run -p motor-studio -- examples/faro_astral/title.dsl   # then "Play game"
 ## Where its art and sounds come from
 
 Everything in `assets/` was made for this game by the scripts in `tools/` and has the licence of the
-engine. Nothing was downloaded. The lettering of the two signs uses the fonts Noto Serif, Noto Sans
-(SIL Open Font License) and DejaVu Sans.
+engine. Nothing was downloaded. The lettering of the two signs uses the fonts Noto Serif and Noto Sans
+(SIL Open Font License).
 
 | Files | Made by |
 | --- | --- |

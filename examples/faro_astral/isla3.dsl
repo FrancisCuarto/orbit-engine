@@ -35,13 +35,13 @@ e cumbre_nw :isla at(-2,2.4,-22.4)
 e cumbre_ne :isla at(2,2.4,-22.4)
 e cumbre_sw :isla at(-2,2.4,-18.4)
 e cumbre_se :isla at(2,2.4,-18.4)
-e barrera3 :barrera at(0,4.1,-16.8)
-e pilar_gate3_w :pilar at(-1.8,4.16,-16.8)
-e pilar_gate3_e :pilar at(1.8,4.16,-16.8)
+e barrera3 :barrera at(0,4.5,-16.8)
+e pilar_gate3_w :pilar @box(0.8,3.2,0.8) at(-1.8,4.6,-16.8) mdl(ruin_pillar.glb fit=stretch)
+e pilar_gate3_e :pilar @box(0.8,3.2,0.8) at(1.8,4.6,-16.8) mdl(ruin_pillar.glb fit=stretch)
 
 # --- Gran Faro Astral, Altar Maestro y Placa conmemorativa
 e faro :faro_torre at(0,5.6,-21.8)
-e altar_maestro :interruptor at(0,3.375,-19.4) +altar_maestro
+e altar_maestro :interruptor at(0,3.375,-19.4)
 e placa_cumbre @rect(3.6,1.8) at(-3.7,6.55,-20.8) rot(0,22,0) img(summit_plaque.png)
 e pilar_c_nw :pilar at(-3.4,4.16,-23.6)
 e pilar_c_ne :pilar at(3.4,4.16,-23.6)
@@ -61,7 +61,7 @@ e jugador :lumen at(0,0.5,1)
 
 on touch(:lumen :fragmento) -> sound(sfx_shard.wav vol=0.85), add(Fragmentos 1), destroy(other)
 on touch(:lumen :corazon) -> sound(sfx_heal.wav vol=0.85), heal(self 1), destroy(other)
-on interact(:lumen +sello3) -> p(other mdl(rune_switch_on.glb) -sello3), destroy(barrera3), sound(sfx_switch.wav vol=0.9), sound(sfx_gate_open.wav vol=0.85), shake(0.18)
+on interact(:lumen +sello3) -> p(other mdl(rune_switch_on.glb) -sello3), destroy(barrera3), p(altar_maestro +altar_maestro), sound(sfx_switch.wav vol=0.9), sound(sfx_gate_open.wav vol=0.85), shake(0.18)
 on interact(:lumen +altar_maestro) -> p(other mdl(rune_switch_on.glb) -altar_maestro), p(faro mdl(lighthouse_lit.glb)), set(Faro 1), camera(vista_faro 0.9), shake(0.35), sound(sfx_switch.wav vol=0.9), sound(sfx_victory.wav), p(chispa_victoria +patrol(0,3.8,-21.8..0,7.2,-21.8 v=2))
 on touch(chispa_victoria meta_victoria) -> win
 on touch(:lumen +hazard) -> shake(0.28)

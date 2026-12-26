@@ -35,9 +35,9 @@ e pilar_balcon_s :pilar at(14.3,3.66,1.5)
 # --- Isla norte del portal (Y_top = 0.25 -> 0.5)
 e puente_norte :bloque at(0,-0.25,-4.4)
 e isla_portal2 :isla at(0,-0.1,-8.8)
-e barrera2 :barrera at(0,1.6,-7.2)
-e pilar_norte_w :pilar at(-1.6,1.66,-7.2)
-e pilar_norte_e :pilar at(1.6,1.66,-7.2)
+e barrera2 :barrera at(0,2,-7.2)
+e pilar_norte_w :pilar @box(0.8,3.2,0.8) at(-1.6,2.1,-7.2) mdl(ruin_pillar.glb fit=stretch)
+e pilar_norte_e :pilar @box(0.8,3.2,0.8) at(1.6,2.1,-7.2) mdl(ruin_pillar.glb fit=stretch)
 e portal2 :portal at(0,1.8,-9.8)
 
 # --- Protagonista Lumen
@@ -47,7 +47,7 @@ on touch(:lumen :fragmento) -> sound(sfx_shard.wav vol=0.85), add(Fragmentos 1),
 on touch(:lumen :corazon) -> sound(sfx_heal.wav vol=0.85), heal(self 1), destroy(other)
 on interact(:lumen +sello_oeste) -> p(other mdl(rune_switch_on.glb) -sello_oeste), add(Sellos 1), sound(sfx_switch.wav vol=0.9), shake(0.15)
 on interact(:lumen +sello_este) -> p(other mdl(rune_switch_on.glb) -sello_este), add(Sellos 1), sound(sfx_switch.wav vol=0.9), shake(0.15)
-on var(Sellos>=2) -> destroy(barrera2), sound(sfx_gate_open.wav vol=0.9), shake(0.22)
+on var(Sellos>=2) -> destroy(barrera2), p(portal2 +goal), sound(sfx_gate_open.wav vol=0.9), shake(0.22)
 on touch(:lumen +hazard) -> shake(0.28)
 on goal -> sound(sfx_portal.wav vol=0.9), goto(isla3)
 on oob -> hurt(self 1), shake(0.22), respawn
