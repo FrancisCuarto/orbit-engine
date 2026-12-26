@@ -14,6 +14,7 @@ mod export_window;
 mod help_tab;
 mod i18n;
 mod intent_board;
+mod music_panel;
 mod patches;
 mod pin_feedback;
 mod project_panel;

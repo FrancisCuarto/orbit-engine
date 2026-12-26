@@ -163,6 +163,14 @@ pub fn ui(ui: &mut egui::Ui) {
     );
     section(
         ui,
+        t("Sound and music", "Sonido y música"),
+        &[
+            t("Import… also accepts .ogg and .wav sounds. ▶ next to a sound plays it.", "Importar… también acepta sonidos .ogg y .wav. ▶ junto a un sonido lo reproduce."),
+            t("“Music”, in the Scene tab, is what plays over and over while you are in that scene.", "«Música», en la pestaña Escena, es lo que suena una y otra vez mientras estás en esa escena."),
+        ],
+    );
+    section(
+        ui,
         t("Try the game", "Probar el juego"),
         &[
             t(

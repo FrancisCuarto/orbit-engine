@@ -507,6 +507,22 @@ is still its shape (box, sphere…), and that is what collides, rests on things 
 If a model is missing or broken, the entity is drawn with its image or color, as with images. Commit the
 `.glb` files in `assets/` to git together with the scene.
 
+## Sound and music
+
+Sounds live in `assets/`, like images.
+
+- **Bring sounds:** **Import…** accepts `.ogg` (Vorbis) and `.wav` files; you can also copy them to
+  `assets/` or drop them on the window. If Studio says that one cannot be used, save it in your audio
+  program as `.wav` or as `.ogg` (Vorbis). `.mp3` files are not accepted.
+- **Listen:** press **▶** next to a sound in the **Files (assets/)** list, and **⏸** to stop it. Listening
+  does not change your scene.
+- **Set the music:** in the **Scene** tab, under Controls, there is **Music**. Choose a file and its volume.
+  The music repeats while you are in that scene. If the next scene has the same one, it goes on without a
+  cut; if it has another, it changes. *(none)* removes it.
+
+For long music use `.ogg`: it is much smaller. If a sound is missing, the game goes on in silence and the
+status bar says so when you press Play.
+
 ## AI assistant
 
 You can ask an AI for changes without leaving Studio: "add three coins above the platform", "make the bat

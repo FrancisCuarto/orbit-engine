@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
@@ -37,6 +38,7 @@ use crate::intent_board::IntentBoard;
 use crate::projects::Projects;
 use crate::projects_screen::{ProjectsAction, ProjectsScreen};
 use crate::theme;
+use crate::widgets::Listen;
 
 const HOT_RELOAD_INTERVAL: Duration = Duration::from_millis(250);
 const DEFAULT_SAVE_NAME: Tr = Tr("scene.dsl", "escena.dsl");
@@ -834,6 +836,9 @@ impl StudioState {
                 self.last_mtime = file_mtime(&path);
                 self.scene_status = tf!("Saved: {}", "Guardado: {}", path.display());
                 self.set_assets_dir(Some(&path));
+                if self.session.is_play_session() {
+                    self.check_sounds();
+                }
                 self.scene_path = Some(path);
                 self.refresh_folder();
             }
@@ -1000,6 +1005,12 @@ impl StudioState {
             SceneMode::D3 => self.camera.target,
             SceneMode::D2 => Vec3::new(self.camera.pan.x, self.camera.pan.y, 0.0),
         };
+        let playing = self.audio.listening().map(str::to_string);
+        let asked = Cell::new(None);
+        let listen = Listen {
+            playing: playing.as_deref(),
+            asked: &asked,
+        };
         match self.tab {
             Tab::Escena => {
                 self.assets.poll();
@@ -1026,6 +1037,7 @@ impl StudioState {
                             current: current.as_deref(),
                             pressed: &self.pressed,
                             saved: &self.saved_slots,
+                            listen: &listen,
                         };
                         let mut project_action = None;
                         if let Some(element) = crate::scene_panel::ui(
@@ -1069,6 +1081,7 @@ impl StudioState {
                             &mut self.scene_status,
                             spawn_at,
                             (self.folder.as_ref(), current),
+                            &listen,
                         )
                     })
                     .inner;
@@ -1112,6 +1125,10 @@ impl StudioState {
             }
         }
 
+        if let Some((file, vol)) = asked.take() {
+            self.audio.listen(&file, vol);
+        }
+
         self.save_window(ctx);
         self.pending_open_window(ctx);
         self.open_window(ctx);
@@ -1142,7 +1159,7 @@ impl StudioState {
         }
     }
 
-    /// PNG files dropped on the window go to `assets/` (where the platform supports it).
+    /// Files dropped on the window go to `assets/` (where the platform supports it).
     fn import_dropped_files(&mut self, ctx: &egui::Context) {
         let dropped: Vec<PathBuf> = ctx.input(|i| {
             i.raw
@@ -2182,6 +2199,65 @@ mod tests {
         assert_eq!(state.missing_files(), ["otra.ogg"]);
     }
 
+    /// Clicks what says `label` in the next frames.
+    fn click(state: &mut StudioState, ctx: &egui::Context, label: &str) {
+        fn find(shape: &egui::Shape, label: &str) -> Option<egui::Pos2> {
+            match shape {
+                egui::Shape::Vec(shapes) => shapes.iter().find_map(|s| find(s, label)),
+                egui::Shape::Text(t) if t.galley.text() == label => {
+                    Some(t.visual_bounding_rect().center())
+                }
+                _ => None,
+            }
+        }
+        let mut frame = |events| {
+            let screen = egui::vec2(1600.0, 2000.0);
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, screen)),
+                events,
+                ..Default::default()
+            };
+            ctx.run(input, |ctx| state.build_ui(ctx, egui::TextureId::default()))
+        };
+        frame(vec![]);
+        let shapes = frame(vec![]).shapes;
+        let pos = shapes.iter().find_map(|s| find(&s.shape, label));
+        let pos = pos.unwrap_or_else(|| panic!("no {label:?} on screen"));
+        let button = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        frame(vec![egui::Event::PointerMoved(pos)]);
+        frame(vec![button(true)]);
+        frame(vec![button(false)]);
+    }
+
+    #[test]
+    fn listen_button_asks_the_app() {
+        let (mut state, _, mut heard) = listening("listen", "scene a mode=2d\n");
+        let ctx = egui::Context::default();
+        state.tab = Tab::Elementos;
+        click(&mut state, &ctx, "▶");
+        assert_eq!(state.audio.listening(), Some("a.wav"));
+        assert!(sounds(&mut heard));
+        assert!(!state.session.is_dirty() && !state.session.can_undo());
+        click(&mut state, &ctx, "⏸");
+        assert_eq!(state.audio.listening(), None);
+
+        // Also during Play, and with the game's music chosen in the Escena tab.
+        state.play_pause();
+        click(&mut state, &ctx, "▶");
+        assert_eq!(state.audio.listening(), Some("a.wav"));
+        state.audio.listen("a.wav", 1.0);
+        state.reset();
+        state.session.apply("scene music=a.wav vol=0.5").unwrap();
+        state.tab = Tab::Escena;
+        click(&mut state, &ctx, "▶");
+        assert_eq!(state.audio.listening(), Some("a.wav"));
+    }
+
     #[test]
     fn play_camera_follows_the_player_and_reset_restores_it() {
         let dir = scene_dir("follow");
@@ -2729,6 +2805,9 @@ mod tests {
             "temblar la cámara 0.3 s",
             "Elige una cámara",
             "0 = corte directo; más de 0 = transición suave en segundos",
+            "Importa un sonido .ogg o .wav en la pestaña Elementos",
+            "No hay sonidos en assets/",
+            "Música · ▶ Escuchar · ⏸ Parar · volumen 50 %",
         ];
 
         for with_theme in [false, true] {
@@ -2810,7 +2889,7 @@ mod tests {
         let a = dir.join("a.dsl");
         std::fs::write(
             &a,
-            "scene a mode=2d\nvar coins=0 max=3\ncam main follow=hero\ndef coin @circle(0.3)\n\
+            "scene a mode=2d music=a.wav vol=0.5\nvar coins=0 max=3\ncam main follow=hero\ndef coin @circle(0.3)\n\
              e hero @rect(1,1) at(0,0) +dyn +col +ctrl_basic +hp(3)\ne c1 :coin at(1,0)\n\
              on start -> save, load, goto(b at=door)\non touch(hero :coin) -> destroy(other), add(coins 1)\n\
              on interact(hero +npc) -> hurt(self), heal(self 2), respawn\n\
@@ -2820,6 +2899,8 @@ mod tests {
              on oob -> respawn\non press(jump) -> add(coins -1)\n",
         )
         .unwrap();
+        std::fs::create_dir(dir.join("assets")).unwrap();
+        std::fs::write(dir.join("assets/a.wav"), tone_wav()).unwrap();
         std::fs::write(dir.join("b.dsl"), "scene b mode=2d\n").unwrap();
         std::fs::write(
             dir.join(PROJECT_FILE),

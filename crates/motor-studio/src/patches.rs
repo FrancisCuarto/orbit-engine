@@ -2,8 +2,8 @@
 
 use glam::Vec3;
 use motor_core::{
-    fmt_f32, format_def, format_hex_color, format_model, format_shape, format_sprite,
-    validate_element_name, ElementDef, ModelRef, Patrol, RuleEvent, Shape, Sprite, World,
+    fmt_f32, format_def, format_hex_color, format_model, format_shape, format_sound, format_sprite,
+    validate_element_name, ElementDef, ModelRef, Patrol, RuleEvent, Shape, Sound, Sprite, World,
 };
 
 use crate::i18n::{t, tf};
@@ -196,6 +196,11 @@ pub fn new_element_name_error(name: &str, world: &World) -> Option<String> {
         ));
     }
     None
+}
+
+pub fn music_patch(music: Option<&Sound>) -> String {
+    let music = music.map_or("none".to_string(), format_sound);
+    format!("scene music={music}")
 }
 
 pub fn delete_patch(id: &str) -> String {

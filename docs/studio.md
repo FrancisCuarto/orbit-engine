@@ -531,6 +531,22 @@ apoya o toca la meta.
 Si un modelo falta o está roto, la entidad se dibuja con su imagen o su color, como con las
 imágenes. Los `.glb` dentro de `assets/` se suben a git junto con la escena.
 
+## Sonido y música
+
+Los sonidos viven en `assets/`, como las imágenes.
+
+- **Traer sonidos:** **Importar…** acepta archivos `.ogg` (Vorbis) y `.wav`; también puedes copiarlos
+  en `assets/` o soltarlos sobre la ventana. Si Studio dice que uno no se puede usar, guárdalo en tu
+  programa de audio como `.wav` o como `.ogg` (Vorbis). Los `.mp3` no se aceptan.
+- **Escuchar:** pulsa **▶** junto a un sonido de la lista **Archivos (assets/)**, y **⏸** para pararlo.
+  Escuchar no cambia tu escena.
+- **Poner música:** en la pestaña **Escena**, debajo de Controles, está **Música**. Elige un archivo y su
+  volumen. La música se repite mientras estás en esa escena. Si la escena siguiente tiene la misma,
+  sigue sin cortarse; si tiene otra, cambia. *(ninguno)* la quita.
+
+Para una música larga usa `.ogg`: ocupa mucho menos. Si un sonido falta, el juego sigue en silencio y
+la barra de estado avisa al dar a Play.
+
 ## Asistente de IA
 
 Puedes pedirle cambios a una IA sin salir de Studio: "agrega tres monedas arriba de la
