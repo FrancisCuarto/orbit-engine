@@ -13,7 +13,7 @@ use crate::logic::{
 };
 use crate::types::{
     BasicController, ElementDef, Entity, Health, Library, ModelFit, ModelRef, Patrol, Rule,
-    SceneConfig, SceneMode, Shape, Sound, Sprite, World,
+    SceneConfig, SceneMode, Sfx, Shape, Sound, Sprite, World,
 };
 
 /// Parses an Orbit Engine DSL v0.1 string into a `World`. A `use` line fails: reading the
@@ -498,6 +498,7 @@ pub fn format_def(def: &ElementDef) -> String {
     if let Some(model) = &def.model {
         parts.push(format_model(model));
     }
+    parts.extend(def.sfx.as_ref().map(format_sfx));
     for (on, comp) in [
         (def.is_static, "+static"),
         (def.is_dynamic, "+dyn"),
@@ -514,7 +515,7 @@ pub fn format_def(def: &ElementDef) -> String {
 }
 
 /// Applies a look/behavior token shared by `e`, `p` and element copies: `@shape(..)`,
-/// `col(..)`, `img(..)`, `-img`, `+component`/`+tag` and `-component`/`-tag`.
+/// `col(..)`, `img(..)`, `mdl(..)`, `sfx(..)`, `+component`/`+tag` and `-component`/`-tag`.
 /// Returns `Ok(false)` when `tok` is not one of those (the caller handles it).
 pub(crate) fn apply_look_token(e: &mut Entity, tok: &str) -> Result<bool, String> {
     if tok.starts_with('@') {
@@ -529,6 +530,8 @@ pub(crate) fn apply_look_token(e: &mut Entity, tok: &str) -> Result<bool, String
         e.model = Some(parse_model(inner)?);
     } else if tok == "-mdl" {
         e.model = None;
+    } else if let Some(inner) = strip_func(tok, "sfx") {
+        e.sfx = Some(parse_sfx(inner)?);
     } else if let Some(comp) = tok.strip_prefix('+') {
         apply_add_component(comp, e)?;
     } else if let Some(comp) = tok.strip_prefix('-') {
@@ -555,6 +558,7 @@ pub(crate) fn apply_remove_component(e: &mut Entity, comp: &str) -> Result<(), S
         "hp" => e.hp = None,
         "img" => e.sprite = None,
         "mdl" => e.model = None,
+        "sfx" => e.sfx = None,
         tag => e.tags.retain(|t| t != tag),
     }
     Ok(())
@@ -651,6 +655,52 @@ pub fn format_sound(s: &Sound) -> String {
         "1" => s.file.clone(),
         vol => format!("{} vol={vol}", s.file),
     }
+}
+
+/// Parses the inside of `sfx([jump=<file>] [land=<file>] [hurt=<file>] [vol=V])`.
+pub(crate) fn parse_sfx(inner: &str) -> Result<Sfx, String> {
+    const USAGE: &str =
+        "sfx(...) needs jump=<file>, land=<file> or hurt=<file> (once each), and may add vol=<0..1>";
+    let mut sfx = Sfx {
+        jump: None,
+        land: None,
+        hurt: None,
+        vol: 1.0,
+    };
+    for part in inner.split_whitespace() {
+        let (key, value) = part.split_once('=').ok_or(USAGE)?;
+        let slot = match key {
+            "vol" => {
+                sfx.vol = parse_vol(value)?;
+                continue;
+            }
+            "jump" => &mut sfx.jump,
+            "land" => &mut sfx.land,
+            "hurt" => &mut sfx.hurt,
+            _ => return Err(USAGE.to_string()),
+        };
+        validate_sound_path(value)?;
+        if slot.replace(value.to_string()).is_some() {
+            return Err(USAGE.to_string());
+        }
+    }
+    if sfx.jump.is_none() && sfx.land.is_none() && sfx.hurt.is_none() {
+        return Err(USAGE.to_string());
+    }
+    Ok(sfx)
+}
+
+/// Formats an entity's sounds as their DSL token: `sfx(jump=a.wav hurt=b.wav vol=0.8)`.
+pub fn format_sfx(s: &Sfx) -> String {
+    let mut parts: Vec<String> = [("jump", &s.jump), ("land", &s.land), ("hurt", &s.hurt)]
+        .into_iter()
+        .filter_map(|(key, file)| Some(format!("{key}={}", file.as_ref()?)))
+        .collect();
+    let vol = fmt_f32(s.vol);
+    if vol != "1" {
+        parts.push(format!("vol={vol}"));
+    }
+    format!("sfx({})", parts.join(" "))
 }
 
 /// Formats a model as its DSL token: `mdl(a.glb)` or `mdl(a.glb fit=stretch)`.
@@ -952,6 +1002,7 @@ pub(crate) fn format_entity(entity: &Entity, world: &World) -> String {
     if let Some(model) = &entity.model {
         parts.push(format_model(model));
     }
+    parts.extend(entity.sfx.as_ref().map(format_sfx));
 
     if entity.physics.is_static {
         parts.push("+static".to_string());

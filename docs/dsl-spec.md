@@ -20,7 +20,7 @@ scene <name> [mode=2d|3d] [bg=#rrggbb] [music=<file> [vol=<0..1>]]
 
 ## 3. Entity Declaration
 ```text
-e <id> @<primitive>(<params>) at(<x>,<y>[,<z>]) [rot(<x>,<y>,<z>)] [col(#rrggbb)] [img(...)] [mdl(...)] [+components...]
+e <id> @<primitive>(<params>) at(<x>,<y>[,<z>]) [rot(<x>,<y>,<z>)] [col(#rrggbb)] [img(...)] [mdl(...)] [sfx(...)] [+components...]
 ```
 A copy of an element (§3c) uses `e <id> :<element> at(...)` instead and may leave out the shape.
 
@@ -37,6 +37,7 @@ A copy of an element (§3c) uses `e <id> :<element> at(...)` instead and may lea
 - `col(#rrggbb)` — Albedo hex color (default `#cccccc`). With an image it is only the fallback.
 - `img(<file>.png [frames=N] [fps=F] [tile[=W]] [parallax=P])` — Draw a PNG instead of the flat color (see §3d).
 - `mdl(<file>.glb [fit=contain|stretch|none])` — Draw a 3D model over the shape (see §3g).
+- `sfx([jump=<file>] [land=<file>] [hurt=<file>] [vol=<0..1>])` — Sounds it makes by itself (see §3k).
 
 ### Components (`+...`)
 - `+static` — Immovable static body.
@@ -126,22 +127,23 @@ on goal -> win
 An **element** is a reusable kind of thing in the game (the hero, a bat, a coin). Define it
 once, then place as many **copies** as you want:
 ```text
-def <name> @<primitive>(...) [col(#rrggbb)] [img(...)] [mdl(...)] [+components...] [+tags...]
+def <name> @<primitive>(...) [col(#rrggbb)] [img(...)] [mdl(...)] [sfx(...)] [+components...] [+tags...]
 e <id> :<name> at(<x>,<y>[,<z>]) [rot(...)] [overrides...] [+patrol(...)]
 ```
 - `<name>`: any text without spaces or parentheses that does not start with `+ - @ # :`
   (e.g. `heroe`, `murcielago_rojo`).
-- A `def` holds what every copy shares: shape, color, image, model, components and tags.
+- A `def` holds what every copy shares: shape, color, image, model, sounds, components and tags.
   Position, rotation and `+patrol` belong to each copy, so `at`, `rot`, `+patrol`, `-<x>` and
   `:<x>` are rejected inside a `def`.
 - In a file, a `def` must come before the copies that use it, and each name is defined once.
   A copy of an unknown element is an error that names the line.
 - **Overrides** on a copy are only the differences from its element: `@shape(...)`,
-  `col(...)`, `img(...)` or `-img` (no image), `mdl(...)` or `-mdl` (no model), `+comp`/`-comp`, `+tag`/`-tag`.
+  `col(...)`, `img(...)` or `-img` (no image), `mdl(...)` or `-mdl` (no model),
+  `sfx(...)` or `-sfx` (no sounds), `+comp`/`-comp`, `+tag`/`-tag`.
 
 **Inheritance rules**
 - A copy is "element + its overrides". The serializer writes only the overrides, in this order:
-  shape, `col`, `img`/`-img`, `mdl`/`-mdl`, components, removed tags, added tags.
+  shape, `col`, `img`/`-img`, `mdl`/`-mdl`, `sfx`/`-sfx`, components, removed tags, added tags.
 - Replacing a `def` (sending `def` again for an existing name) updates every copy: each copy
   keeps its own overrides and takes everything else from the new definition.
 - `p <id> :<name>` links an entity to an element and resets it to the element (position,
@@ -413,8 +415,8 @@ default values are omitted on serialization.
 - Filtered DSL views (`get_dsl_slice(filter)`) omit `cam` lines, like `var` and `input`.
 
 ## 3k. Sounds
-**Not played yet:** the game is silent in this version. Do not add `music=` or `sound(...)` to a
-game; keep the ones it already has.
+**Not played yet:** the game is silent in this version. Do not add `music=`, `sound(...)` or
+`sfx(...)` to a game; keep the ones it already has.
 
 ```text
 scene isla mode=2d bg=#87ceeb music=tema.ogg vol=0.6
@@ -426,15 +428,20 @@ on touch(:heroe :moneda) -> destroy(other), sound(moneda.wav vol=0.5)
   and the volume, `scene vol=<v>` changes only the volume (an error without music) and
   `scene music=none` removes it.
 - **`sound(...)`** is a rule action (§3b): it plays the file once.
+- **`sfx(...)`** goes on `e`, `def` and `p`: at least one of `jump=` (the controller really jumps),
+  `land=` (a `+dyn` body touches the ground after falling at 2 units/s or more, about 0.2 units)
+  and `hurt=` (it really loses health, not while invulnerable), with one `vol=` for all. A new
+  `sfx(...)` replaces the whole previous one; `-sfx` removes it. On a copy it is an override.
 - The simulation only says what should be heard: with or without sounds, a game plays the same.
 
 ## 4. Atomic Patches (`apply_patch`)
 AI agents modify the world using atomic one-line commands (or multi-line patch batches):
 - **Add entity:** `e <id> @<primitive>(...) at(...) ...`
 - **Add a copy:** `e <id> :<element> at(...) [overrides...]`
-- **Patch entity:** `p <id> [@shape(...)] [at(x,y,z)] [rot(x,y,z)] [col(#hex)] [img(...)|-img] [mdl(...)|-mdl] [v=<speed>] [+comp] [-comp]`
+- **Patch entity:** `p <id> [@shape(...)] [at(x,y,z)] [rot(x,y,z)] [col(#hex)] [img(...)|-img] [mdl(...)|-mdl] [sfx(...)|-sfx] [v=<speed>] [+comp] [-comp]`
   - `@box(w,h,d)` / `@sphere(r)` / `@rect(w,h)` / `@circle(r)` replaces the entity's shape.
-  - `img(...)` sets the image; `-img` removes it. `mdl(...)` / `-mdl` do the same for the model.
+  - `img(...)` sets the image; `-img` removes it. `mdl(...)` / `-mdl` do the same for the model
+    and `sfx(...)` / `-sfx` for its sounds.
   - `v=<speed>` updates patrol speed (if entity has `+patrol`) or controller speed.
   - `-<comp>` removes a component or tag (e.g. `-col`, `-patrol`, `-dyn`).
   - On a copy, these become overrides of its element.
@@ -491,7 +498,8 @@ Rule effects are listed compactly: `var(monedas=3)` (last value only), `destroye
 `scene(<name>)` (moved to another scene), `saved(<slot>)`, `loaded(<slot> <scene>)` (with
 `skipped=<n>` when entries were skipped), `camera(<id>)`, `shake(<s>)`, `sound(<file>)`.
 `inspect_world_summary` adds ` vars:monedas=2,tiempo=28`, ` cams:principal*,faro` (`*`
-marks the active camera) and ` music:tema.ogg`, and `get_entity` adds ` hp=2/3` (and ` invuln` while invulnerable).
+marks the active camera) and ` music:tema.ogg`, and `get_entity` adds ` hp=2/3` (and ` invuln` while invulnerable)
+and ` sfx=jump:salto.wav,hurt:ay.wav`.
 
 ## 6. Examples
 A 3D scene with plain entities:

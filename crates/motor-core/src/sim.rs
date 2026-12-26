@@ -2,7 +2,7 @@ use glam::Vec3;
 use std::collections::BTreeSet;
 
 use crate::logic::validate_var_name;
-use crate::types::{Entity, GameStatus, InputState, SceneMode, SimEvent, World};
+use crate::types::{Entity, GameStatus, InputState, SceneMode, Sfx, SimEvent, World};
 
 const GRAVITY: f32 = -9.81;
 pub(crate) const OUT_OF_BOUNDS_Y: f32 = -50.0;
@@ -11,6 +11,8 @@ pub(crate) const OUT_OF_BOUNDS_Y: f32 = -50.0;
 const BROADPHASE_MARGIN: f32 = 0.25;
 /// Vertical tolerance for "standing on" a moving platform.
 const RIDE_EPSILON: f32 = 0.05;
+/// How fast (units/s) a body must be falling for its landing to be heard.
+const LAND_SPEED: f32 = 2.0;
 
 /// Computes the AABB overlap extents `(ox, oy, oz)` between two entities, if overlapping.
 pub(crate) fn aabb_overlap(a: &Entity, b: &Entity, is_2d: bool) -> Option<Vec3> {
@@ -58,6 +60,15 @@ pub(crate) fn broadphase_pairs(entities: &[Entity], margin: f32) -> Vec<(usize, 
 
 pub(crate) fn is_actor(e: &Entity) -> bool {
     e.controller.is_some() || e.physics.is_dynamic
+}
+
+/// The `Sound` event of one of the entity's own sounds, if it has it.
+pub(crate) fn own_sound(e: &Entity, which: fn(&Sfx) -> &Option<String>) -> Option<SimEvent> {
+    let sfx = e.sfx.as_ref()?;
+    Some(SimEvent::Sound {
+        file: which(sfx).clone()?,
+        vol: sfx.vol,
+    })
 }
 
 /// Advances the simulation deterministically by `dt` seconds using `world.input`.
@@ -112,11 +123,15 @@ pub fn step(world: &mut World, dt: f32) {
     apply_controllers(world, dt, is_2d);
 
     // 4. Apply gravity & integrate dynamic bodies
-    for entity in &mut world.entities {
+    let mut falling = Vec::new();
+    for (idx, entity) in world.entities.iter_mut().enumerate() {
         if entity.physics.is_dynamic {
             entity.physics.grounded = false;
             entity.physics.velocity.y += GRAVITY * dt;
             entity.transform.pos += entity.physics.velocity * dt;
+            if entity.physics.velocity.y <= -LAND_SPEED {
+                falling.push(idx);
+            }
         }
     }
 
@@ -171,6 +186,12 @@ pub fn step(world: &mut World, dt: f32) {
     contacts.sort_unstable();
     for (i, j) in contacts {
         resolve_pair(world, i, j, is_2d);
+    }
+    for idx in falling {
+        let entity = &world.entities[idx];
+        if entity.physics.grounded {
+            world.events.extend(own_sound(entity, |s| &s.land));
+        }
     }
 
     // 7. Check out-of-bounds
@@ -241,6 +262,7 @@ fn apply_controllers(world: &mut World, dt: f32, is_2d: bool) {
             }
             if jump && entity.physics.grounded {
                 entity.physics.velocity.y = ctrl.jump_speed;
+                world.events.extend(own_sound(entity, |s| &s.jump));
             }
         } else {
             entity.transform.pos += dir * ctrl.speed * dt;

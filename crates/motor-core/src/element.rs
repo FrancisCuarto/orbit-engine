@@ -3,7 +3,8 @@
 use glam::Vec3;
 
 use crate::dsl::{
-    apply_look_token, format_hex_color, format_hp, format_model, format_shape, format_sprite,
+    apply_look_token, format_hex_color, format_hp, format_model, format_sfx, format_shape,
+    format_sprite,
 };
 use crate::types::{BasicController, ElementDef, Entity, Health, Shape};
 
@@ -22,6 +23,7 @@ impl ElementDef {
             color: e.color,
             sprite: e.sprite.clone(),
             model: e.model.clone(),
+            sfx: e.sfx.clone(),
             is_static: e.physics.is_static,
             is_dynamic: e.physics.is_dynamic,
             has_collider: e.physics.has_collider,
@@ -39,6 +41,7 @@ impl ElementDef {
         e.color = self.color;
         e.sprite = self.sprite.clone();
         e.model = self.model.clone();
+        e.sfx = self.sfx.clone();
         e.physics.is_static = self.is_static;
         if e.physics.is_dynamic && !self.is_dynamic {
             e.physics.velocity = Vec3::ZERO;
@@ -90,6 +93,12 @@ pub fn override_tokens(def: &ElementDef, e: &Entity) -> Vec<String> {
         (Some(a), Some(b)) if format_model(a) == format_model(b) => {}
         (Some(a), _) => out.push(format_model(a)),
         (None, Some(_)) => out.push("-mdl".to_string()),
+        (None, None) => {}
+    }
+    match (&e.sfx, &def.sfx) {
+        (Some(a), Some(b)) if format_sfx(a) == format_sfx(b) => {}
+        (Some(a), _) => out.push(format_sfx(a)),
+        (None, Some(_)) => out.push("-sfx".to_string()),
         (None, None) => {}
     }
     for (comp, mine, theirs) in [

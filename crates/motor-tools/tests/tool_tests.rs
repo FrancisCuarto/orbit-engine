@@ -277,6 +277,8 @@ fn apply_patch_description_mentions_logic() {
         "shake(s)",
         "music=",
         "sound(",
+        "sfx(jump=file",
+        "-sfx",
     ] {
         assert!(desc.contains(want), "missing {want}");
     }
