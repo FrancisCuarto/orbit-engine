@@ -422,6 +422,7 @@ fn wav_length() {
             riff(&[(b"fmt ", &wide), (b"data", &data)]),
         ),
         ("20 valid bits", twenty),
+        ("huge samples", huge),
         (
             "float with extra",
             riff(&[(b"fmt ", &float_extra), (b"data", &data)]),
