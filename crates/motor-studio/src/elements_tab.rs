@@ -491,7 +491,7 @@ impl ElementsTab {
                     ui.end_row();
 
                     let shown = SfxFor {
-                        jump: def.controller,
+                        jump: def.controller && def.is_dynamic,
                         land: def.is_dynamic,
                         hurt: def.hp.is_some(),
                     };

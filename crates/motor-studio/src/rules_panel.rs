@@ -372,6 +372,16 @@ impl ActionDraft {
         }
     }
 
+    /// The usual amount of the action just chosen: seconds or volume.
+    fn start_amount(&mut self) {
+        match self.kind {
+            ActionKind::Camera => self.amount = 0.0,
+            ActionKind::Shake => self.amount = 0.3,
+            ActionKind::Sound => self.amount = 1.0,
+            _ => {}
+        }
+    }
+
     fn from_action(a: &RuleAction, world: &World) -> Self {
         let mut d = Self::new(world);
         match a {
@@ -907,12 +917,7 @@ fn draft_editor(
                         }
                     });
                 if a.kind != prev_kind {
-                    match a.kind {
-                        ActionKind::Camera => a.amount = 0.0,
-                        ActionKind::Shake => a.amount = 0.3,
-                        ActionKind::Sound => a.amount = 1.0,
-                        _ => {}
-                    }
+                    a.start_amount();
                 }
                 match a.kind {
                     ActionKind::Set | ActionKind::Add => {
@@ -1318,7 +1323,9 @@ mod tests {
         let world = parse_dsl(BASE).unwrap();
         assert!(offered(ActionKind::Win).any(|(k, _)| k == ActionKind::Sound));
         let mut action = ActionDraft::new(&world);
+        action.amount = 5.0;
         action.kind = ActionKind::Sound;
+        action.start_amount();
         assert_eq!(action.to_dsl().unwrap_err(), "Elige un sonido");
         action.sound = "a.wav".to_string();
         assert_eq!(action.to_dsl().unwrap(), "sound(a.wav)");
