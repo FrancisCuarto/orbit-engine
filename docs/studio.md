@@ -137,6 +137,9 @@ recuerda hasta 100 pasos.
   [Controles](#controles).
 - **⏸ Pausa** lo detiene sin perder dónde estaba.
 - **⏭ Paso** avanza un solo instante. Sirve para mirar un choque en detalle.
+- La música y los sonidos del juego se oyen con **▶ Play** y **▶ Probar juego**. **⏸ Pausa** los
+  detiene y ▶ Play los sigue; **⏭ Paso** no hace ruido. Si tu computadora no tiene sonido, el
+  juego funciona igual, en silencio.
 - **⟲ Reset** devuelve la escena **exactamente a como estaba antes de Play**, con tus
   ediciones incluidas, aunque no las hayas guardado. No borra las partidas guardadas.
 
@@ -273,6 +276,9 @@ El jugador aparece ahí, y si se cae vuelve ahí.
 
 Hay un ejemplo de tres escenas en `examples/proyecto/`: un nivel 2D, un nivel 3D visto desde
 arriba al que entras por una puerta, y una pantalla final.
+
+En `examples/sonido/` hay un juego de dos niveles con música y sonidos: ábrelo con
+`cargo run -p motor-studio -- examples/sonido/nivel1.dsl`.
 
 **Nova** (`examples/nova-es/`) es el juego de demostración completo: un plataformas 2D con
 pixel art, pantalla de título, un nivel largo y un final. Ábrelo con

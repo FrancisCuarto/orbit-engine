@@ -134,6 +134,9 @@ Dragging a number counts as a single step, however far you move it. Studio remem
   every key in [Controls](#controls).
 - **⏸ Pause** stops it without losing its place.
 - **⏭ Step** advances one instant, useful to look at a collision in detail.
+- The game's music and sounds are heard with **▶ Play** and **▶ Play game**. **⏸ Pause** stops them and
+  ▶ Play goes on with them; **⏭ Step** makes no noise. If your computer has no sound, the game works
+  just the same, in silence.
 - **⟲ Reset** puts the scene back **exactly as it was before Play**, including edits you have not
   saved. It does not delete saved games.
 
@@ -264,6 +267,9 @@ appears there, and comes back there after a fall.
 
 There is an example with three scenes in `examples/proyecto/`: a 2D level, a 3D level seen from above
 that you enter through a door, and an ending screen.
+
+In `examples/sonido/` there is a two-level game with music and sounds: open it with
+`cargo run -p motor-studio -- examples/sonido/nivel1.dsl`.
 
 **Nova** (`examples/nova/`) is the complete demo game: a 2D pixel-art platformer with a title screen, a
 long level and an ending. Open it with `cargo run -p motor-studio -- examples/nova/title.dsl` and

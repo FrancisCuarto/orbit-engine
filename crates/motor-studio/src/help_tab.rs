@@ -177,6 +177,10 @@ pub fn ui(ui: &mut egui::Ui) {
                 "⏭ Step advances one instant, useful to look at a collision in detail.",
                 "⏭ Paso avanza un instante, útil para ver un choque en detalle.",
             ),
+            t(
+                "The music and sounds are heard with ▶ Play. ⏸ Pause stops them and ⏭ Step makes no noise.",
+                "La música y los sonidos se oyen con ▶ Play. ⏸ Pausa los detiene y ⏭ Paso no hace ruido.",
+            ),
         ],
     );
     section(

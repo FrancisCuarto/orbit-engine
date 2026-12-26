@@ -159,6 +159,9 @@ cargo run -p motor-studio -- examples/modelos/escena.dsl
 # Play Nova, the 2D pixel-art demo game: title screen, a long level and an ending
 cargo run -p motor-studio -- examples/nova/title.dsl
 
+# Play a two-level game with music and sounds
+cargo run -p motor-studio -- examples/sonido/nivel1.dsl
+
 # Run a headless deterministic play-test with scripted inputs (wins at tick ~127)
 cargo run -p motor-cli -- run examples/minigame.dsl --ticks 600 --inputs "0-500:right,60-70:jump"
 
@@ -170,6 +173,9 @@ cargo run -p motor-cli -- run examples/modelos/escena.dsl --ticks 600 --inputs "
 
 # Play a three-scene game from its start scene (proyecto.orbit): coins and health carry over
 cargo run -p motor-cli -- run examples/proyecto/proyecto.orbit --ticks 900 --inputs "0-195:right,196-899:fwd"
+
+# Play the sound example headless: the events say what would be heard (wins at tick ~182)
+cargo run -p motor-cli -- run examples/sonido/proyecto.orbit --ticks 900 --inputs "0-899:right,45:jump"
 
 # Input actions: the scene's own "turbo" action (Shift / gamepad B) wins twice as fast
 cargo run -p motor-cli -- run examples/controles/escena.dsl --ticks 600 --inputs "0-599:right,5:turbo"
