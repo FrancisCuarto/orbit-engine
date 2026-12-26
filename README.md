@@ -245,6 +245,18 @@ walk/jump animations, checkpoints, health and rules across three scenes.
 cargo run -p motor-studio -- examples/nova/title.dsl   # then "Play game"
 ```
 
+## Demo game: Faro Astral
+
+![Faro Astral, the 3D demo game](docs/assets/faro-astral.png)
+
+**Faro Astral** ([`examples/faro_astral/`](examples/faro_astral/README.md), in Spanish) is a short 3D
+game on floating islands: 9 fragments, rune switches, moving platforms and a lighthouse to light. It
+shows `.glb` models, cameras that follow, stay still and take over for a moment, music and sounds.
+
+```bash
+cargo run -p motor-studio -- examples/faro_astral/title.dsl   # then "Play game"
+```
+
 ---
 
 ## 3D Models

@@ -302,3 +302,29 @@ fn model_blinks_while_invulnerable() {
     w.get_entity_mut("a").unwrap().hp.as_mut().unwrap().invuln = 4;
     assert!(close(center(&mut r, &w), [0, 0, 0]));
 }
+
+#[test]
+fn faro_astral_scenes_render_without_missing_assets() {
+    let Some(mut r) = headless() else { return };
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/faro_astral");
+    let src = motor_core::project::DirSource::open(&dir).expect("examples/faro_astral opens");
+    r.set_assets_dir(Some(dir.join("assets")));
+
+    for scene in ["title", "isla1", "isla2", "isla3"] {
+        let world = motor_core::project::SceneSource::load(&src, scene)
+            .unwrap_or_else(|e| panic!("{scene}: {e}"));
+        let mut cam = Camera::for_mode(world.config.mode);
+        let mut gc = motor_render::GameCamera::default();
+        assert!(
+            gc.update(&world, &mut cam, 16.0 / 10.0, 1.0 / 60.0),
+            "{scene} has an active 3D camera"
+        );
+        let png = r.render_offscreen_png(&world, &cam, 320, 200).unwrap();
+        assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"), "{scene} valid PNG");
+        assert!(
+            r.missing_assets().is_empty(),
+            "{scene} missing assets: {:?}",
+            r.missing_assets()
+        );
+    }
+}

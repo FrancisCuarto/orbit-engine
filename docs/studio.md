@@ -316,6 +316,12 @@ pixel art, pantalla de título, un nivel largo y un final. Ábrelo con
 `cargo run -p motor-studio -- examples/nova-es/inicio.dsl` y pulsa **Probar juego**. Ver
 `examples/nova-es/LEEME.md`.
 
+**Faro Astral** (`examples/faro_astral/`) es el ejemplo en **3D**: un juego corto de islas flotantes con
+modelos, cámaras, música y efectos. Ábrelo con
+`cargo run -p motor-studio -- examples/faro_astral/title.dsl`, o desde los ejemplos de la lista de
+proyectos, y pulsa **▶ Probar juego**. Te mueves con **WASD**, saltas con **Espacio**, usas los
+interruptores con **E** y giras la cámara arrastrando con el botón derecho.
+
 ## Guardar y cargar partida
 
 Puedes guardar el avance del jugador (en qué escena está, dónde está cada cosa, cuántas
