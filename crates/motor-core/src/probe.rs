@@ -80,6 +80,9 @@ pub fn inspect_world_summary(world: &World) -> String {
             .collect();
         out.push_str(&format!(" cams:{}", cams.join(",")));
     }
+    if let Some(music) = &world.config.music {
+        out.push_str(&format!(" music:{}", music.file));
+    }
     if world.status != GameStatus::Playing {
         out.push_str(&format!(" status:{}", status_str(world.status)));
     }
@@ -149,6 +152,17 @@ pub fn get_entity_state(world: &World, id: &str) -> Option<String> {
     }
     if let Some(model) = &e.model {
         s.push_str(&format!(" mdl={}", model.file));
+    }
+    if let Some(sfx) = &e.sfx {
+        let files: Vec<String> = [
+            ("jump", &sfx.jump),
+            ("land", &sfx.land),
+            ("hurt", &sfx.hurt),
+        ]
+        .into_iter()
+        .filter_map(|(key, file)| Some(format!("{key}:{}", file.as_ref()?)))
+        .collect();
+        s.push_str(&format!(" sfx={}", files.join(",")));
     }
     Some(s)
 }
