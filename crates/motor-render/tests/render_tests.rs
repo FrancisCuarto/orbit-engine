@@ -1,3 +1,6 @@
+mod common;
+
+use common::headless;
 use glam::{Vec2, Vec3};
 use motor_core::{Entity, SceneConfig, SceneMode, Shape, World};
 use motor_render::{Camera, MotorRenderer, RenderError};
@@ -10,13 +13,8 @@ fn make_entity(id: &str, pos: Vec3, shape: Shape, color: [f32; 4]) -> Entity {
 
 #[test]
 fn render_offscreen_png_3d_and_2d() {
-    let mut renderer = match MotorRenderer::new_headless() {
-        Ok(r) => r,
-        Err(RenderError::NoAdapter) => {
-            eprintln!("Skipping render_offscreen_png_3d_and_2d: no GPU/software adapter found");
-            return;
-        }
-        Err(e) => panic!("Unexpected error creating headless renderer: {e}"),
+    let Some(mut renderer) = headless() else {
+        return;
     };
 
     // 3D scene with Box and Sphere
@@ -108,17 +106,6 @@ fn render_offscreen_png_3d_and_2d() {
 // ---------------------------------------------------------------------------
 // Sprites
 // ---------------------------------------------------------------------------
-
-fn headless() -> Option<MotorRenderer> {
-    match MotorRenderer::new_headless() {
-        Ok(r) => Some(r),
-        Err(RenderError::NoAdapter) => {
-            eprintln!("Skipping sprite test: no GPU/software adapter found");
-            None
-        }
-        Err(e) => panic!("Unexpected error creating headless renderer: {e}"),
-    }
-}
 
 /// A fresh, empty directory for one test.
 fn temp_assets(name: &str) -> std::path::PathBuf {
