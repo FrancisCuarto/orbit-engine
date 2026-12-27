@@ -2918,7 +2918,8 @@ mod tests {
         std::fs::write(
             &a,
             "scene a mode=2d music=a.wav vol=0.5\nvar coins=0 max=3\ncam main follow=hero\ndef coin @circle(0.3) sfx(land=a.wav vol=0.5)\n\
-             e hero @rect(1,1) at(0,0) +dyn +col +ctrl_basic +hp(3) sfx(jump=a.wav)\ne c1 :coin at(1,0)\n\
+             def hero @rect(1,1) +dyn +col +ctrl_basic +hp(3) sfx(jump=a.wav)\n\
+             e hero :hero at(0,0)\ne c1 :coin at(1,0)\n\
              on start -> save, load, goto(b at=door)\non touch(hero :coin) -> destroy(other), add(coins 1)\n\
              on interact(hero +npc) -> hurt(self), heal(self 2), respawn\n\
              on var(coins>=3) -> win\non timer(5) -> lose\non every(2) -> spawn(:coin at(1,1))\n\

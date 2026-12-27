@@ -295,7 +295,7 @@ pub fn volume_slider(ui: &mut egui::Ui, vol: &mut f32) -> Change {
 /// Which automatic sounds make sense for something with these components.
 #[derive(Clone, Copy)]
 pub struct SfxFor {
-    /// Controlled by the player.
+    /// Controlled by the player, with gravity.
     pub jump: bool,
     /// With gravity.
     pub land: bool,
@@ -456,7 +456,7 @@ mod tests {
         let world = parse_dsl(&format!("scene a mode=2d\n{scene}")).unwrap();
         let e = world.get_entity("h").unwrap();
         let shown = SfxFor {
-            jump: e.controller.is_some(),
+            jump: e.controller.is_some() && e.physics.is_dynamic,
             land: e.physics.is_dynamic,
             hurt: e.hp.is_some(),
         };

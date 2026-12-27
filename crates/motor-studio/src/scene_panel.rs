@@ -314,7 +314,7 @@ fn inspector(
                 ui.end_row();
 
                 let shown = SfxFor {
-                    jump: entity.controller.is_some(),
+                    jump: entity.controller.is_some() && entity.physics.is_dynamic,
                     land: entity.physics.is_dynamic,
                     hurt: entity.hp.is_some(),
                 };

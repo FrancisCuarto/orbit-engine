@@ -144,6 +144,55 @@ fn has_what_the_game_uses_and_nothing_else() {
 }
 
 #[test]
+fn exports_the_sounds() {
+    let case = case("sonidos");
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/sonido");
+    for folder in ["", "assets", "tools"] {
+        fs::create_dir_all(case.game.join(folder)).unwrap();
+        for entry in fs::read_dir(example.join(folder)).unwrap().flatten() {
+            if entry.path().is_file() {
+                let to = case.game.join(folder).join(entry.file_name());
+                fs::copy(entry.path(), to).unwrap();
+            }
+        }
+    }
+    let done = export(&case.request(Target::Linux)).unwrap();
+    let files = zip_files(&done.zip);
+    let mut sounds: Vec<_> = files
+        .iter()
+        .filter_map(|f| {
+            f.0.split_once("/data/assets/")
+                .map(|(_, file)| (file, &f.2))
+        })
+        .collect();
+    sounds.sort();
+    let names: Vec<_> = sounds.iter().map(|s| s.0).collect();
+    let all = [
+        "caida.wav",
+        "dia.wav",
+        "ganar.wav",
+        "golpe.wav",
+        "moneda.wav",
+        "salto.wav",
+    ];
+    assert_eq!(names, all);
+    for (file, bytes) in sounds {
+        assert!(*bytes == fs::read(example.join("assets").join(file)).unwrap());
+    }
+    assert!(!files.iter().any(|f| f.0.contains("tools")));
+
+    case.put("nivel2.dsl", "scene nivel2 mode=2d music=tema.ogg\n");
+    let mut again = case.request(Target::Linux);
+    again.replace = true;
+    let error = export(&again).unwrap_err();
+    assert!(
+        matches!(&error, ExportError::MissingFile { file, used_in }
+            if file == "tema.ogg" && used_in == "nivel2.dsl"),
+        "{error:?}"
+    );
+}
+
+#[test]
 fn macos_app_is_signed_with_the_game_inside() {
     let case = full_game("mac");
     let done = export(&case.request(Target::Macos)).unwrap();

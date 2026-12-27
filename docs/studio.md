@@ -383,9 +383,9 @@ tener Orbit Engine, ni internet, ni una cuenta.
 El resultado es un `.zip`, por ejemplo `Mi juego-Windows.zip`: envía ese archivo. Si exportas para tu
 propio sistema, al lado queda también el juego descomprimido y puedes pulsar **Probar el juego**.
 
-- **Qué lleva:** todas las escenas de tu juego y solo las imágenes y modelos que usan. **Nunca** lleva
+- **Qué lleva:** todas las escenas de tu juego y solo las imágenes, modelos y sonidos que usan. **Nunca** lleva
   tus claves, tus notas para la IA, tus ideas ni las rutas de tu computadora.
-- **Se juega como en Play:** mismas reglas, mismos controles y mando. **Esc** abre la pausa (continuar,
+- **Se juega como en Play:** mismas reglas, mismos controles y mando, misma música y sonidos. **Esc** abre la pausa (continuar,
   pantalla completa, empezar de nuevo y salir) y **F11** cambia a pantalla completa.
 - **Partidas guardadas:** quedan en la computadora de quien juega. Si exportas una versión nueva del
   mismo juego, con el mismo nombre, las encuentra. Para eso Studio guarda `exportar.orbit` junto a tus
@@ -396,7 +396,7 @@ propio sistema, al lado queda también el juego descomprimido y puedes pulsar **
   inteligente de aplicaciones* activado, no se puede abrir.
 - En Linux el icono se ve en la ventana del juego, pero no en el archivo.
 
-Si falta una imagen o una escena, Studio dice cuál y dónde se usa, y no exporta un juego roto.
+Si falta una imagen, un sonido o una escena, Studio dice cuál y dónde se usa, y no exporta un juego roto.
 
 ## Elementos e imágenes
 
@@ -546,9 +546,9 @@ Los sonidos viven en `assets/`, como las imágenes.
   sigue sin cortarse; si tiene otra, cambia. *(ninguno)* la quita.
 
 - **Sonidos de una entidad:** en el inspector (de la Escena o de un elemento), **Sonidos** muestra lo
-  que suena solo, sin reglas: **Al saltar** si la controla el jugador, **Al caer al suelo** si tiene
+  que suena solo, sin reglas: **Al saltar** si la controla el jugador y tiene gravedad, **Al caer al suelo** si tiene
   gravedad y **Al perder vida** si tiene vida. El volumen es el mismo para todos. En una copia es un
-  ajuste propio: **Igual que el elemento** lo quita.
+  ajuste propio: **Igual que el elemento** lo quita, junto con los demás de esa copia.
 - **Lo demás, con reglas:** la acción **reproducir un sonido** hace sonar un archivo una vez, con su
   volumen. Por ejemplo: cuando el héroe toca una moneda, destruir la moneda y reproducir `moneda.wav`.
 

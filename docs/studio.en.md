@@ -365,9 +365,9 @@ the internet or an account.
 The result is a `.zip`, for example `My game-Windows.zip`: send that file. If you export for your own
 system, the extracted game is left next to it and you can press **Try the game**.
 
-- **What it carries:** every scene of your game and only the images and models they use. It **never**
+- **What it carries:** every scene of your game and only the images, models and sounds they use. It **never**
   carries your keys, your notes for the AI, your ideas or the paths of your computer.
-- **It plays like Play:** same rules, same controls and gamepad. **Esc** opens the pause menu (continue,
+- **It plays like Play:** same rules, same controls and gamepad, same music and sounds. **Esc** opens the pause menu (continue,
   full screen, start again and quit) and **F11** switches to full screen.
 - **Saved games** stay on the player's computer. If you export a new version of the same game, with the
   same name, it finds them. For that, Studio keeps `exportar.orbit` next to your scenes: do not delete it.
@@ -378,7 +378,7 @@ system, the extracted game is left next to it and you can press **Try the game**
   turned on, it cannot be opened.
 - On Linux the icon shows in the game's window, but not on the file.
 
-If an image or a scene is missing, Studio says which one and where it is used, and does not export a
+If an image, a sound or a scene is missing, Studio says which one and where it is used, and does not export a
 broken game.
 
 ## Elements and images
@@ -522,9 +522,9 @@ Sounds live in `assets/`, like images.
   cut; if it has another, it changes. *(none)* removes it.
 
 - **Sounds of an entity:** in the inspector (of the Scene or of an element), **Sounds** shows what is heard
-  without any rule: **When jumping** if the player controls it, **When landing** if it has gravity and **When
+  without any rule: **When jumping** if the player controls it and it has gravity, **When landing** if it has gravity and **When
   losing health** if it has health. They share one volume. In a copy it is its own setting: **Same as the
-  element** removes it.
+  element** removes it, with the copy's other ones.
 - **Everything else, with rules:** the action **play a sound** plays a file once, with its volume. For example:
   when the hero touches a coin, destroy the coin and play `coin.wav`.
 

@@ -480,23 +480,30 @@ pub fn validate_sound_path(file: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Every file of `assets/` that some DSL text names: `img(...)` and `mdl(...)`, also inside rules.
-/// Comments don't count.
+/// Every file of `assets/` that some DSL text names: the images, models and sounds, also inside
+/// rules. Comments don't count.
 pub fn asset_refs(dsl: &str) -> BTreeSet<String> {
     let mut refs = BTreeSet::new();
     for line in dsl.lines().filter(|l| !l.trim_start().starts_with('#')) {
-        for open in ["img(", "mdl("] {
+        for open in ["img(", "mdl(", "sound(", "sfx("] {
             for (at, _) in line.match_indices(open) {
-                let starts_token = !line[..at].ends_with(|c: char| c.is_alphanumeric() || c == '_');
-                let file = line[at + open.len()..]
-                    .trim_start()
-                    .split(|c: char| c.is_whitespace() || c == ')')
-                    .next()
-                    .unwrap_or_default();
-                if starts_token && !file.is_empty() {
-                    refs.insert(file.to_string());
+                if line[..at].ends_with(|c: char| c.is_alphanumeric() || c == '_') {
+                    continue; // the end of another word
+                }
+                let inside = line[at + open.len()..].split(')').next();
+                let mut words = inside.unwrap_or_default().split_whitespace();
+                if open == "sfx(" {
+                    let files = words.filter_map(|w| w.split_once('='));
+                    refs.extend(files.filter(|f| f.0 != "vol").map(|f| f.1.to_string()));
+                } else {
+                    refs.extend(words.next().map(str::to_string));
                 }
             }
+        }
+        let mut words = line.split_whitespace();
+        if words.next() == Some("scene") {
+            let music = words.filter_map(|w| w.strip_prefix("music="));
+            refs.extend(music.filter(|f| *f != "none").map(str::to_string));
         }
     }
     refs
@@ -522,6 +529,21 @@ fn validate_relative_path(file: &str, what: &str) -> Result<(), String> {
 #[cfg(test)]
 mod asset_refs_tests {
     use super::asset_refs;
+
+    #[test]
+    fn finds_the_sounds() {
+        let dsl = "scene a mode=2d music=t/a.ogg vol=0.5\n# scene b music=notes.ogg\n\
+            var music=0\ninput jump=Space\n\
+            def d @rect(1,1) sfx(jump=c.wav land=d.wav hurt=e.wav vol=1) +music\n\
+            on start -> sound(b.wav vol=0.5), p(x sfx(hurt=f.wav)), set(music 1)\n\
+            on touch(a b) -> sound(g.wav)\n";
+        let refs: Vec<_> = asset_refs(dsl).into_iter().collect();
+        let files = [
+            "b.wav", "c.wav", "d.wav", "e.wav", "f.wav", "g.wav", "t/a.ogg",
+        ];
+        assert_eq!(refs, files);
+        assert!(asset_refs("scene a music=none\n").is_empty());
+    }
 
     #[test]
     fn finds_the_files_of_entities_elements_and_rules() {
