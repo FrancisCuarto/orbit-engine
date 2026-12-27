@@ -308,6 +308,12 @@ In `examples/sonido/` there is a two-level game with music and sounds: open it w
 long level and an ending. Open it with `cargo run -p motor-studio -- examples/nova/title.dsl` and
 press **Play game**.
 
+**Faro Astral** (`examples/faro_astral/`, in Spanish) is the **3D** example: a short game on floating
+islands with models, cameras, music and sounds. Open it with
+`cargo run -p motor-studio -- examples/faro_astral/title.dsl`, or from the examples in the list of
+projects, and press **▶ Play game**. You move with **WASD**, jump with **Space**, use the switches
+with **E** and turn the camera by dragging with the right button.
+
 ## Save and load a game
 
 You can save the player's progress (which scene they are in, where everything is, how many coins they
