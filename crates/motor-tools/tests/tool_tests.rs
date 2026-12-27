@@ -277,13 +277,14 @@ fn apply_patch_description_mentions_logic() {
         "shake(s)",
         "music=",
         "sound(",
+        "restart (from the first scene, nothing kept), quit",
         "sfx(jump=file",
         "-sfx",
     ] {
         assert!(desc.contains(want), "missing {want}");
     }
     assert!(
-        desc.len() < 3250,
+        desc.len() < 3950,
         "description grew to {} chars",
         desc.len()
     );
@@ -541,4 +542,20 @@ fn simulate_lists_camera_events() {
     let report = simulate(&world, &json!({"ticks": 5}), None, None).unwrap();
     assert!(report.text.contains("camera(b)"), "{}", report.text);
     assert!(report.text.contains("shake(0.3)"), "{}", report.text);
+}
+
+#[test]
+fn simulate_lists_restart_and_quit() {
+    let world =
+        parse_dsl("scene t mode=2d\non press(jump) -> restart\non timer(0.1) -> quit\n").unwrap();
+    let report = simulate(
+        &world,
+        &json!({"ticks": 30, "inputs": "2:jump"}),
+        None,
+        None,
+    )
+    .unwrap();
+    assert!(report.text.contains("restart"), "{}", report.text);
+    assert!(report.text.contains("quit"), "{}", report.text);
+    assert!(report.text.contains("tick=6"), "{}", report.text);
 }

@@ -190,6 +190,12 @@ impl Game {
             &self.files.source,
             self.saves.as_mut(),
         );
+        if events.contains(&SimEvent::Restarted) {
+            self.audio.stop();
+        }
+        if events.contains(&SimEvent::Quit) {
+            self.quit = true;
+        }
         self.audio.frame(&self.world, &events);
         for event in &events {
             if let Some(text) = message(event) {
@@ -468,5 +474,65 @@ mod tests {
             assert_eq!(keys(&[]), (false, nothing));
         }
         assert_eq!(keys(&["PadA"]), (false, [true, false, false]));
+    }
+
+    #[test]
+    fn a_rule_can_close_the_game() {
+        let dir = std::env::temp_dir().join(format!("orbit-player-quit-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("assets")).unwrap();
+        let mut wav = b"RIFF\0\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0".to_vec();
+        wav.extend(24000u32.to_le_bytes());
+        wav.extend(48000u32.to_le_bytes());
+        wav.extend(b"\x02\0\x10\0data");
+        wav.extend(48000u32.to_le_bytes());
+        wav.extend((0..24000i16).flat_map(i16::to_le_bytes));
+        std::fs::write(dir.join("assets/m.wav"), wav).unwrap();
+        for (file, text) in [
+            (motor_core::EXPORT_FILE, "title Q\nid q1\n"),
+            ("proyecto.orbit", "game Q start=a\n"),
+            (
+                "a.dsl",
+                "scene a mode=2d music=m.wav\non timer(0.05) -> goto(b)\non press(attack) -> quit\n",
+            ),
+            ("b.dsl", "scene b mode=3d music=m.wav\non timer(0.05) -> restart\n"),
+        ] {
+            std::fs::write(dir.join(file), text).unwrap();
+        }
+        let mut game = open(&dir);
+        let (audio, mut heard) = Audio::offline();
+        game.audio = audio;
+        game.audio.set_dir(Some(dir.join("assets")));
+        let mut listen = |game: &mut Game| {
+            game.advance(motor_player::FIXED_DT, 1.0);
+            let samples = heard.by_ref().skip(1920).take(9600);
+            samples.fold(0.0f32, |max, s| max.max(s.abs()))
+        };
+
+        let start = listen(&mut game);
+        assert!(start > 0.05);
+        for _ in 0..2 {
+            listen(&mut game);
+        }
+        assert_eq!(game.world.config.name, "b");
+        assert_eq!(game.camera.mode, SceneMode::D3);
+        // After 3 ticks in b, `restart` returns to 2D scene `a` and restarts the music.
+        for _ in 0..2 {
+            listen(&mut game);
+        }
+        let after_restart = listen(&mut game);
+        assert_eq!(game.world.config.name, "a");
+        assert_eq!(game.camera.mode, SceneMode::D2);
+        assert!(
+            (after_restart - start).abs() < 0.02,
+            "{after_restart} vs {start}"
+        );
+        assert!(!game.quit);
+
+        // `quit` closes the game.
+        game.use_keys(Pressed(["J"].into()));
+        game.advance(motor_player::FIXED_DT, 1.0);
+        assert!(game.quit);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

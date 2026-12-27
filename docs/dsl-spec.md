@@ -102,6 +102,8 @@ an id.
 | `camera(<id> [s])` | switch the active camera to `<id>` (`s` > 0 = transition in seconds; omitted = cut; no-op if already active; last one in a tick wins; §3j) |
 | `shake(<s>)` | shake the camera for `s` seconds (`s` > 0; cosmetic, never changes physics; §3j) |
 | `sound(<file> [vol=<0..1>])` | play a sound once (cosmetic, never changes the game; §3k) |
+| `restart` | after this tick, put back the world the run started with (first scene, nothing kept; error in `on start`) |
+| `quit` | close the game (exported game exits, Studio runs Reset, `simulate` stops) |
 
 An action that cannot run in the game (e.g. the entity was destroyed) is skipped and reported
 as `failed(<event>: <reason>)`; the game goes on.
@@ -330,7 +332,9 @@ fails the load with the line number and leaves the world unchanged.
 4. **Autosave**: if step 3 changed the scene and `proyecto.orbit` enables `autosave`, saves
    the new scene (at tick 0) to slot `auto`, emitting `saved(auto)`.
 
-Steps 1 and 2 still run when the game is `won` or `lost`. Each save or load failure reports
+Steps 1 and 2 still run when the game is `won` or `lost`. If `restart` ran this tick, step 1
+still runs, steps 2–4 are skipped, and the runner puts back the world the run started with.
+Each save or load failure reports
 `failed(save...: <reason>)` or `failed(load...: <reason>)` without stopping the game.
 
 ## 3i. Input Actions (`input`)
@@ -506,7 +510,8 @@ files across runs.
 Rule effects are listed compactly: `var(monedas=3)` (last value only), `destroyed(id)`,
 `spawned(id)`, `interact(a->b)`, `hurt(id 2/3)`, `dead(id)`, `failed(<event>: <reason>)`,
 `scene(<name>)` (moved to another scene), `saved(<slot>)`, `loaded(<slot> <scene>)` (with
-`skipped=<n>` when entries were skipped), `camera(<id>)`, `shake(<s>)`, `sound(<file>)`.
+`skipped=<n>` when entries were skipped), `camera(<id>)`, `shake(<s>)`, `sound(<file>)`,
+`restart`, `quit`.
 `inspect_world_summary` adds ` vars:monedas=2,tiempo=28`, ` cams:principal*,faro` (`*`
 marks the active camera) and ` music:tema.ogg`, and `get_entity` adds ` hp=2/3` (and ` invuln` while invulnerable)
 and ` sfx=jump:salto.wav,hurt:ay.wav`.

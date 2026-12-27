@@ -195,8 +195,9 @@ borrarla. Todo se puede deshacer con **Ctrl+Z**.
    crear una copia de un elemento, quitar o dar vida, cambiar algo (por ejemplo `-col`
    para que una puerta deje de ser sólida), **ir a otra escena** (mira
    [Varias escenas](#varias-escenas)), **guardar la partida**, **cargar la partida** (mira
-   [Guardar y cargar partida](#guardar-y-cargar-partida)) y **reproducir un sonido** (mira
-   [Sonido y música](#sonido-y-música)).
+   [Guardar y cargar partida](#guardar-y-cargar-partida)), **reproducir un sonido** (mira
+   [Sonido y música](#sonido-y-música)), **empezar de nuevo** (vuelve al principio sin
+   conservar nada) y **salir del juego** (en Studio hace Reset).
 4. Pulsa **Guardar regla**.
 
 En las acciones, **eso** es quien provocó la regla (el que toca, el que interactúa, el que se

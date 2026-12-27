@@ -190,8 +190,9 @@ Everything can be undone with **Ctrl+Z**.
    start, add to a variable or set it to a value, delete something, create a copy of an element, take
    or give health, change something (for example `-col`, so a door is no longer solid), **go to another
    scene** (see [Several scenes](#several-scenes)), **save the game**, **load the game** (see
-   [Save and load a game](#save-and-load-a-game)) and **play a sound** (see
-   [Sound and music](#sound-and-music)).
+   [Save and load a game](#save-and-load-a-game)), **play a sound** (see
+   [Sound and music](#sound-and-music)), **start again** (goes back to the beginning without keeping
+   anything) and **quit the game** (runs Reset in Studio).
 4. Press **Save rule**.
 
 In the actions, **it** is whatever triggered the rule (the one that touches, that interacts, that ran

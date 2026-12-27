@@ -271,3 +271,144 @@ fn save_action_marks_request() {
     assert_eq!(w.logic.save.as_deref(), Some("3"));
     assert_eq!(w.logic.load.as_deref(), Some("1"));
 }
+
+#[test]
+fn restart_goes_back_to_the_start() {
+    let extra = "var monedas=0\non every(0.5) -> add(monedas 1)\non timer(1) -> restart";
+    let mut w = scene(extra);
+    let events = run(&mut w, 61, "");
+    assert_eq!(
+        events
+            .iter()
+            .filter(|e| matches!(e, SimEvent::Restarted))
+            .count(),
+        1,
+        "{events:?}"
+    );
+    assert!(events.contains(&SimEvent::VarChanged {
+        name: "monedas".into(),
+        value: 1.0,
+    }));
+    assert_eq!(var(&w, "monedas"), 0.0);
+    assert_eq!(w.tick, 1);
+
+    let mut w_again = scene(extra);
+    let events_again = run(&mut w_again, 61, "");
+    assert_eq!(events, events_again);
+    assert_eq!(w, w_again);
+
+    // Across two scenes with `keep monedas`, restart goes back to the first with monedas=0.
+    let a_dsl = "scene a mode=2d\nvar monedas=0\non timer(0.1) -> add(monedas 3), goto(b)\n";
+    let b_dsl = "scene b mode=2d\nvar monedas=0\non timer(0.1) -> restart\n";
+    let src = motor_core::project::MemSource {
+        scenes: vec![("a".into(), a_dsl.into()), ("b".into(), b_dsl.into())],
+        keep: vec!["monedas".into()],
+        autosave: false,
+    };
+    let mut g1 = parse_dsl(a_dsl).unwrap();
+    let e1 = motor_core::project::simulate_game(&mut g1, 13, DT, &InputScript::default(), &src);
+    assert_eq!(g1.config.name, "a");
+    assert_eq!(var(&g1, "monedas"), 0.0);
+    assert_eq!(g1.tick, 1);
+    assert!(e1.contains(&SimEvent::SceneChanged { scene: "b".into() }));
+    assert!(e1.contains(&SimEvent::Restarted));
+
+    let mut g2 = parse_dsl(a_dsl).unwrap();
+    let e2 = motor_core::project::simulate_game(&mut g2, 13, DT, &InputScript::default(), &src);
+    assert_eq!(e1, e2);
+    assert_eq!(g1, g2);
+}
+
+#[test]
+fn quit_stops_the_run() {
+    let mut w = scene("on timer(1) -> quit");
+    let events = run(&mut w, 600, "");
+    assert_eq!(w.tick, 60);
+    assert_eq!(events.last(), Some(&SimEvent::Quit));
+
+    let src = motor_core::project::MemSource::default();
+    let mut g = scene("on timer(1) -> quit");
+    let gevents =
+        motor_core::project::simulate_game(&mut g, 600, DT, &InputScript::default(), &src);
+    assert_eq!(g.tick, 60);
+    assert_eq!(gevents.last(), Some(&SimEvent::Quit));
+}
+
+#[test]
+fn restart_wins_over_goto() {
+    let a_dsl = "scene a mode=2d\non timer(1) -> goto(b), restart\n";
+    let b_dsl = "scene b mode=2d\n";
+    let src = motor_core::project::MemSource {
+        scenes: vec![("a".into(), a_dsl.into()), ("b".into(), b_dsl.into())],
+        ..motor_core::project::MemSource::default()
+    };
+    let mut w = parse_dsl(a_dsl).unwrap();
+    let events = motor_core::project::simulate_game(&mut w, 61, DT, &InputScript::default(), &src);
+    assert_eq!(w.config.name, "a");
+    assert!(
+        !events
+            .iter()
+            .any(|e| matches!(e, SimEvent::SceneChanged { .. })),
+        "{events:?}"
+    );
+    assert!(events.contains(&SimEvent::Restarted));
+
+    // In the same tick as `restart`, `save` still runs while `load` and `goto` are discarded.
+    let save_dsl = "scene a mode=2d\non timer(1) -> save, load, goto(b), restart\n";
+    let src_save = motor_core::project::MemSource {
+        scenes: vec![("a".into(), save_dsl.into()), ("b".into(), b_dsl.into())],
+        ..motor_core::project::MemSource::default()
+    };
+    let mut ws = parse_dsl(save_dsl).unwrap();
+    ws.logic.scene = Some("a".into());
+    let mut saves = motor_core::MemSaves::default();
+    let evs = motor_core::project::simulate_game_with_saves(
+        &mut ws,
+        61,
+        DT,
+        &InputScript::default(),
+        &src_save,
+        &mut saves,
+    );
+    assert_eq!(ws.config.name, "a");
+    assert!(evs.contains(&SimEvent::GameSaved { slot: "1".into() }));
+    assert!(evs.contains(&SimEvent::Restarted));
+    assert!(!evs.iter().any(|e| matches!(
+        e,
+        SimEvent::GameLoaded { .. } | SimEvent::SceneChanged { .. }
+    )));
+    assert!(!evs
+        .iter()
+        .any(|e| matches!(e, SimEvent::ActionFailed { .. })));
+}
+
+#[test]
+fn restart_and_quit_roundtrip() {
+    let src = "scene s mode=2d bg=#121218\ne h @rect(1,1) at(0,0) +hp(1)\n\
+        on dead(h) -> restart\non press(pause) -> quit";
+    let world = parse_dsl(src).unwrap();
+    assert_eq!(motor_core::serialize_dsl(&world), src);
+    assert_eq!(
+        parse_dsl(&motor_core::serialize_dsl(&world)).unwrap(),
+        world
+    );
+
+    let err = parse_dsl("scene s mode=2d\non start -> restart")
+        .unwrap_err()
+        .to_string();
+    assert!(
+        err.contains("restart in 'on start' would never let the game begin"),
+        "{err}"
+    );
+
+    let mut w = parse_dsl("scene s mode=2d").unwrap();
+    let before = w.clone();
+    let err = apply_patch(&mut w, "on start -> restart")
+        .unwrap_err()
+        .to_string();
+    assert!(
+        err.contains("restart in 'on start' would never let the game begin"),
+        "{err}"
+    );
+    assert_eq!(w, before);
+}

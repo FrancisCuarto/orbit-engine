@@ -502,13 +502,17 @@ impl StudioState {
         self.playing = false;
         self.audio.set_paused(true);
         self.run_play(None);
-        self.move_camera(FIXED_DT);
+        if self.session.is_play_session() {
+            self.move_camera(FIXED_DT);
+        }
     }
 
     /// Plays `dt` seconds of the game.
     fn advance_play(&mut self, dt: f32) {
         self.run_play(Some(dt));
-        self.move_camera(dt);
+        if self.session.is_play_session() {
+            self.move_camera(dt);
+        }
     }
 
     /// Shows the game from its own camera. The first time, keeps the view it had for editing.
@@ -539,20 +543,22 @@ impl StudioState {
             Some(dt) => self.play.advance(world, dt, &self.input, src, saves),
             None => self.play.tick(world, &self.input, src, saves),
         };
-        if dt.is_some() {
+        self.tell_play_events(&events);
+        if dt.is_some() && self.session.is_play_session() {
             self.audio.set_paused(false);
             self.audio.frame(self.session.world(), &events);
         }
-        self.tell_play_events(events);
     }
 
     /// Shows the saves, loads, scene changes and failures of Play in the status bar.
-    fn tell_play_events(&mut self, events: Vec<SimEvent>) {
+    fn tell_play_events(&mut self, events: &[SimEvent]) {
         let dirty = self.session.is_dirty();
         let has_file = self.scene_path.is_some();
         let has_folder = self.folder.is_some();
         let mut messages = Vec::new();
         let mut scene_changed = false;
+        let mut restarted = false;
+        let mut quit = false;
         let mut saves_changed = false;
         let mut used_disk_scene = false;
 
@@ -588,15 +594,38 @@ impl StudioState {
                     messages.push(tf!("Now in scene {scene}", "Ahora en la escena {scene}"));
                     scene_changed = true;
                 }
+                SimEvent::Restarted => {
+                    messages
+                        .push(t("The game started again", "El juego empezó de nuevo").to_string());
+                    scene_changed = true;
+                    restarted = true;
+                }
+                SimEvent::Quit => {
+                    messages.push(
+                        t(
+                            "The game closed (\"quit the game\" action)",
+                            "El juego se cerró (acción «salir del juego»)",
+                        )
+                        .to_string(),
+                    );
+                    quit = true;
+                }
                 SimEvent::ActionFailed { rule, msg } => {
-                    messages.extend(format_play_failure(&rule, &msg, has_file, has_folder));
+                    messages.extend(format_play_failure(rule, msg, has_file, has_folder));
                 }
                 _ => {}
             }
         }
 
-        if scene_changed {
-            self.check_sounds();
+        if quit {
+            self.reset();
+        } else {
+            if restarted {
+                self.audio.stop();
+            }
+            if scene_changed {
+                self.check_sounds();
+            }
         }
         if saves_changed {
             self.saved_slots = self.saves.slots();
@@ -2372,6 +2401,87 @@ mod tests {
     }
 
     #[test]
+    fn quit_in_play_is_reset() {
+        let (mut state, before) = camera_scene("quit-reset", "on timer(0.05) -> quit\n");
+
+        // With Play: moves to the scene camera, then `quit` resets back to the editing view.
+        state.play_pause();
+        state.advance_play(FIXED_DT);
+        assert!(state.session.is_play_session());
+        assert_ne!(state.camera, before);
+        for _ in 0..3 {
+            if state.playing {
+                state.advance_play(FIXED_DT);
+            }
+        }
+        assert!(!state.playing);
+        assert!(!state.session.is_play_session());
+        assert_eq!(state.camera, before);
+        assert_eq!(
+            state.scene_status,
+            "El juego se cerró (acción «salir del juego»)"
+        );
+
+        // With Step: moves to the scene camera, then `quit` resets back to the editing view.
+        state.step_once();
+        assert!(state.session.is_play_session());
+        assert_ne!(state.camera, before);
+        state.step_once();
+        assert!(state.session.is_play_session());
+        state.step_once();
+        assert!(!state.playing);
+        assert!(!state.session.is_play_session());
+        assert_eq!(state.camera, before);
+        assert_eq!(
+            state.scene_status,
+            "El juego se cerró (acción «salir del juego»)"
+        );
+    }
+
+    #[test]
+    fn restart_in_play_keeps_the_session() {
+        let mut state = StudioApp::new(None).state;
+        state.scene_path = None;
+        state.refresh_folder();
+        state
+            .session
+            .apply(
+                "var monedas=0\n\
+                 e extra @box(1,1,1) at(2,0,0)\n\
+                 on timer(0.05) -> add(monedas 5)\n\
+                 on timer(0.1) -> restart",
+            )
+            .unwrap();
+        let edited = state.session.world().clone();
+        assert!(state.session.is_dirty());
+
+        state.play_pause();
+        for _ in 0..4 {
+            state.advance_play(FIXED_DT);
+        }
+        assert_eq!(state.session.world().var("monedas").unwrap().value, 5.0);
+
+        for _ in 0..3 {
+            state.advance_play(FIXED_DT);
+        }
+        assert!(state.playing);
+        assert!(state.session.is_play_session());
+        assert_eq!(state.session.world().var("monedas").unwrap().value, 0.0);
+        assert!(state.session.world().get_entity("extra").is_some());
+        assert_eq!(state.scene_status, "El juego empezó de nuevo");
+
+        // After restarting, Reset still returns the unsaved edited scene.
+        for _ in 0..3 {
+            state.advance_play(FIXED_DT);
+        }
+        assert_eq!(state.session.world().var("monedas").unwrap().value, 5.0);
+        state.reset();
+        assert!(!state.session.is_play_session());
+        assert_eq!(*state.session.world(), edited);
+        assert!(state.session.is_dirty());
+    }
+
+    #[test]
     fn leaving_a_camera_scene_keeps_the_editing_view_for_reset() {
         // At once: the first scene was never seen.
         let (mut state, before) = camera_scene("cam-leave", "on start -> goto(b)\n");
@@ -3024,6 +3134,10 @@ mod tests {
             "Sonidos · Al saltar · Al caer al suelo · Al perder vida",
             "Al empezar: reproducir a.wav (50 %)",
             "Elige un sonido",
+            "empezar de nuevo",
+            "salir del juego",
+            "El juego empezó de nuevo",
+            "El juego se cerró (acción «salir del juego»)",
         ];
 
         for with_theme in [false, true] {
@@ -3111,9 +3225,9 @@ mod tests {
              on start -> save, load, goto(b at=door)\non touch(hero :coin) -> destroy(other), add(coins 1)\n\
              on interact(hero +npc) -> hurt(self), heal(self 2), respawn\n\
              on var(coins>=3) -> win\non timer(5) -> lose\non every(2) -> spawn(:coin at(1,1))\n\
-             on dead(hero) -> set(coins 0), p(hero -col)\non goal -> win, camera(main)\n\
+             on dead(hero) -> set(coins 0), p(hero -col), restart\non goal -> win, camera(main)\n\
              on hazard -> respawn(hero), camera(main 2), shake(0.3)\n\
-             on oob -> respawn, sound(a.wav vol=0.5)\non press(jump) -> add(coins -1)\n",
+             on oob -> respawn, sound(a.wav vol=0.5)\non press(jump) -> add(coins -1), quit\n",
         )
         .unwrap();
         std::fs::create_dir(dir.join("assets")).unwrap();

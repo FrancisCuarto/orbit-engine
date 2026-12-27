@@ -21,6 +21,8 @@ pub struct PlayLoop {
     reset_view: bool,
     /// Degrees the player has turned and tilted the camera, in this scene.
     look: Vec2,
+    /// The world this run started with, for `restart`.
+    start: Option<World>,
 }
 
 impl PlayLoop {
@@ -37,7 +39,12 @@ impl PlayLoop {
         self.pending += dt.min(MAX_FRAME);
         while self.pending >= FIXED_DT {
             self.pending -= FIXED_DT;
-            events.extend(self.tick(world, input, src, saves));
+            let tick = self.tick(world, input, src, saves);
+            let quit = tick.contains(&SimEvent::Quit);
+            events.extend(tick);
+            if quit {
+                break;
+            }
         }
         events
     }
@@ -50,12 +57,16 @@ impl PlayLoop {
         src: &dyn SceneSource,
         saves: &mut dyn SaveStore,
     ) -> Vec<SimEvent> {
+        let start = self.start.get_or_insert_with(|| world.clone());
         let had_cams = !world.cams.is_empty();
         let input = InputState {
             look: (self.look.x.round() as i32).rem_euclid(360),
             ..input.clone()
         };
         let events = game_tick(world, input, FIXED_DT, src, saves);
+        if events.contains(&SimEvent::Restarted) {
+            *world = start.clone();
+        }
         self.camera.observe(&events);
         if events.iter().any(is_new_scene) {
             self.camera.cut();
@@ -101,7 +112,7 @@ impl PlayLoop {
 pub fn is_new_scene(event: &SimEvent) -> bool {
     matches!(
         event,
-        SimEvent::SceneChanged { .. } | SimEvent::GameLoaded { .. }
+        SimEvent::SceneChanged { .. } | SimEvent::GameLoaded { .. } | SimEvent::Restarted
     )
 }
 
@@ -162,6 +173,97 @@ mod tests {
         assert_eq!(world.config.name, "b", "the player reached the door");
         assert_eq!(format!("{events:?}"), format!("{expected:?}"));
         assert_eq!(serialize_dsl(&world), serialize_dsl(&scripted));
+    }
+
+    #[test]
+    fn frames_restart_like_a_scripted_run() {
+        let a = "scene a mode=2d\nvar monedas=0\n\
+            e suelo @rect(200,1) at(100,-0.5) +static +col\n\
+            e h @rect(1,1) at(50,0.5) +dyn +col +ctrl_basic\n\
+            e puerta @rect(1,3) at(55,1.5) +static +col\n\
+            on every(0.2) -> add(monedas 1)\n\
+            on touch(h puerta) -> goto(b)\n";
+        let b = "scene b mode=2d\nvar monedas=0\n\
+            e suelo @rect(200,1) at(100,-0.5) +static +col\n\
+            e h @rect(1,1) at(120,0.5) +dyn +col +ctrl_basic\n\
+            on timer(0.5) -> restart\n";
+        let src = MemSource {
+            scenes: vec![("a".into(), a.into()), ("b".into(), b.into())],
+            keep: vec!["monedas".into()],
+            autosave: false,
+        };
+        let script = InputScript::parse("0-1000:right").unwrap();
+        let mut scripted = parse_dsl(a).unwrap();
+        let expected = simulate_game_with_saves(
+            &mut scripted,
+            180,
+            FIXED_DT,
+            &script,
+            &src,
+            &mut MemSaves::default(),
+        );
+
+        let mut world = parse_dsl(a).unwrap();
+        let mut play = PlayLoop::default();
+        let mut events = Vec::new();
+        let mut ticks = 0;
+        let mut frame = 0;
+        while ticks < 180 {
+            let due = [1, 0, 2][frame % 3];
+            let dt = FIXED_DT * due as f32;
+            events.extend(play.advance(
+                &mut world,
+                dt,
+                &script.at(0),
+                &src,
+                &mut MemSaves::default(),
+            ));
+            ticks += due;
+            frame += 1;
+        }
+        world.input = InputState::default();
+        assert!(events.contains(&SimEvent::SceneChanged { scene: "b".into() }));
+        assert!(events.contains(&SimEvent::Restarted));
+        assert_eq!(format!("{events:?}"), format!("{expected:?}"));
+        assert_eq!(serialize_dsl(&world), serialize_dsl(&scripted));
+
+        // Restart cuts the camera and forgets any orbit turn.
+        let orbit_a = "scene a mode=3d\ncam a follow=h pitch=0 orbit\n\
+            e h @box(1,1,1) at(0,0,0) +ctrl_basic\non timer(0.05) -> restart\n";
+        let mut w = parse_dsl(orbit_a).unwrap();
+        let mut play = PlayLoop::default();
+        let mut cam = Camera::default_3d();
+        play.tick(
+            &mut w,
+            &InputState::default(),
+            &src,
+            &mut MemSaves::default(),
+        );
+        play.turn(&w, Vec2::new(20.0, 10.0));
+        assert_ne!(play.look, Vec2::ZERO);
+        for _ in 0..2 {
+            play.tick(
+                &mut w,
+                &InputState::default(),
+                &src,
+                &mut MemSaves::default(),
+            );
+        }
+        assert_eq!(play.look, Vec2::ZERO);
+        assert!(play.move_camera(&w, &mut cam, 1.5, FIXED_DT));
+
+        // Quit stops running any more ticks of that frame.
+        let mut q = parse_dsl("scene q mode=2d\non start -> quit\n").unwrap();
+        let mut play = PlayLoop::default();
+        let qev = play.advance(
+            &mut q,
+            FIXED_DT * 3.0,
+            &InputState::default(),
+            &src,
+            &mut MemSaves::default(),
+        );
+        assert_eq!(q.tick, 1);
+        assert_eq!(qev.last(), Some(&SimEvent::Quit));
     }
 
     #[test]

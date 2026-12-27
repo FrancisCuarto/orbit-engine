@@ -381,6 +381,8 @@ fn summarize_events(events: &[SimEvent], overlaps: bool) -> String {
             SimEvent::CameraChanged { camera, .. } => format!("camera({camera})"),
             SimEvent::Shake { seconds } => format!("shake({})", fmt_f32(*seconds)),
             SimEvent::Sound { file, .. } => format!("sound({file})"),
+            SimEvent::Restarted => "restart".to_string(),
+            SimEvent::Quit => "quit".to_string(),
         };
         *counts.entry(key).or_insert(0) += 1;
     }
