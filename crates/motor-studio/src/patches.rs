@@ -2,9 +2,9 @@
 
 use glam::Vec3;
 use motor_core::{
-    fmt_f32, format_def, format_hex_color, format_model, format_sfx, format_shape, format_sound,
-    format_sprite, validate_element_name, ElementDef, ModelRef, Patrol, RuleEvent, Sfx, Shape,
-    Sound, Sprite, World,
+    fmt_f32, format_cam, format_def, format_hex_color, format_model, format_sfx, format_shape,
+    format_sound, format_sprite, validate_element_name, Cam, ElementDef, ModelRef, Patrol,
+    RuleEvent, Sfx, Shape, Sound, Sprite, World,
 };
 
 use crate::i18n::{t, tf};
@@ -241,6 +241,23 @@ pub fn hp_patch(id: &str, hp: Option<u32>) -> String {
         Some(n) => format!("p {id} {}", motor_core::format_hp(n)),
         None => format!("p {id} -hp"),
     }
+}
+
+/// Creates or replaces a camera.
+pub fn cam_line(cam: &Cam) -> String {
+    format_cam(cam)
+}
+
+pub fn cam_remove(id: &str) -> String {
+    format!("cam {id} none")
+}
+
+/// Writes the cameras again with `id` first: the one the scene starts with.
+pub fn cam_first(world: &World, id: &str) -> String {
+    let (first, rest): (Vec<_>, Vec<_>) = world.cams.iter().partition(|c| c.id == id);
+    let remove = world.cams.iter().map(|c| cam_remove(&c.id));
+    let write = first.into_iter().chain(rest).map(cam_line);
+    remove.chain(write).collect::<Vec<_>>().join("\n")
 }
 
 #[cfg(test)]

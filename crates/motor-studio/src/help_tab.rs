@@ -104,7 +104,6 @@ pub fn ui(ui: &mut egui::Ui) {
             t("Variables hold the game's numbers, such as coins or keys. Create them in “Variables” and use them in the rules.", "Las variables guardan números del juego, como monedas o llaves. Créalas en «Variables» y úsalas en las reglas."),
             t("“Health” in the inspector lets something take damage. Hazards take away 1.", "«Vida» en el inspector hace que algo pueda recibir daño. Los peligros le quitan 1."),
             t("While you play, the bar at the bottom shows the variables and your health.", "Mientras juegas, la barra de abajo muestra las variables y tu vida."),
-            t("If the scene has cameras of its own, Play shows the game from them. A rule can switch camera or shake it.", "Si la escena tiene cámaras propias, Play muestra el juego desde ellas. Una regla puede cambiar de cámara o temblarla."),
         ],
     );
     section(
@@ -126,6 +125,14 @@ pub fn ui(ui: &mut egui::Ui) {
             t("Controls (in the Scene panel) shows the keys, mouse and gamepad buttons for each action: move, jump, attack, interact and pause.", "En Controles (panel de Escena) ves las teclas, el ratón y el mando de cada acción: moverse, saltar, atacar, interactuar y pausa."),
             t("+ adds a key: press the one you want, a gamepad button, or click on the scene. A key with × can be removed; Restore goes back to the defaults.", "+ añade una tecla: pulsa la que quieras, un botón del mando o haz clic sobre la escena. Una tecla con × se quita; Restablecer vuelve a las de siempre."),
             t("Create your own actions (run, shoot…) with “Add action” and use them in the rule “When a control is pressed”.", "Crea acciones tuyas (correr, disparar…) con «Añadir acción» y úsalas en la regla «Al pulsar un control»."),
+        ],
+    );
+    section(
+        ui,
+        t("Cameras", "Cámaras"),
+        &[
+            t("Cameras (in the Scene panel) say where the game is seen from. One can follow the player and another can stay still and show a place.", "En Cámaras (panel de Escena) eliges desde dónde se ve el juego. Una puede seguir al jugador y otra quedarse quieta enseñando un lugar."),
+            t("The scene starts with the first one. A rule can switch camera or shake it.", "La escena empieza con la primera. Una regla puede cambiar de cámara o temblarla."),
         ],
     );
     section(

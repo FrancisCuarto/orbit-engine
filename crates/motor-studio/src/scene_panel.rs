@@ -7,6 +7,7 @@ use egui::RichText;
 use glam::Vec3;
 use motor_core::{has_overrides, Entity, Patrol, Shape};
 use motor_player::Pressed;
+use motor_render::Camera;
 
 use crate::asset_library::AssetInfo;
 use crate::edit::EditSession;
@@ -42,10 +43,13 @@ pub struct PanelEnv<'a> {
     /// Saved game slots currently stored for this game.
     pub saved: &'a [String],
     pub listen: &'a Listen<'a>,
+    /// What the view shows, for new still cameras.
+    pub view: &'a Camera,
 }
 
 /// Side panel content for the Escena tab. Returns the element to show when the user asks to
-/// see it; `project` gets what "Escenas del juego" asks the app to do.
+/// see it; `project` gets what "Escenas del juego" asks the app to do,
+/// and `look_from` the camera to see the scene from.
 pub fn ui(
     ui: &mut egui::Ui,
     session: &mut EditSession,
@@ -53,6 +57,7 @@ pub fn ui(
     status: &mut String,
     env: &PanelEnv,
     project: &mut Option<ProjectAction>,
+    look_from: &mut Option<String>,
 ) -> Option<String> {
     // Continuous edits end when the mouse button is released.
     if !ui.input(|i| i.pointer.any_down()) {
@@ -71,6 +76,8 @@ pub fn ui(
             crate::rules_panel::ui(ui, session, status, scenes, env.files, env.listen);
             ui.separator();
             crate::controls_panel::ui(ui, session, status, env.pressed);
+            ui.separator();
+            *look_from = crate::cameras_panel::ui(ui, session, status, env.view);
             ui.separator();
             crate::music_panel::ui(ui, session, status, env.files, env.listen);
             ui.separator();
@@ -469,7 +476,24 @@ fn inspector(
         }
     }
     if delete {
-        match session.apply(&delete_patch(&id)) {
+        delete_entity(session, selected, status, &id);
+    }
+    show_element
+}
+
+fn delete_entity(
+    session: &mut EditSession,
+    selected: &mut Option<String>,
+    status: &mut String,
+    id: &str,
+) {
+    if let Some(cam) = crate::cameras_panel::cams_using(session.world(), id).first() {
+        *status = tf!(
+            "The camera {cam} uses {id}. Change that camera before deleting it",
+            "La cámara {cam} usa {id}. Cambia esa cámara antes de borrarlo"
+        );
+    } else {
+        match session.apply(&delete_patch(id)) {
             Ok(_) => {
                 *status = tf!(
                     "Deleted: {id} (Ctrl+Z to undo)",
@@ -480,7 +504,6 @@ fn inspector(
             Err(err) => *status = err,
         }
     }
-    show_element
 }
 
 fn pin_note(ui: &mut egui::Ui, entity: &Entity, status: &mut String, pin_path: &Path) {
@@ -538,6 +561,29 @@ fn shape_name(shape: &Shape) -> &'static str {
 mod tests {
     use super::*;
     use motor_core::parse_dsl;
+
+    #[test]
+    fn deleting_a_followed_entity_explains_why() {
+        crate::i18n::set_lang(crate::i18n::Lang::Es);
+        let w = parse_dsl(
+            "scene t mode=3d\ncam principal follow=jugador\ne jugador @box(1,1,1) at(0,0,0)\n\
+             e otro @box(1,1,1) at(3,0,0)",
+        )
+        .unwrap();
+        let mut session = EditSession::new(w);
+        let before = session.world().clone();
+        let mut selected = Some("jugador".to_string());
+        let mut status = String::new();
+        delete_entity(&mut session, &mut selected, &mut status, "jugador");
+        assert_eq!(*session.world(), before);
+        assert!(selected.is_some());
+        assert_eq!(
+            status,
+            "La cámara principal usa jugador. Cambia esa cámara antes de borrarlo"
+        );
+        delete_entity(&mut session, &mut selected, &mut status, "otro");
+        assert_eq!(session.world().entities.len(), 1);
+    }
 
     #[test]
     fn entity_list_label_shows_element() {

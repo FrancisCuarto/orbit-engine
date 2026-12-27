@@ -983,6 +983,24 @@ impl StudioState {
         let patch = format!("scene {} mode={next}", world.config.name);
         match self.session.apply(&patch) {
             Ok(_) => self.camera = Camera::for_mode(self.session.world().config.mode),
+            // Every camera is checked again with the new mode, and the error names the first.
+            Err(err) => {
+                self.scene_status = match err.strip_prefix("cam '").and_then(|e| e.split_once('\'')) {
+                    Some((cam, _)) => tf!(
+                        "Cannot switch between 2D and 3D: the camera {cam} has settings that only work here. Delete it, or create it again afterwards",
+                        "No se puede cambiar entre 2D y 3D: la cámara {cam} tiene ajustes que solo valen aquí. Bórrala o créala de nuevo después"
+                    ),
+                    None => err,
+                }
+            }
+        }
+    }
+
+    /// Moves the editing view to where the camera `id` sees the scene from.
+    fn look_from(&mut self, id: &str) {
+        let [w, h] = self.desired_viewport_px;
+        match motor_render::camera_of(self.session.world(), id, w as f32 / h.max(1) as f32) {
+            Ok(view) => self.camera = view,
             Err(err) => self.scene_status = err,
         }
     }
@@ -1050,8 +1068,10 @@ impl StudioState {
                             pressed: &self.pressed,
                             saved: &self.saved_slots,
                             listen: &listen,
+                            view: &self.camera,
                         };
                         let mut project_action = None;
+                        let mut look_from = None;
                         if let Some(element) = crate::scene_panel::ui(
                             ui,
                             &mut self.session,
@@ -1059,9 +1079,13 @@ impl StudioState {
                             &mut self.scene_status,
                             &env,
                             &mut project_action,
+                            &mut look_from,
                         ) {
                             self.elements_tab.selected = Some(element);
                             self.tab = Tab::Elementos;
+                        }
+                        if let Some(id) = look_from {
+                            self.look_from(&id);
                         }
                         match project_action {
                             Some(ProjectAction::Open(path)) => self.leave_scene(Next::Scene(path)),
@@ -2359,6 +2383,48 @@ mod tests {
     }
 
     #[test]
+    fn use_current_view_moves_a_fixed_camera() {
+        crate::i18n::set_lang(Lang::Es);
+        let (mut state, before) = camera_scene("cam-current", "");
+        let world = state.session.world().clone();
+        let ctx = egui::Context::default();
+        ctx.memory_mut(|m| m.set_everything_is_visible(true));
+        click(&mut state, &ctx, "Usar la vista actual");
+        let now = state.session.world();
+        assert_eq!(now.cams[0], world.cams[0]);
+        assert_eq!(now.cams.len(), 2);
+        let seen = motor_render::camera_of(now, "b", 1.0).unwrap();
+        assert!(seen.eye.distance(before.eye) < 1e-3, "{seen:?}");
+        assert!(seen.target.distance(before.target) < 1e-3, "{seen:?}");
+        assert!(state.session.undo());
+        assert_eq!(*state.session.world(), world);
+    }
+
+    #[test]
+    fn look_from_a_camera_moves_only_the_editing_view() {
+        let (mut state, _) = camera_scene("cam-look", "");
+        let world = state.session.world().clone();
+        state.look_from("b");
+        assert_eq!(state.camera.eye, Vec3::new(0.0, 3.0, 9.0));
+        assert_eq!(*state.session.world(), world);
+        assert!(!state.session.is_dirty());
+    }
+
+    #[test]
+    fn changing_2d_3d_with_cameras_explains_why() {
+        crate::i18n::set_lang(Lang::Es);
+        let (mut state, before) = camera_scene("cam-toggle", "");
+        state.toggle_mode();
+        assert_eq!(state.session.world().config.mode, SceneMode::D3);
+        assert_eq!(state.camera, before);
+        assert_eq!(
+            state.scene_status,
+            "No se puede cambiar entre 2D y 3D: la cámara a tiene ajustes que solo valen aquí. \
+             Bórrala o créala de nuevo después"
+        );
+    }
+
+    #[test]
     fn play_3d_without_cameras_keeps_the_editing_view() {
         let dir = scene_dir("nocam3d");
         let a = dir.join("a.dsl");
@@ -3081,42 +3147,54 @@ mod tests {
                 Some(tab) => state.tab = tab,
                 None => state.projects_screen = Some(ProjectsScreen::new(&state.projects)),
             }
-            let input = egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::vec2(1600.0, 4000.0),
-                )),
-                ..Default::default()
-            };
-            let mut found = Vec::new();
-            // The first frame only measures.
-            for _ in 0..2 {
-                let frame = ctx.run(input.clone(), |ctx| {
-                    state.build_ui(ctx, egui::TextureId::default())
-                });
-                found.clear();
-                frame
-                    .shapes
-                    .iter()
-                    .for_each(|s| texts(&s.shape, &mut found));
-            }
-            assert!(found.len() > 10, "{tab:?}: {found:?}");
-            for text in found {
-                ctx.fonts(|f| {
-                    let font = egui::FontId::proportional(14.0);
-                    assert!(
-                        f.has_glyphs(&font, &text),
-                        "{tab:?}: missing glyph in {text:?}"
-                    );
-                });
-                // The language menu names each language in itself.
+            assert_english(&mut state, &ctx, &format!("{tab:?}"));
+        }
+
+        // What only 3D scenes show.
+        let (mut state, _) = camera_scene("english-3d", "");
+        let ctx = egui::Context::default();
+        theme::apply(&ctx);
+        ctx.memory_mut(|m| m.set_everything_is_visible(true));
+        assert_english(&mut state, &ctx, "3D cameras");
+    }
+
+    /// Draws Studio and checks that every text on screen can be drawn and is not in Spanish.
+    fn assert_english(state: &mut StudioState, ctx: &egui::Context, tab: &str) {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1600.0, 4000.0),
+            )),
+            ..Default::default()
+        };
+        let mut found = Vec::new();
+        // The first frame only measures.
+        for _ in 0..2 {
+            let frame = ctx.run(input.clone(), |ctx| {
+                state.build_ui(ctx, egui::TextureId::default())
+            });
+            found.clear();
+            frame
+                .shapes
+                .iter()
+                .for_each(|s| texts(&s.shape, &mut found));
+        }
+        assert!(found.len() > 10, "{tab}: {found:?}");
+        for text in found {
+            ctx.fonts(|f| {
+                let font = egui::FontId::proportional(14.0);
                 assert!(
-                    text == "Español" || !looks_spanish(&text),
-                    "{tab:?}: {text:?}"
+                    f.has_glyphs(&font, &text),
+                    "{tab}: missing glyph in {text:?}"
                 );
-                if std::env::var_os("SHOW_TEXTS").is_some() {
-                    println!("{text}");
-                }
+            });
+            // The language menu names each language in itself.
+            assert!(
+                text == "Español" || !looks_spanish(&text),
+                "{tab}: {text:?}"
+            );
+            if std::env::var_os("SHOW_TEXTS").is_some() {
+                println!("{text}");
             }
         }
     }
