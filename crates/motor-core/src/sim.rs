@@ -1,8 +1,10 @@
 use glam::Vec3;
 use std::collections::BTreeSet;
 
+use crate::camera::cam_back;
+use crate::dsl::strip_func;
 use crate::logic::validate_var_name;
-use crate::types::{Entity, GameStatus, InputState, SceneMode, SimEvent, World};
+use crate::types::{Entity, GameStatus, InputState, SceneMode, Sfx, SimEvent, World};
 
 const GRAVITY: f32 = -9.81;
 pub(crate) const OUT_OF_BOUNDS_Y: f32 = -50.0;
@@ -11,6 +13,8 @@ pub(crate) const OUT_OF_BOUNDS_Y: f32 = -50.0;
 const BROADPHASE_MARGIN: f32 = 0.25;
 /// Vertical tolerance for "standing on" a moving platform.
 const RIDE_EPSILON: f32 = 0.05;
+/// How fast (units/s) a body must be falling for its landing to be heard.
+const LAND_SPEED: f32 = 2.0;
 
 /// Computes the AABB overlap extents `(ox, oy, oz)` between two entities, if overlapping.
 pub(crate) fn aabb_overlap(a: &Entity, b: &Entity, is_2d: bool) -> Option<Vec3> {
@@ -58,6 +62,15 @@ pub(crate) fn broadphase_pairs(entities: &[Entity], margin: f32) -> Vec<(usize, 
 
 pub(crate) fn is_actor(e: &Entity) -> bool {
     e.controller.is_some() || e.physics.is_dynamic
+}
+
+/// The `Sound` event of one of the entity's own sounds, if it has it.
+pub(crate) fn own_sound(e: &Entity, which: fn(&Sfx) -> &Option<String>) -> Option<SimEvent> {
+    let sfx = e.sfx.as_ref()?;
+    Some(SimEvent::Sound {
+        file: which(sfx).clone()?,
+        vol: sfx.vol,
+    })
 }
 
 /// Advances the simulation deterministically by `dt` seconds using `world.input`.
@@ -112,11 +125,15 @@ pub fn step(world: &mut World, dt: f32) {
     apply_controllers(world, dt, is_2d);
 
     // 4. Apply gravity & integrate dynamic bodies
-    for entity in &mut world.entities {
+    let mut falling = Vec::new();
+    for (idx, entity) in world.entities.iter_mut().enumerate() {
         if entity.physics.is_dynamic {
             entity.physics.grounded = false;
             entity.physics.velocity.y += GRAVITY * dt;
             entity.transform.pos += entity.physics.velocity * dt;
+            if entity.physics.velocity.y <= -LAND_SPEED {
+                falling.push(idx);
+            }
         }
     }
 
@@ -172,6 +189,12 @@ pub fn step(world: &mut World, dt: f32) {
     for (i, j) in contacts {
         resolve_pair(world, i, j, is_2d);
     }
+    for idx in falling {
+        let entity = &world.entities[idx];
+        if entity.physics.grounded {
+            world.events.extend(own_sound(entity, |s| &s.land));
+        }
+    }
 
     // 7. Check out-of-bounds
     for entity in &world.entities {
@@ -220,19 +243,28 @@ fn carry_riders(world: &mut World, deltas: &[Vec3], is_2d: bool) {
 fn apply_controllers(world: &mut World, dt: f32, is_2d: bool) {
     let held = |a: &str| world.input.is_held(a);
     let axis = |neg: &str, pos: &str| (held(pos) as i8 - held(neg) as i8) as f32;
-    let dir = Vec3::new(
+    let keys = Vec3::new(
         axis("left", "right"),
         0.0,
         if is_2d { 0.0 } else { axis("fwd", "back") },
     );
+    // In 3D the player moves in the directions seen by the camera.
+    let dir = match cam_back(world) {
+        Some(back) => Vec3::new(
+            keys.x * back.y + keys.z * back.x,
+            0.0,
+            keys.z * back.y - keys.x * back.x,
+        ),
+        None => keys,
+    };
     let jump = held("jump");
 
     for entity in &mut world.entities {
         let Some(ctrl) = entity.controller else {
             continue;
         };
-        if dir.x != 0.0 {
-            entity.facing_left = dir.x < 0.0;
+        if keys.x != 0.0 {
+            entity.facing_left = keys.x < 0.0;
         }
         if entity.physics.is_dynamic {
             entity.physics.velocity.x = dir.x * ctrl.speed;
@@ -241,6 +273,7 @@ fn apply_controllers(world: &mut World, dt: f32, is_2d: bool) {
             }
             if jump && entity.physics.grounded {
                 entity.physics.velocity.y = ctrl.jump_speed;
+                world.events.extend(own_sound(entity, |s| &s.jump));
             }
         } else {
             entity.transform.pos += dir * ctrl.speed * dt;
@@ -352,10 +385,12 @@ pub fn simulate(world: &mut World, ticks: u32, dt: f32) -> Vec<SimEvent> {
 /// where `<keys>` joins input action names with `+`: the built-in ones
 /// (`left|right|fwd|back|jump|attack|interact|pause`) or the scene's own (`input` lines).
 /// `up`, `down` and `act` still mean `fwd`, `back` and `interact`.
+/// `look(90)` turns the camera of the game, if the player can turn it.
 /// Example: `"0-90:right,40:right+jump"`. See [`crate::input::check_script_actions`].
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct InputScript {
-    segments: Vec<(u32, u32, InputState)>,
+    /// First and last tick, what is held and, if the segment turns the camera, to where.
+    segments: Vec<(u32, u32, InputState, Option<i32>)>,
 }
 
 impl InputScript {
@@ -381,7 +416,15 @@ impl InputScript {
                 return Err(format!("empty tick range in '{seg}'"));
             }
             let mut state = InputState::default();
+            let mut look = None;
             for key in keys.split('+').map(str::trim) {
+                if let Some(degrees) = strip_func(key, "look") {
+                    let degrees: i32 = degrees.trim().parse().map_err(|_| {
+                        format!("invalid '{key}' in '{seg}': look needs whole degrees, as look(90)")
+                    })?;
+                    look = Some(degrees.rem_euclid(360));
+                    continue;
+                }
                 let action = match key {
                     "up" => "fwd",
                     "down" => "back",
@@ -393,17 +436,18 @@ impl InputScript {
                 })?;
                 state.press(action);
             }
-            segments.push((from, to, state));
+            segments.push((from, to, state, look));
         }
         Ok(Self { segments })
     }
 
-    /// Union of all segments active at relative tick `t`.
+    /// Union of all segments active at relative tick `t`; the last `look` wins.
     pub fn at(&self, t: u32) -> InputState {
         let mut s = InputState::default();
-        for (from, to, k) in &self.segments {
+        for (from, to, k, look) in &self.segments {
             if (*from..=*to).contains(&t) {
                 s.held.extend(k.held.iter().cloned());
+                s.look = look.unwrap_or(s.look);
             }
         }
         s
@@ -413,7 +457,7 @@ impl InputScript {
     pub fn actions(&self) -> BTreeSet<String> {
         self.segments
             .iter()
-            .flat_map(|(_, _, k)| k.held.iter().cloned())
+            .flat_map(|(_, _, k, _)| k.held.iter().cloned())
             .collect()
     }
 }

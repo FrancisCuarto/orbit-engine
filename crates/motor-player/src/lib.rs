@@ -7,5 +7,6 @@ pub mod play;
 pub mod screen;
 
 pub use controls::{actions_from, read_keyboard_and_mouse, Gamepads, Pressed};
+pub use motor_audio::Audio;
 pub use play::{PlayLoop, FIXED_DT};
 pub use screen::Screen;

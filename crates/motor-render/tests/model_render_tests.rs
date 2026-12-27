@@ -1,9 +1,12 @@
 //! 3D models (`mdl(...)`): fitting to the shape, drawing, and falling back when missing.
 
+mod common;
+
+use common::headless;
 use glam::Vec3;
 use motor_core::{ModelFit, Shape, World};
 use motor_render::models::fit_matrix;
-use motor_render::{Camera, MotorRenderer, RenderError};
+use motor_render::{Camera, MotorRenderer};
 
 fn approx(a: Vec3, b: Vec3) -> bool {
     (a - b).abs().max_element() < 1e-4
@@ -80,17 +83,6 @@ fn none_keeps_size_and_origin_and_spheres_use_their_diameter() {
 }
 
 // ---------------------------------------------------------------------------
-
-fn headless() -> Option<MotorRenderer> {
-    match MotorRenderer::new_headless() {
-        Ok(r) => Some(r),
-        Err(RenderError::NoAdapter) => {
-            eprintln!("Skipping model test: no GPU/software adapter found");
-            None
-        }
-        Err(e) => panic!("Unexpected error creating headless renderer: {e}"),
-    }
-}
 
 fn temp_assets(name: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("orbit-model-{name}-{}", std::process::id()));
@@ -284,4 +276,47 @@ fn models_example_draws_every_model() {
     r.render_offscreen_png(&w, &Camera::for_mode(w.config.mode), 320, 180)
         .unwrap();
     assert!(r.missing_assets().is_empty(), "{:?}", r.missing_assets());
+}
+
+#[test]
+fn model_blinks_while_invulnerable() {
+    let Some(mut r) = headless() else { return };
+    let dir = temp_assets("blink");
+    std::fs::write(dir.join("rojo.glb"), square_glb([1.0, 0.0, 0.0, 1.0], None)).unwrap();
+    r.set_assets_dir(Some(dir));
+    let mut w = motor_core::parse_dsl(
+        "scene s mode=2d bg=#000000\ne a @rect(2,2) at(0,0) col(#00ff00) mdl(rojo.glb) +hp(3)",
+    )
+    .unwrap();
+    // invuln = 0 -> drawn (red).
+    assert!(close(center(&mut r, &w), [255, 0, 0]));
+    // invuln = 4 -> (4 / 4) % 2 == 1 -> blink_hidden == true -> background (black).
+    w.get_entity_mut("a").unwrap().hp.as_mut().unwrap().invuln = 4;
+    assert!(close(center(&mut r, &w), [0, 0, 0]));
+}
+
+#[test]
+fn faro_astral_scenes_render_without_missing_assets() {
+    let Some(mut r) = headless() else { return };
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/faro_astral");
+    let src = motor_core::project::DirSource::open(&dir).expect("examples/faro_astral opens");
+    r.set_assets_dir(Some(dir.join("assets")));
+
+    for scene in ["title", "isla1", "isla2", "isla3"] {
+        let world = motor_core::project::SceneSource::load(&src, scene)
+            .unwrap_or_else(|e| panic!("{scene}: {e}"));
+        let mut cam = Camera::for_mode(world.config.mode);
+        let mut gc = motor_render::GameCamera::default();
+        assert!(
+            gc.update(&world, &mut cam, 16.0 / 10.0, 1.0 / 60.0),
+            "{scene} has an active 3D camera"
+        );
+        let png = r.render_offscreen_png(&world, &cam, 320, 200).unwrap();
+        assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"), "{scene} valid PNG");
+        assert!(
+            r.missing_assets().is_empty(),
+            "{scene} missing assets: {:?}",
+            r.missing_assets()
+        );
+    }
 }

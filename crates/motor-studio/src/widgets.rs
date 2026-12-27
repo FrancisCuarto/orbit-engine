@@ -1,9 +1,12 @@
 //! Inspector widgets shared by the Escena and Elementos tabs.
 
+use std::cell::Cell;
+use std::hash::Hash;
+
 use egui::RichText;
 use glam::{Vec2, Vec3};
-use motor_core::assets::AssetKind;
-use motor_core::{ModelFit, ModelRef, Shape, Sprite};
+use motor_core::assets::{validate_sound_path, AssetKind};
+use motor_core::{ModelFit, ModelRef, Sfx, Shape, Sprite};
 
 use crate::asset_library::{guess_frames, AssetInfo};
 use crate::i18n::t;
@@ -213,6 +216,148 @@ pub fn model_editor(
     (change, result)
 }
 
+/// What the ▶ buttons need: the file being heard, and the one just asked for.
+pub struct Listen<'a> {
+    pub playing: Option<&'a str>,
+    pub asked: &'a Cell<Option<(String, f32)>>,
+}
+
+/// ▶ (or ⏸ while it plays) for one sound.
+pub fn listen_button(ui: &mut egui::Ui, file: &str, vol: f32, listen: &Listen) {
+    let playing = listen.playing == Some(file);
+    let (icon, hint) = if playing {
+        ("⏸", t("Stop", "Parar"))
+    } else {
+        ("▶", t("Listen", "Escuchar"))
+    };
+    if ui.small_button(icon).on_hover_text(hint).clicked() {
+        listen.asked.set(Some((file.to_string(), vol)));
+    }
+}
+
+/// A list with "(ninguno)" and the sounds in `assets/`, and its ▶, which works while the list is
+/// not `enabled`. `Some` when another one was picked.
+pub fn sound_picker(
+    ui: &mut egui::Ui,
+    enabled: bool,
+    salt: impl Hash,
+    current: Option<&str>,
+    vol: f32,
+    files: &[AssetInfo],
+    listen: &Listen,
+) -> Option<Option<String>> {
+    let mut picked = None;
+    ui.horizontal(|ui| {
+        let none = t("(none)", "(ninguno)");
+        let list = egui::ComboBox::from_id_salt((salt, "sound_file"))
+            .selected_text(current.unwrap_or(none));
+        ui.add_enabled_ui(enabled, |ui| {
+            list.show_ui(ui, |ui| {
+                if ui.selectable_label(current.is_none(), none).clicked() && current.is_some() {
+                    picked = Some(None);
+                }
+                let mut sounds = files
+                    .iter()
+                    .filter(|f| f.is_valid() && validate_sound_path(&f.file).is_ok())
+                    .peekable();
+                if sounds.peek().is_none() {
+                    ui.weak(t("No sounds in assets/", "No hay sonidos en assets/"));
+                }
+                for f in sounds {
+                    let is_current = current == Some(f.file.as_str());
+                    if ui.selectable_label(is_current, &f.file).clicked() && !is_current {
+                        picked = Some(Some(f.file.clone()));
+                    }
+                }
+            });
+        });
+        if let Some(file) = current {
+            listen_button(ui, file, vol, listen);
+        }
+    });
+    picked
+}
+
+/// Volume as a percentage.
+pub fn volume_slider(ui: &mut egui::Ui, vol: &mut f32) -> Change {
+    let mut percent = (*vol * 100.0).round();
+    let slider = egui::Slider::new(&mut percent, 0.0..=100.0)
+        .integer()
+        .suffix(" %")
+        .text(t("volume", "volumen"));
+    let change = classify(&ui.add(slider));
+    if change != Change::None {
+        *vol = percent / 100.0;
+    }
+    change
+}
+
+/// Which automatic sounds make sense for something with these components.
+#[derive(Clone, Copy)]
+pub struct SfxFor {
+    /// Controlled by the player, with gravity.
+    pub jump: bool,
+    /// With gravity.
+    pub land: bool,
+    /// With health.
+    pub hurt: bool,
+}
+
+/// A "Sounds" row of an inspector grid: the ones it makes by itself, with one volume. Nothing when
+/// none makes sense and it has none.
+pub fn sfx_editor(
+    ui: &mut egui::Ui,
+    salt: &str,
+    current: Option<&Sfx>,
+    shown: SfxFor,
+    files: &[AssetInfo],
+    listen: &Listen,
+) -> (Change, Option<Sfx>) {
+    let mut change = Change::None;
+    let mut sfx = current.cloned().unwrap_or(Sfx {
+        jump: None,
+        land: None,
+        hurt: None,
+        vol: 1.0,
+    });
+    let vol = sfx.vol;
+    let mut rows = vec![
+        (t("When jumping", "Al saltar"), shown.jump, &mut sfx.jump),
+        (
+            t("When landing", "Al caer al suelo"),
+            shown.land,
+            &mut sfx.land,
+        ),
+        (
+            t("When losing health", "Al perder vida"),
+            shown.hurt,
+            &mut sfx.hurt,
+        ),
+    ];
+    rows.retain(|(_, fits, file)| *fits || file.is_some());
+    if rows.is_empty() {
+        return (change, None);
+    }
+    ui.label(t("Sounds", "Sonidos"));
+    ui.vertical(|ui| {
+        for (label, _, file) in rows {
+            ui.weak(label);
+            if let Some(picked) =
+                sound_picker(ui, true, (salt, label), file.as_deref(), vol, files, listen)
+            {
+                *file = picked;
+                change = Change::Apply;
+            }
+        }
+        if current.is_some() && change == Change::None {
+            change = volume_slider(ui, &mut sfx.vol);
+        }
+    });
+    ui.end_row();
+    let any = sfx.jump.is_some() || sfx.land.is_some() || sfx.hurt.is_some();
+    (change, any.then_some(sfx))
+}
+
 /// The four behavior checkboxes. Returns the component that changed (`static`, `dyn`,
 /// `col` or `ctrl_basic`) and its new value.
 pub fn behavior_editor(
@@ -299,4 +444,57 @@ pub fn tag_list_editor(
     });
     ui.data_mut(|d| d.insert_temp(tag_id, new_tag));
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use motor_core::parse_dsl;
+
+    /// The rows of "Sonidos" for entity `h` of `scene`.
+    fn rows(scene: &str) -> Vec<String> {
+        let world = parse_dsl(&format!("scene a mode=2d\n{scene}")).unwrap();
+        let e = world.get_entity("h").unwrap();
+        let shown = SfxFor {
+            jump: e.controller.is_some() && e.physics.is_dynamic,
+            land: e.physics.is_dynamic,
+            hurt: e.hp.is_some(),
+        };
+        let asked = Cell::new(None);
+        let listen = Listen {
+            playing: None,
+            asked: &asked,
+        };
+        let frame = egui::Context::default().run(Default::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                let (change, sfx) = sfx_editor(ui, "h", e.sfx.as_ref(), shown, &[], &listen);
+                assert_eq!((change, sfx.as_ref()), (Change::None, e.sfx.as_ref()));
+            });
+        });
+        let mut found = Vec::new();
+        for s in frame.shapes {
+            if let egui::Shape::Text(text) = s.shape {
+                found.push(text.galley.text().to_string());
+            }
+        }
+        found.retain(|t| t.starts_with("Al ") || t == "Sonidos" || t == "volumen");
+        found
+    }
+
+    #[test]
+    fn sfx_editor_shows_what_fits() {
+        assert_eq!(rows("e h @rect(1,1) at(0,0) +static +col"), [""; 0]);
+        assert_eq!(
+            rows("e h @rect(1,1) at(0,0) +dyn +col"),
+            ["Sonidos", "Al caer al suelo"]
+        );
+        assert_eq!(
+            rows("e h @rect(1,1) at(0,0) +dyn +col +ctrl_basic +hp(3)"),
+            ["Sonidos", "Al saltar", "Al caer al suelo", "Al perder vida"]
+        );
+        assert_eq!(
+            rows("e h @rect(1,1) at(0,0) sfx(hurt=a.wav) +static"),
+            ["Sonidos", "Al perder vida", "volumen"]
+        );
+    }
 }

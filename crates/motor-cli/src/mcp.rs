@@ -142,7 +142,9 @@ impl McpServer {
     fn tool_simulate(&mut self, args: &Value) -> Result<String, String> {
         let folder = self.folder.as_ref().map(|f| f as &dyn SceneSource);
         let scene = self.scene_path.as_deref().and_then(scene_name_for);
-        motor_tools::simulate(&self.world, args, folder, scene.as_deref()).map(|report| report.text)
+        let report = motor_tools::simulate(&self.world, args, folder, scene.as_deref())?;
+        let assets = assets_dir(self.scene_path.as_deref());
+        Ok(report.text + &motor_tools::missing_sounds_note(&self.world, Some(&assets)))
     }
 
     fn tool_get_entity(&self, args: &Value) -> Result<String, String> {

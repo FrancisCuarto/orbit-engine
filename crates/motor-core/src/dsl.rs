@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use glam::{Vec2, Vec3};
 
-use crate::assets::{validate_asset_path, validate_model_path};
+use crate::assets::{validate_asset_path, validate_model_path, validate_sound_path};
 use crate::camera::{format_cam, parse_cam_tokens, validate_cams, CamLine};
 use crate::element::{override_tokens, validate_element_name};
 use crate::error::MotorError;
@@ -13,7 +13,7 @@ use crate::logic::{
 };
 use crate::types::{
     BasicController, ElementDef, Entity, Health, Library, ModelFit, ModelRef, Patrol, Rule,
-    SceneConfig, SceneMode, Shape, Sprite, World,
+    SceneConfig, SceneMode, Sfx, Shape, Sound, Sprite, World,
 };
 
 /// Parses an Orbit Engine DSL v0.1 string into a `World`. A `use` line fails: reading the
@@ -246,12 +246,16 @@ fn serialize(world: &World, filter: Option<&str>, view: bool) -> String {
         SceneMode::D2 => "2d",
         SceneMode::D3 => "3d",
     };
-    lines.push(format!(
+    let mut scene = format!(
         "scene {} mode={} bg={}",
         world.config.name,
         mode_str,
         format_hex_color(world.config.bg)
-    ));
+    );
+    if let Some(music) = &world.config.music {
+        scene.push_str(&format!(" music={}", format_sound(music)));
+    }
+    lines.push(scene);
     if let (Some(lib), None) = (&world.library, filter) {
         let mut line = format!("use {}", lib.file);
         if view {
@@ -341,7 +345,8 @@ pub(crate) fn tokenize_line(line: &str) -> Result<Vec<String>, String> {
     Ok(tokens)
 }
 
-/// Updates `SceneConfig` from `scene` command arguments (`<name> [mode=2d|3d] [bg=#rrggbb]`).
+/// Updates `SceneConfig` from `scene` command arguments (`<name> [mode=2d|3d] [bg=#rrggbb]
+/// [music=<file>|none] [vol=V]`).
 pub(crate) fn parse_scene_tokens(
     tokens: &[String],
     config: &mut SceneConfig,
@@ -356,6 +361,7 @@ pub(crate) fn parse_scene_tokens(
         idx = 1;
     }
 
+    let mut vol = None;
     for tok in &tokens[idx..] {
         if let Some(mode_val) = tok.strip_prefix("mode=") {
             config.mode = match mode_val {
@@ -365,9 +371,19 @@ pub(crate) fn parse_scene_tokens(
             };
         } else if let Some(bg_val) = tok.strip_prefix("bg=") {
             config.bg = parse_hex_color(bg_val).map_err(|e| e.to_string())?;
+        } else if let Some(file) = tok.strip_prefix("music=") {
+            config.music = match file {
+                "none" => None,
+                _ => Some(parse_sound(file)?),
+            };
+        } else if let Some(v) = tok.strip_prefix("vol=") {
+            vol = Some(parse_vol(v)?);
         } else {
             return Err(format!("unknown scene option '{tok}'"));
         }
+    }
+    if let Some(vol) = vol {
+        config.music.as_mut().ok_or("vol needs music=<file>")?.vol = vol;
     }
 
     Ok(())
@@ -482,6 +498,7 @@ pub fn format_def(def: &ElementDef) -> String {
     if let Some(model) = &def.model {
         parts.push(format_model(model));
     }
+    parts.extend(def.sfx.as_ref().map(format_sfx));
     for (on, comp) in [
         (def.is_static, "+static"),
         (def.is_dynamic, "+dyn"),
@@ -498,7 +515,7 @@ pub fn format_def(def: &ElementDef) -> String {
 }
 
 /// Applies a look/behavior token shared by `e`, `p` and element copies: `@shape(..)`,
-/// `col(..)`, `img(..)`, `-img`, `+component`/`+tag` and `-component`/`-tag`.
+/// `col(..)`, `img(..)`, `mdl(..)`, `sfx(..)`, `+component`/`+tag` and `-component`/`-tag`.
 /// Returns `Ok(false)` when `tok` is not one of those (the caller handles it).
 pub(crate) fn apply_look_token(e: &mut Entity, tok: &str) -> Result<bool, String> {
     if tok.starts_with('@') {
@@ -513,6 +530,8 @@ pub(crate) fn apply_look_token(e: &mut Entity, tok: &str) -> Result<bool, String
         e.model = Some(parse_model(inner)?);
     } else if tok == "-mdl" {
         e.model = None;
+    } else if let Some(inner) = strip_func(tok, "sfx") {
+        e.sfx = Some(parse_sfx(inner)?);
     } else if let Some(comp) = tok.strip_prefix('+') {
         apply_add_component(comp, e)?;
     } else if let Some(comp) = tok.strip_prefix('-') {
@@ -539,6 +558,7 @@ pub(crate) fn apply_remove_component(e: &mut Entity, comp: &str) -> Result<(), S
         "hp" => e.hp = None,
         "img" => e.sprite = None,
         "mdl" => e.model = None,
+        "sfx" => e.sfx = None,
         tag => e.tags.retain(|t| t != tag),
     }
     Ok(())
@@ -603,6 +623,84 @@ pub(crate) fn parse_model(inner: &str) -> Result<ModelRef, String> {
         };
     }
     Ok(model)
+}
+
+/// Parses a volume: a number from 0 to 1.
+pub(crate) fn parse_vol(v: &str) -> Result<f32, String> {
+    parse_f32(v)
+        .ok()
+        .filter(|v| (0.0..=1.0).contains(v))
+        .ok_or_else(|| format!("vol must be a number from 0 to 1, got '{v}'"))
+}
+
+/// Parses the inside of `sound(<file> [vol=V])`.
+pub(crate) fn parse_sound(inner: &str) -> Result<Sound, String> {
+    let mut parts = inner.split_whitespace();
+    let file = parts.next().unwrap_or("");
+    validate_sound_path(file)?;
+    let vol = match (parts.next(), parts.next()) {
+        (None, _) => 1.0,
+        (Some(v), None) if v.starts_with("vol=") => parse_vol(&v["vol=".len()..])?,
+        _ => return Err("sound(...) needs '<file> [vol=<0..1>]'".to_string()),
+    };
+    Ok(Sound {
+        file: file.to_string(),
+        vol,
+    })
+}
+
+/// Formats a sound as written after `music=` and inside `sound(...)`: `a.ogg` or `a.ogg vol=0.5`.
+pub fn format_sound(s: &Sound) -> String {
+    match fmt_f32(s.vol).as_str() {
+        "1" => s.file.clone(),
+        vol => format!("{} vol={vol}", s.file),
+    }
+}
+
+/// Parses the inside of `sfx([jump=<file>] [land=<file>] [hurt=<file>] [vol=V])`.
+pub(crate) fn parse_sfx(inner: &str) -> Result<Sfx, String> {
+    const USAGE: &str =
+        "sfx(...) needs jump=<file>, land=<file> or hurt=<file> (once each), and may add vol=<0..1>";
+    let mut sfx = Sfx {
+        jump: None,
+        land: None,
+        hurt: None,
+        vol: 1.0,
+    };
+    for part in inner.split_whitespace() {
+        let (key, value) = part.split_once('=').ok_or(USAGE)?;
+        let slot = match key {
+            "vol" => {
+                sfx.vol = parse_vol(value)?;
+                continue;
+            }
+            "jump" => &mut sfx.jump,
+            "land" => &mut sfx.land,
+            "hurt" => &mut sfx.hurt,
+            _ => return Err(USAGE.to_string()),
+        };
+        validate_sound_path(value)?;
+        if slot.replace(value.to_string()).is_some() {
+            return Err(USAGE.to_string());
+        }
+    }
+    if sfx.jump.is_none() && sfx.land.is_none() && sfx.hurt.is_none() {
+        return Err(USAGE.to_string());
+    }
+    Ok(sfx)
+}
+
+/// Formats an entity's sounds as their DSL token: `sfx(jump=a.wav hurt=b.wav vol=0.8)`.
+pub fn format_sfx(s: &Sfx) -> String {
+    let mut parts: Vec<String> = [("jump", &s.jump), ("land", &s.land), ("hurt", &s.hurt)]
+        .into_iter()
+        .filter_map(|(key, file)| Some(format!("{key}={}", file.as_ref()?)))
+        .collect();
+    let vol = fmt_f32(s.vol);
+    if vol != "1" {
+        parts.push(format!("vol={vol}"));
+    }
+    format!("sfx({})", parts.join(" "))
 }
 
 /// Formats a model as its DSL token: `mdl(a.glb)` or `mdl(a.glb fit=stretch)`.
@@ -904,6 +1002,7 @@ pub(crate) fn format_entity(entity: &Entity, world: &World) -> String {
     if let Some(model) = &entity.model {
         parts.push(format_model(model));
     }
+    parts.extend(entity.sfx.as_ref().map(format_sfx));
 
     if entity.physics.is_static {
         parts.push("+static".to_string());

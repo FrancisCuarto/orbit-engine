@@ -338,8 +338,11 @@ impl MotorRenderer {
 
     /// Creates a headless `MotorRenderer` targeting `Rgba8UnormSrgb`, trying hardware and software fallback adapters.
     pub fn new_headless() -> Result<Self, RenderError> {
-        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+        Self::new_headless_on(&wgpu::Instance::new(&wgpu::InstanceDescriptor::default()))
+    }
 
+    /// Like [`Self::new_headless`], on an instance that is already open.
+    pub fn new_headless_on(instance: &wgpu::Instance) -> Result<Self, RenderError> {
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
             compatible_surface: None,
@@ -484,6 +487,9 @@ impl MotorRenderer {
             } else {
                 0.0
             };
+            if entity.hp.is_some_and(|h| blink_hidden(h.invuln)) {
+                continue;
+            }
             if modeled[i] {
                 let file = &entity.model.as_ref().expect("modeled").file;
                 let model = self.models.get(file).expect("model loaded");
@@ -517,9 +523,6 @@ impl MotorRenderer {
                 (None, Shape::Rect { size }) => Vec3::new(size.x, size.y, 1.0),
                 (None, Shape::Circle { radius }) => Vec3::new(radius, radius, 1.0),
             };
-            if entity.hp.is_some_and(|h| blink_hidden(h.invuln)) {
-                continue;
-            }
             let mut pos = t.pos;
             if let (Some(s), SceneMode::D2) = (sprite, world.config.mode) {
                 pos += parallax_offset(camera.pan, s.parallax).extend(0.0);
