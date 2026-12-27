@@ -122,8 +122,8 @@ ui otra button(Otra vez) screen=lost -> restart
 - `press_button` ejecuta las acciones con el mismo código que las reglas y atiende enseguida `save`, `load` y
   `goto`. En una partida acabada `goto` sí funciona desde un botón ("Volver al menú"), aunque desde una
   regla se siga ignorando.
-- Una vida de 0 no pasa a la escena que abre un botón con la partida acabada: se empieza con la de esa escena.
-- Entrar en un menú (escena sin jugador y con botones) no autoguarda: Continuar vuelve al último nivel, no al menú.
+- Una vida de 0 no pasa a la escena que abre un botón: se empieza con la de esa escena.
+- Entrar en un menú (escena sin jugador y con botones en la pantalla del juego) no autoguarda: Continuar vuelve al último nivel, no al menú.
 - **`restart`** vuelve al mundo con el que empezó la partida, sin conservar nada (`goto` conserva lo de `keep`).
   La simulación emite `Restarted` y quien lleva la partida repone ese mundo: funciona en una escena sin guardar.
 - **`quit`** emite `Quit`: el juego exportado se cierra, Studio hace Reset y `simulate` se detiene.
