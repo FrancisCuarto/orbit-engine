@@ -128,6 +128,9 @@ pub(crate) fn parse_cam_tokens(tokens: &[String]) -> Result<CamLine, String> {
             }
             f.deadzone = dz;
             follow_only = Some("deadzone");
+        } else if tok == "orbit" {
+            f.orbit = true;
+            follow_only = Some("orbit");
         } else if let Some(v) = tok.strip_prefix("fov=") {
             fov = parse_range_f32("fov", v, 10.0, 120.0)?;
         } else if let Some(v) = tok.strip_prefix("zoom=") {
@@ -236,6 +239,9 @@ pub fn format_cam(cam: &Cam) -> String {
     if !near(cam.zoom, Cam::DEFAULT_ZOOM) {
         parts.push(format!("zoom={}", fmt_f32(cam.zoom)));
     }
+    if matches!(&cam.aim, CamAim::Follow(f) if f.orbit) {
+        parts.push("orbit".to_string());
+    }
     parts.join(" ")
 }
 
@@ -259,6 +265,9 @@ pub fn validate_cams(world: &World) -> Result<(), String> {
                     }
                     if f.pitch != CamFollow::DEFAULT_PITCH {
                         return fail("pitch is for 3d scenes");
+                    }
+                    if f.orbit {
+                        return fail("orbit is for 3d scenes");
                     }
                 } else {
                     if f.bounds.is_some() {
@@ -336,4 +345,40 @@ pub fn active_cam(world: &World) -> Option<&Cam> {
 /// True for a zero `dir` too. Only `at` cameras use it: `follow` ones have their yaw.
 pub fn cam_is_vertical(dir: Vec3) -> bool {
     Vec2::new(dir.x, dir.z).length() <= 0.05 * dir.length()
+}
+
+/// `(sin, cos)` of whole degrees, the same on every system: exact on quarter turns and rounded
+/// from `f64` elsewhere.
+fn sin_cos_deg(deg: i32) -> (f32, f32) {
+    match deg.rem_euclid(360) {
+        0 => (0.0, 1.0),
+        90 => (1.0, 0.0),
+        180 => (0.0, -1.0),
+        270 => (-1.0, 0.0),
+        d => {
+            let (sin, cos) = f64::from(d).to_radians().sin_cos();
+            (sin as f32, cos as f32)
+        }
+    }
+}
+
+/// Unit `(x, z)` from what the active camera looks at towards the camera: what the player sees as
+/// "back". `None` in 2D, without cameras, and for a fixed camera that looks straight down or lost
+/// the entity it looks at.
+pub fn cam_back(world: &World) -> Option<Vec2> {
+    if world.config.mode != SceneMode::D3 {
+        return None;
+    }
+    match &active_cam(world)?.aim {
+        // It keeps its heading even when the entity it follows is gone.
+        CamAim::Follow(f) => Some(sin_cos_deg(f.turned(world.input.look)).into()),
+        CamAim::Fixed { at, look } => {
+            let target = match look {
+                CamLook::Point(p) => *p,
+                CamLook::Entity(id) => world.get_entity(id)?.transform.pos,
+            };
+            let dir = *at - target;
+            (!cam_is_vertical(dir)).then(|| Vec2::new(dir.x, dir.z).normalize())
+        }
+    }
 }

@@ -1,4 +1,4 @@
-//! Drops from images and models the texts other programs leave in them: some store the path of
+//! Drops from images, models and sounds the texts other programs leave in them: some store the path of
 //! the original file, with the person's name in it. What cannot be read is left as it is.
 
 use serde_json::Value;
@@ -13,6 +13,8 @@ pub fn clean(name: &str, bytes: Vec<u8>) -> Vec<u8> {
     {
         Some("png") => png(&bytes),
         Some("glb") => glb(&bytes),
+        // Sounds are played by what they are, not by their name.
+        Some("wav" | "ogg") => wav(&bytes),
         _ => None,
     };
     cleaned.unwrap_or(bytes)
@@ -40,6 +42,43 @@ fn png(bytes: &[u8]) -> Option<Vec<u8>> {
         }
         rest = next;
     }
+    Some(out)
+}
+
+/// A WAV with only its format and its samples.
+fn wav(bytes: &[u8]) -> Option<Vec<u8>> {
+    if bytes.get(..4)? != b"RIFF" || bytes.get(8..12)? != b"WAVE" {
+        return None;
+    }
+    let mut out = bytes[..12].to_vec();
+    let mut rest = &bytes[12..];
+    loop {
+        let size = u32::from_le_bytes(rest.get(4..8)?.try_into().ok()?) as usize;
+        if &rest[..4] == b"data" && rest.len() - 8 < size {
+            // A recording that was cut off: its whole frames are played.
+            let frame = u16::from_le_bytes(out.get(32..34)?.try_into().ok()?) as usize;
+            let kept = rest.len() - 8;
+            let kept = kept - kept.checked_rem(frame)?;
+            out.extend_from_slice(b"data");
+            out.extend_from_slice(&(kept as u32).to_le_bytes());
+            out.extend_from_slice(&rest[8..8 + kept]);
+            out.resize(out.len().next_multiple_of(2), 0);
+            break;
+        }
+        let (chunk, next) = rest.split_at_checked(size.checked_add(8)?)?;
+        let kind = &chunk[..4];
+        if matches!(kind, b"fmt " | b"data") {
+            out.extend_from_slice(chunk);
+            // Chunks have an even length.
+            out.resize(out.len().next_multiple_of(2), 0);
+        }
+        if kind == b"data" {
+            break;
+        }
+        rest = next.get(size % 2..)?;
+    }
+    let size = u32::try_from(out.len() - 8).ok()?;
+    out[4..8].copy_from_slice(&size.to_le_bytes());
     Some(out)
 }
 
@@ -165,6 +204,49 @@ mod tests {
         assert_eq!(picture.get_pixel(0, 0).0, [9, 8, 7, 255]);
     }
 
+    fn riff(chunks: &[(&[u8; 4], &[u8])]) -> Vec<u8> {
+        let mut body = b"WAVE".to_vec();
+        for (kind, data) in chunks {
+            body.extend(*kind);
+            body.extend((data.len() as u32).to_le_bytes());
+            body.extend(*data);
+            body.resize(body.len().next_multiple_of(2), 0);
+        }
+        let mut file = b"RIFF".to_vec();
+        file.extend((body.len() as u32).to_le_bytes());
+        file.extend(body);
+        file
+    }
+
+    #[test]
+    fn wav_without_other_chunks() {
+        let fmt: &[u8] = b"\x01\0\x01\0\x22\x56\0\0\x22\x56\0\0\x01\0\x08\0";
+        let samples: &[u8] = &[1, 2, 3, 4, 5];
+        let dirty = riff(&[
+            (b"bext", SECRET),
+            (b"fmt ", fmt),
+            (b"LIST", SECRET),
+            (b"data", samples),
+            (b"iXML", SECRET),
+        ]);
+        assert!(has_secret(&dirty));
+        let only = riff(&[(b"fmt ", fmt), (b"data", samples)]);
+        assert_eq!(clean("a.WAV", dirty.clone()), only);
+        // The engine plays it whatever its name says.
+        assert_eq!(clean("a.ogg", dirty), only);
+    }
+
+    #[test]
+    fn a_wav_that_was_cut_off_keeps_its_whole_samples() {
+        // 16 bits, one channel: frames of 2 bytes.
+        let fmt: &[u8] = b"\x01\0\x01\0\x22\x56\0\0\x44\xac\0\0\x02\0\x10\0";
+        let chunks = |samples| riff(&[(b"bext", SECRET), (b"fmt ", fmt), (b"data", samples)]);
+        let mut cut = chunks(&[1, 2, 3, 4, 5, 6, 7, 8]);
+        cut.truncate(cut.len() - 3);
+        let only = riff(&[(b"fmt ", fmt), (b"data", &[1, 2, 3, 4])]);
+        assert_eq!(clean("a.wav", cut), only);
+    }
+
     #[test]
     fn jpeg_loses_exif_and_comments() {
         let mut dirty = vec![0xff, 0xd8, 0xff, 0xe0, 0, 4, 1, 2];
@@ -220,9 +302,11 @@ mod tests {
 
     #[test]
     fn what_cannot_be_read_is_left_alone() {
-        for name in ["a.png", "a.glb", "a.ogg"] {
+        for name in ["a.png", "a.glb", "a.ogg", "a.wav"] {
             assert_eq!(clean(name, b"broken".to_vec()), b"broken");
         }
+        let cut = riff(&[(b"LIST", SECRET), (b"fmt ", &[1; 16])]);
+        assert_eq!(clean("a.wav", cut.clone()), cut, "without samples");
         assert_eq!(png(b"\x89PNG\r\n\x1a\n\xff\xff\xff\xff"), None);
     }
 }

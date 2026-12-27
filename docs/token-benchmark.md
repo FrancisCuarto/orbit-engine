@@ -65,3 +65,16 @@ Measured when `cam` lines were added (same ~4 bytes/token estimate):
 A default follow camera is `cam a follow=h` (**14 bytes**, ~4 tokens); a typical 3D
 third-person camera (`cam principal follow=jugador dist=9 pitch=-25`) is **43 bytes** (~11
 tokens). `inspect_world_summary` only adds ` cams:...` when the scene declares cameras.
+
+## 6. Sounds (`music`, `sound(...)`, `sfx(...)`)
+
+Measured when sounds were added (same ~4 bytes/token estimate):
+
+| What | Before | After |
+| --- | ---: | ---: |
+| Scene without sounds | unchanged | unchanged (byte for byte) |
+| `apply_patch` tool description (sent every turn, cached) | 2,897 B (~724 tok) | 3,164 B (~791 tok) |
+| `docs/dsl-spec.md` (in the Studio assistant's system prompt, cached) | 30,700 B (~7.7k tok) | 32,532 B (~8.1k tok) |
+
+Scene music is ` music=tema.ogg vol=0.6` on the `scene` line (**23 bytes**, ~6 tokens).
+A hero with the three automatic sounds adds `sfx(jump=a.wav land=b.wav hurt=c.wav)` (**41 bytes**, ~10 tokens).

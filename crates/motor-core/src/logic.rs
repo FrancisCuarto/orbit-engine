@@ -2,7 +2,9 @@
 
 use glam::Vec3;
 
-use crate::dsl::{fmt_f32, parse_f32, parse_pos, strip_func, tokenize_line};
+use crate::dsl::{
+    fmt_f32, format_sound, parse_f32, parse_pos, parse_sound, strip_func, tokenize_line,
+};
 use crate::element::validate_element_name;
 use crate::input::has_action;
 use crate::project::validate_scene_ref;
@@ -280,6 +282,8 @@ fn parse_action(s: &str) -> Result<RuleAction, String> {
                 parse_camera(inner)?
             } else if let Some(inner) = strip_func(s, "shake") {
                 RuleAction::Shake(parse_seconds(inner)?)
+            } else if let Some(inner) = strip_func(s, "sound") {
+                RuleAction::Sound(parse_sound(inner)?)
             } else if let Some(inner) = strip_func(s, "p") {
                 let mut tokens = tokenize_line(inner.trim())?;
                 if tokens.len() < 2 {
@@ -291,7 +295,7 @@ fn parse_action(s: &str) -> Result<RuleAction, String> {
                 RuleAction::Patch { target, tokens }
             } else {
                 return Err(format!(
-                    "unknown rule action '{s}', expected win|lose|respawn|set|add|destroy|spawn|p|hurt|heal|goto|save|load|camera|shake"
+                    "unknown rule action '{s}', expected win|lose|respawn|set|add|destroy|spawn|p|hurt|heal|goto|save|load|camera|shake|sound"
                 ));
             }
         }
@@ -437,6 +441,7 @@ pub fn format_action(a: &RuleAction) -> String {
         RuleAction::Camera { id, seconds } if *seconds <= 0.0 => format!("camera({id})"),
         RuleAction::Camera { id, seconds } => format!("camera({id} {})", fmt_f32(*seconds)),
         RuleAction::Shake(s) => format!("shake({})", fmt_f32(*s)),
+        RuleAction::Sound(s) => format!("sound({})", format_sound(s)),
     }
 }
 

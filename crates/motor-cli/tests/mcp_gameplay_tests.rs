@@ -191,6 +191,27 @@ fn sprites_via_mcp() {
 }
 
 #[test]
+fn simulate_names_missing_sounds() {
+    let dir = std::env::temp_dir().join(format!("aif-mcp-sounds-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("assets")).unwrap();
+    let scene = dir.join("escena.dsl");
+    std::fs::write(&scene, "scene s mode=2d\non start -> sound(nada.ogg)").unwrap();
+    let mut s = Session::start();
+    s.call_text("load_scene", json!({ "path": scene }));
+    let one = s.call_text("simulate", json!({ "ticks": 3 }));
+    assert!(one.ends_with("; missing sounds: nada.ogg"), "{one}");
+    let tries = s.call_text("simulate", json!({ "ticks": 3, "tries": ["", ""] }));
+    assert_eq!(tries.matches("missing sounds").count(), 1, "{tries}");
+    assert!(tries.ends_with("; missing sounds: nada.ogg"), "{tries}");
+
+    let tone = include_bytes!("../../motor-core/tests/data/tone.ogg");
+    std::fs::write(dir.join("assets/nada.ogg"), tone).unwrap();
+    let there = s.call_text("simulate", json!({ "ticks": 3 }));
+    assert!(!there.contains("missing"), "{there}");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
 fn load_scene_tells_about_the_project_and_simulate_follows_goto() {
     let examples = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples");
     let mut s = Session::start();

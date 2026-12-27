@@ -484,6 +484,9 @@ impl MotorRenderer {
             } else {
                 0.0
             };
+            if entity.hp.is_some_and(|h| blink_hidden(h.invuln)) {
+                continue;
+            }
             if modeled[i] {
                 let file = &entity.model.as_ref().expect("modeled").file;
                 let model = self.models.get(file).expect("model loaded");
@@ -517,9 +520,6 @@ impl MotorRenderer {
                 (None, Shape::Rect { size }) => Vec3::new(size.x, size.y, 1.0),
                 (None, Shape::Circle { radius }) => Vec3::new(radius, radius, 1.0),
             };
-            if entity.hp.is_some_and(|h| blink_hidden(h.invuln)) {
-                continue;
-            }
             let mut pos = t.pos;
             if let (Some(s), SceneMode::D2) = (sprite, world.config.mode) {
                 pos += parallax_offset(camera.pan, s.parallax).extend(0.0);

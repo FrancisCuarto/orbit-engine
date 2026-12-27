@@ -2,8 +2,9 @@
 
 use glam::Vec3;
 use motor_core::{
-    fmt_f32, format_def, format_hex_color, format_model, format_shape, format_sprite,
-    validate_element_name, ElementDef, ModelRef, Patrol, RuleEvent, Shape, Sprite, World,
+    fmt_f32, format_cam, format_def, format_hex_color, format_model, format_sfx, format_shape,
+    format_sound, format_sprite, validate_element_name, Cam, ElementDef, ModelRef, Patrol,
+    RuleEvent, Sfx, Shape, Sound, Sprite, World,
 };
 
 use crate::i18n::{t, tf};
@@ -198,6 +199,18 @@ pub fn new_element_name_error(name: &str, world: &World) -> Option<String> {
     None
 }
 
+pub fn sfx_patch(id: &str, sfx: Option<&Sfx>) -> String {
+    match sfx {
+        Some(sfx) => format!("p {id} {}", format_sfx(sfx)),
+        None => format!("p {id} -sfx"),
+    }
+}
+
+pub fn music_patch(music: Option<&Sound>) -> String {
+    let music = music.map_or("none".to_string(), format_sound);
+    format!("scene music={music}")
+}
+
 pub fn delete_patch(id: &str) -> String {
     format!("d {id}")
 }
@@ -230,9 +243,65 @@ pub fn hp_patch(id: &str, hp: Option<u32>) -> String {
     }
 }
 
+/// Creates or replaces a camera.
+pub fn cam_line(cam: &Cam) -> String {
+    format_cam(cam)
+}
+
+pub fn cam_remove(id: &str) -> String {
+    format!("cam {id} none")
+}
+
+/// Writes the cameras again with `id` first: the one the scene starts with.
+pub fn cam_first(world: &World, id: &str) -> String {
+    let (first, rest): (Vec<_>, Vec<_>) = world.cams.iter().partition(|c| c.id == id);
+    let remove = world.cams.iter().map(|c| cam_remove(&c.id));
+    let write = first.into_iter().chain(rest).map(cam_line);
+    remove.chain(write).collect::<Vec<_>>().join("\n")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sfx_patch_roundtrip() {
+        use crate::edit::EditSession;
+        use motor_core::has_overrides;
+        let world =
+            parse_dsl("scene a mode=2d\ndef hero @rect(1,1) sfx(land=b.wav)\ne h :hero at(0,0)\n");
+        let mut session = EditSession::new(world.unwrap());
+        let of = |s: &EditSession| s.world().get_entity("h").unwrap().sfx.clone();
+        let differs = |s: &EditSession| {
+            has_overrides(&s.world().elements[0], s.world().get_entity("h").unwrap())
+        };
+        let from_element = of(&session);
+
+        let mut sfx = Sfx {
+            jump: Some("a.wav".to_string()),
+            land: None,
+            hurt: None,
+            vol: 1.0,
+        };
+        session.apply(&sfx_patch("h", Some(&sfx))).unwrap();
+        assert_eq!(of(&session), Some(sfx.clone()));
+        assert!(differs(&session), "a copy's own sounds");
+        sfx.hurt = Some("c.wav".to_string());
+        sfx.vol = 0.5;
+        session.apply(&sfx_patch("h", Some(&sfx))).unwrap();
+        assert_eq!(of(&session), Some(sfx.clone()));
+
+        assert_eq!(sfx_patch("h", None), "p h -sfx");
+        session.apply(&sfx_patch("h", None)).unwrap();
+        assert_eq!(of(&session), None);
+        assert!(session.undo());
+        assert_eq!(of(&session), Some(sfx));
+
+        // "Igual que el elemento".
+        session.apply(&link_patch("h", "hero")).unwrap();
+        assert_eq!(of(&session), from_element);
+        assert!(!differs(&session));
+    }
     use glam::{Vec2, Vec3};
     use motor_core::{apply_patch, parse_dsl, Patrol, Shape, World};
 

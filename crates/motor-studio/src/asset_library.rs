@@ -1,4 +1,4 @@
-//! The scene's `assets/` folder in Studio: listing, thumbnails, PNG and `.glb` import, and
+//! The scene's `assets/` folder in Studio: listing, thumbnails, import, and
 //! helpers to turn an image or a 3D model into a new element.
 
 use std::collections::HashMap;
@@ -7,15 +7,15 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::{Duration, Instant, SystemTime};
 
 pub use motor_core::assets::AssetInfo;
-use motor_core::assets::{glb_info, list_assets, png_dimensions};
+use motor_core::assets::{glb_info, list_assets, png_dimensions, sound_seconds};
 use motor_core::{ElementDef, ModelRef, SceneMode, Shape, Sprite, World};
 
 use crate::i18n::{t, tf};
 
 const RESCAN_INTERVAL: Duration = Duration::from_secs(1);
 
-/// Makes a file name usable inside `img(...)`/`mdl(...)`: whitespace, parentheses, `\`, `/`
-/// and `:` become `_`, and a `.png`/`.glb` extension in any case becomes lowercase.
+/// Makes a file name usable inside `img(...)`, `mdl(...)` and the sounds: whitespace, parentheses,
+/// `\`, `/` and `:` become `_`, and the extension becomes lowercase.
 pub fn sanitize_file_name(name: &str) -> String {
     let mut clean: String = name
         .chars()
@@ -27,7 +27,7 @@ pub fn sanitize_file_name(name: &str) -> String {
             }
         })
         .collect();
-    for ext in [".png", ".glb"] {
+    for ext in [".png", ".glb", ".ogg", ".wav"] {
         if clean.to_ascii_lowercase().ends_with(ext) {
             clean.truncate(clean.len() - 4);
             clean.push_str(ext);
@@ -36,7 +36,7 @@ pub fn sanitize_file_name(name: &str) -> String {
     clean
 }
 
-/// Copies the PNG image or `.glb` model at `src` into `assets_dir` (created if needed) and
+/// Copies the PNG image, `.glb` model or sound at `src` into `assets_dir` (created if needed) and
 /// returns the stored file name. Identical content under the same name is reused; different
 /// content gets `-2`, `-3`…
 pub fn import_asset(src: &Path, assets_dir: &Path) -> Result<String, String> {
@@ -49,10 +49,14 @@ pub fn import_asset(src: &Path, assets_dir: &Path) -> Result<String, String> {
         (".png", t("image", "imagen"))
     } else if lower.ends_with(".glb") {
         (".glb", t("model", "modelo"))
+    } else if lower.ends_with(".ogg") {
+        (".ogg", t("sound", "sonido"))
+    } else if lower.ends_with(".wav") {
+        (".wav", t("sound", "sonido"))
     } else {
         return Err(tf!(
-            "Only PNG images or .glb 3D models can be imported ({name})",
-            "Solo se pueden importar imágenes PNG o modelos 3D .glb ({name})"
+            "Only PNG images, .glb 3D models or .ogg and .wav sounds can be imported ({name})",
+            "Solo se pueden importar imágenes PNG, modelos 3D .glb o sonidos .ogg y .wav ({name})"
         ));
     };
     let bytes = std::fs::read(src)
@@ -67,6 +71,13 @@ pub fn import_asset(src: &Path, assets_dir: &Path) -> Result<String, String> {
         return Err(tf!(
             "{name} is not a valid 3D model (.glb)",
             "{name} no es un modelo 3D válido (.glb)"
+        ));
+    }
+    let sound = ext == ".ogg" || ext == ".wav";
+    if sound && sound_seconds(std::io::Cursor::new(&bytes)).is_none() {
+        return Err(tf!(
+            "{name} cannot be used: save it as .wav or as .ogg (Vorbis)",
+            "{name} no se puede usar: guárdalo como .wav o como .ogg (Vorbis)"
         ));
     }
     std::fs::create_dir_all(assets_dir).map_err(|e| {
@@ -220,7 +231,7 @@ pub fn open_in_file_manager(dir: &Path) -> std::io::Result<()> {
         .map(|_| ())
 }
 
-/// The PNG and `.glb` files of the scene's `assets/` folder, re-scanned at most once per second, with
+/// The images, models and sounds of the scene's `assets/` folder, re-scanned at most once per second, with
 /// lazily loaded egui thumbnails.
 #[derive(Default)]
 pub struct AssetLibrary {
@@ -259,7 +270,7 @@ impl AssetLibrary {
         self.last_scan = Some(Instant::now());
     }
 
-    /// Every image and model, sorted by path.
+    /// Every image, model and sound, sorted by path.
     pub fn files(&self) -> &[AssetInfo] {
         &self.files
     }
@@ -292,7 +303,7 @@ impl AssetLibrary {
     }
 }
 
-/// Native file dialogs (PNG import, scene open). Runs off the UI thread (except on macOS, which
+/// Native file dialogs (import, scene open). Runs off the UI thread (except on macOS, which
 /// requires the main thread) so the window keeps responding while it is open.
 #[derive(Default)]
 pub struct FilePicker {
@@ -308,15 +319,15 @@ impl FilePicker {
         self.spawn(|| {
             rfd::FileDialog::new()
                 .set_title(t(
-                    "Import images or 3D models",
-                    "Importar imágenes o modelos 3D",
+                    "Import images, 3D models or sounds",
+                    "Importar imágenes, modelos 3D o sonidos",
                 ))
                 .add_filter(
                     t(
-                        "PNG images and 3D models (.glb)",
-                        "Imágenes PNG y modelos 3D (.glb)",
+                        "PNG images, 3D models (.glb) and sounds (.ogg, .wav)",
+                        "Imágenes PNG, modelos 3D (.glb) y sonidos (.ogg, .wav)",
                     ),
-                    &["png", "PNG", "glb", "GLB"],
+                    &["png", "PNG", "glb", "GLB", "ogg", "OGG", "wav", "WAV"],
                 )
                 .pick_files()
                 .unwrap_or_default()
@@ -531,6 +542,43 @@ mod tests {
         );
         let w = World::default();
         assert_eq!(element_name_for_file("sub/Barco.glb", &w), "Barco");
+    }
+
+    #[test]
+    fn imports_sounds() {
+        let dir = temp_dir("sounds");
+        let assets = dir.join("assets");
+        let ogg = include_bytes!("../../motor-core/tests/data/tone.ogg");
+        let mut wav = b"RIFF\0\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0".to_vec();
+        wav.extend(b"\x40\x1f\0\0\x80\x3e\0\0\x02\0\x10\0data\x04\0\0\0\x01\0\x02\0");
+        let import = |name: &str, bytes: &[u8]| {
+            std::fs::write(dir.join(name), bytes).unwrap();
+            import_asset(&dir.join(name), &assets)
+        };
+
+        let name = import("Mi Salto (1).WAV", &wav).unwrap();
+        assert_eq!(name, "Mi_Salto__1_.wav");
+        assert_eq!(import("Mi Salto (1).WAV", &wav).unwrap(), name);
+        *wav.last_mut().unwrap() = 1;
+        let other = import("Mi Salto (1).WAV", &wav).unwrap();
+        assert_eq!(other, "Mi_Salto__1_-2.wav");
+        assert_eq!(import("Tema.OGG", ogg).unwrap(), "Tema.ogg");
+
+        assert_eq!(
+            import("a.mp3", b"x").unwrap_err(),
+            "Solo se pueden importar imágenes PNG, modelos 3D .glb o sonidos .ogg y .wav (a.mp3)"
+        );
+        let mut opus = ogg.to_vec();
+        opus[28..36].copy_from_slice(b"OpusHead");
+        assert_eq!(
+            import("tema.ogg", &opus).unwrap_err(),
+            "tema.ogg no se puede usar: guárdalo como .wav o como .ogg (Vorbis)"
+        );
+        wav[20] = 2; // ADPCM
+        assert_eq!(
+            import("tema.wav", &wav).unwrap_err(),
+            "tema.wav no se puede usar: guárdalo como .wav o como .ogg (Vorbis)"
+        );
     }
 
     #[test]

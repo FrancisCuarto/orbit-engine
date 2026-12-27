@@ -137,6 +137,9 @@ recuerda hasta 100 pasos.
   [Controles](#controles).
 - **⏸ Pausa** lo detiene sin perder dónde estaba.
 - **⏭ Paso** avanza un solo instante. Sirve para mirar un choque en detalle.
+- La música y los sonidos del juego se oyen con **▶ Play** y **▶ Probar juego**. **⏸ Pausa** los
+  detiene y ▶ Play los sigue; **⏭ Paso** no hace ruido. Si tu computadora no tiene sonido, el
+  juego funciona igual, en silencio.
 - **⟲ Reset** devuelve la escena **exactamente a como estaba antes de Play**, con tus
   ediciones incluidas, aunque no las hayas guardado. No borra las partidas guardadas.
 
@@ -147,6 +150,15 @@ se detiene hasta que hagas Reset.
 En un juego **2D**, la cámara **sigue al jugador** mientras juegas: se mueve suave, no
 salta con cada salto y no muestra lo que hay fuera del nivel (a los lados ni debajo del
 suelo más bajo). Reset devuelve la cámara a donde la tenías para editar.
+
+Si la escena tiene **cámaras propias**, Play y **⏭ Paso** muestran el juego desde ellas, en 2D y en
+3D: una puede seguir al jugador y otra quedarse quieta enseñando un lugar. Una regla puede
+**cambiar de cámara** (de golpe o en unos segundos) y **temblar la cámara** (en 3D, solo si la
+escena tiene una). Mientras el juego corre, arrastrar en la vista no las mueve, salvo que la cámara
+deje que el jugador la gire: entonces se gira arrastrando con el **botón derecho**. En 3D el jugador
+camina según lo que ves: adelante es hacia el fondo de la pantalla. Se crean y se ajustan en
+[Cámaras](#cámaras). Hay dos ejemplos en `examples/camaras/`: `escena.dsl` (3D) y
+`lateral.dsl` (2D). Una escena **3D** sin cámaras se ve desde donde la dejaste al editar.
 
 Arriba a la izquierda de la vista aparece el **marcador** del juego: los corazones del
 jugador (si tiene vida) y cada variable con su valor, por ejemplo **Núcleos 1/3** (el `/3`
@@ -182,8 +194,9 @@ borrarla. Todo se puede deshacer con **Ctrl+Z**.
    ganar, perder, volver al inicio, sumar a una variable o ponerla en un valor, borrar algo,
    crear una copia de un elemento, quitar o dar vida, cambiar algo (por ejemplo `-col`
    para que una puerta deje de ser sólida), **ir a otra escena** (mira
-   [Varias escenas](#varias-escenas)), o **guardar la partida** y **cargar la partida** (mira
-   [Guardar y cargar partida](#guardar-y-cargar-partida)).
+   [Varias escenas](#varias-escenas)), **guardar la partida**, **cargar la partida** (mira
+   [Guardar y cargar partida](#guardar-y-cargar-partida)) y **reproducir un sonido** (mira
+   [Sonido y música](#sonido-y-música)).
 4. Pulsa **Guardar regla**.
 
 En las acciones, **eso** es quien provocó la regla (el que toca, el que interactúa, el que se
@@ -238,6 +251,27 @@ botones del ratón y del mando de cada una:
 Los controles se guardan en la escena y todo se puede deshacer con **Ctrl+Z**. Mientras
 escribes en un campo de texto, las teclas no mueven al jugador.
 
+## Cámaras
+
+En **Cámaras**, en el panel de **Escena**, debajo de Controles, eliges desde dónde se ve el juego.
+**➕ Añadir cámara** crea una que sigue al jugador o, si no hay jugador, una quieta que enseña lo
+mismo que la vista en ese momento. Cada cámara dice qué hace ("Sigue a jugador", "Quieta, mirando a
+faro") y la primera dice **al empezar**: con ella empieza la escena. Ábrela para cambiarla:
+
+- **Sigue a** elige a quién sigue. En 3D ajustas la **Distancia**, el **Giro** alrededor, la
+  **Inclinación** (negativa mira hacia abajo) y el **Ángulo**, que es cuánto abarca. En 2D ajustas el
+  **Acercamiento**. En los dos casos, la **Altura** a la que mira y la **Suavidad**: los segundos que
+  tarda en alcanzarlo (0 = pegada).
+- **Quieta** se queda en su **Posición**. En 3D **mira a** un punto o a una entidad, aunque se mueva.
+- **El jugador puede girarla con el botón derecho** (3D) deja mirar alrededor mientras se juega.
+- **Ver desde esta cámara** lleva la vista a donde está. No cambia nada del juego.
+- **Usar la vista actual** pone una cámara quieta donde está la vista: muévela hasta que te guste y
+  púlsalo.
+- **Usar al empezar** la pone la primera y **Borrar** la quita, si ninguna regla la usa.
+
+Para cambiar de una a otra mientras se juega, usa una [regla](#reglas-del-juego): por ejemplo, "Al
+tocar jugador a palanca: cambiar a la cámara faro". Todo se puede deshacer con **Ctrl+Z**.
+
 ## Varias escenas
 
 Un juego puede tener varias escenas: niveles, habitaciones, una pantalla final. Cada una es
@@ -274,10 +308,19 @@ El jugador aparece ahí, y si se cae vuelve ahí.
 Hay un ejemplo de tres escenas en `examples/proyecto/`: un nivel 2D, un nivel 3D visto desde
 arriba al que entras por una puerta, y una pantalla final.
 
+En `examples/sonido/` hay un juego de dos niveles con música y sonidos: ábrelo con
+`cargo run -p motor-studio -- examples/sonido/nivel1.dsl`.
+
 **Nova** (`examples/nova-es/`) es el juego de demostración completo: un plataformas 2D con
 pixel art, pantalla de título, un nivel largo y un final. Ábrelo con
 `cargo run -p motor-studio -- examples/nova-es/inicio.dsl` y pulsa **Probar juego**. Ver
 `examples/nova-es/LEEME.md`.
+
+**Faro Astral** (`examples/faro_astral/`) es el ejemplo en **3D**: un juego corto de islas flotantes con
+modelos, cámaras, música y efectos. Ábrelo con
+`cargo run -p motor-studio -- examples/faro_astral/title.dsl`, o desde los ejemplos de la lista de
+proyectos, y pulsa **▶ Probar juego**. Te mueves con **WASD**, saltas con **Espacio**, usas los
+interruptores con **E** y giras la cámara arrastrando con el botón derecho.
 
 ## Guardar y cargar partida
 
@@ -376,9 +419,9 @@ tener Orbit Engine, ni internet, ni una cuenta.
 El resultado es un `.zip`, por ejemplo `Mi juego-Windows.zip`: envía ese archivo. Si exportas para tu
 propio sistema, al lado queda también el juego descomprimido y puedes pulsar **Probar el juego**.
 
-- **Qué lleva:** todas las escenas de tu juego y solo las imágenes y modelos que usan. **Nunca** lleva
+- **Qué lleva:** todas las escenas de tu juego y solo las imágenes, modelos y sonidos que usan. **Nunca** lleva
   tus claves, tus notas para la IA, tus ideas ni las rutas de tu computadora.
-- **Se juega como en Play:** mismas reglas, mismos controles y mando. **Esc** abre la pausa (continuar,
+- **Se juega como en Play:** mismas reglas, mismos controles y mando, misma música y sonidos. **Esc** abre la pausa (continuar,
   pantalla completa, empezar de nuevo y salir) y **F11** cambia a pantalla completa.
 - **Partidas guardadas:** quedan en la computadora de quien juega. Si exportas una versión nueva del
   mismo juego, con el mismo nombre, las encuentra. Para eso Studio guarda `exportar.orbit` junto a tus
@@ -389,7 +432,7 @@ propio sistema, al lado queda también el juego descomprimido y puedes pulsar **
   inteligente de aplicaciones* activado, no se puede abrir.
 - En Linux el icono se ve en la ventana del juego, pero no en el archivo.
 
-Si falta una imagen o una escena, Studio dice cuál y dónde se usa, y no exporta un juego roto.
+Si falta una imagen, un sonido o una escena, Studio dice cuál y dónde se usa, y no exporta un juego roto.
 
 ## Elementos e imágenes
 
@@ -417,7 +460,7 @@ En la pestaña **Elementos**, abajo a la izquierda está la lista **Archivos (as
 - En Windows, macOS y Linux con X11 también puedes **soltar archivos PNG sobre la
   ventana**. (En Linux con Wayland eso todavía no funciona; usa Importar….)
 
-Solo se aceptan imágenes **PNG**. Si el nombre tiene espacios o símbolos, Studio lo
+Las imágenes tienen que ser **PNG**. Si el nombre tiene espacios o símbolos, Studio lo
 cambia por uno que el motor acepta (`Héroe Final (1).PNG` → `Héroe_Final__1_.png`). Si ya
 hay un archivo con ese nombre y es otra imagen, la nueva se guarda como `nombre-2.png`.
 Importar es lo único que no se deshace con Ctrl+Z: si te equivocas, borra el archivo de la
@@ -524,6 +567,29 @@ apoya o toca la meta.
 
 Si un modelo falta o está roto, la entidad se dibuja con su imagen o su color, como con las
 imágenes. Los `.glb` dentro de `assets/` se suben a git junto con la escena.
+
+## Sonido y música
+
+Los sonidos viven en `assets/`, como las imágenes.
+
+- **Traer sonidos:** **Importar…** acepta archivos `.ogg` (Vorbis) y `.wav`; también puedes soltarlos
+  sobre la ventana, o copiarlos en `assets/` si su nombre no tiene espacios ni paréntesis. Si Studio dice que uno no se puede usar, guárdalo en tu
+  programa de audio como `.wav` o como `.ogg` (Vorbis). Los `.mp3` no se aceptan.
+- **Escuchar:** pulsa **▶** junto a un sonido de la lista **Archivos (assets/)** o de la escena. Para
+  pararlo, pulsa **⏸** ahí o en la barra de abajo. Escuchar no cambia tu escena.
+- **Poner música:** en la pestaña **Escena**, debajo de Controles, está **Música**. Elige un archivo y su
+  volumen. La música se repite mientras estás en esa escena. Si la escena siguiente tiene la misma,
+  sigue sin cortarse; si tiene otra, cambia. *(ninguno)* la quita.
+
+- **Sonidos de una entidad:** en el inspector (de la Escena o de un elemento), **Sonidos** muestra lo
+  que suena solo, sin reglas: **Al saltar** si la controla el jugador y tiene gravedad, **Al caer al suelo** si tiene
+  gravedad y **Al perder vida** si tiene vida. El volumen es el mismo para todos. En una copia es un
+  ajuste propio: **Igual que el elemento** lo quita, junto con los demás de esa copia.
+- **Lo demás, con reglas:** la acción **reproducir un sonido** hace sonar un archivo una vez, con su
+  volumen. Por ejemplo: cuando el héroe toca una moneda, destruir la moneda y reproducir `moneda.wav`.
+
+Para una música larga usa `.ogg`: ocupa mucho menos. Si un sonido falta, el juego sigue en silencio y
+la barra de estado avisa al dar a Play.
 
 ## Asistente de IA
 
