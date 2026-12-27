@@ -162,6 +162,9 @@ cargo run -p motor-studio -- examples/nova/title.dsl
 # Play a two-level game with music and sounds
 cargo run -p motor-studio -- examples/sonido/nivel1.dsl
 
+# See the game cameras: one follows the player in 3D, another shows the lighthouse
+cargo run -p motor-studio -- examples/camaras/escena.dsl
+
 # Run a headless deterministic play-test with scripted inputs (wins at tick ~127)
 cargo run -p motor-cli -- run examples/minigame.dsl --ticks 600 --inputs "0-500:right,60-70:jump"
 
@@ -176,6 +179,9 @@ cargo run -p motor-cli -- run examples/proyecto/proyecto.orbit --ticks 900 --inp
 
 # Play the sound example headless: the events say what would be heard (wins at tick ~182)
 cargo run -p motor-cli -- run examples/sonido/proyecto.orbit --ticks 900 --inputs "0-899:right,45:jump"
+
+# Play-test the cameras example: the plate switches to the lighthouse camera and shakes it
+cargo run -p motor-cli -- run examples/camaras/escena.dsl --ticks 600 --inputs "0-70:right,310-599:right"
 
 # Input actions: the scene's own "turbo" action (Shift / gamepad B) wins twice as fast
 cargo run -p motor-cli -- run examples/controles/escena.dsl --ticks 600 --inputs "0-599:right,5:turbo"

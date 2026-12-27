@@ -195,11 +195,8 @@ impl Game {
                 self.message = Some((text, Instant::now()));
             }
         }
-        if self.camera.mode != self.world.config.mode {
-            self.camera = Camera::for_mode(self.world.config.mode);
-        }
         self.play
-            .follow_player(&self.world, &mut self.camera, aspect, dt);
+            .move_camera(&self.world, &mut self.camera, aspect, dt);
         if self.world.status == GameStatus::Playing {
             self.end = None;
         } else if self.end.is_none() {
@@ -282,7 +279,8 @@ impl Game {
                 let size = ui.available_size();
                 let image = egui::Image::new((view, size)).sense(Sense::click_and_drag());
                 let response = ui.add(image);
-                if self.camera.mode == SceneMode::D3 && self.pause.is_none() {
+                let free = self.camera.mode == SceneMode::D3 && self.world.cams.is_empty();
+                if free && self.pause.is_none() {
                     // As in Studio's Play: drag to turn the camera, wheel to get closer.
                     let drag = response.drag_delta();
                     self.camera.orbit(-drag.x * 0.008, drag.y * 0.008);

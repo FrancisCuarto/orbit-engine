@@ -94,6 +94,7 @@ pub fn ui(ui: &mut egui::Ui) {
             t("Variables hold the game's numbers, such as coins or keys. Create them in “Variables” and use them in the rules.", "Las variables guardan números del juego, como monedas o llaves. Créalas en «Variables» y úsalas en las reglas."),
             t("“Health” in the inspector lets something take damage. Hazards take away 1.", "«Vida» en el inspector hace que algo pueda recibir daño. Los peligros le quitan 1."),
             t("While you play, the bar at the bottom shows the variables and your health.", "Mientras juegas, la barra de abajo muestra las variables y tu vida."),
+            t("If the scene has cameras of its own, Play shows the game from them. A rule can switch camera or shake it.", "Si la escena tiene cámaras propias, Play muestra el juego desde ellas. Una regla puede cambiar de cámara o temblarla."),
         ],
     );
     section(

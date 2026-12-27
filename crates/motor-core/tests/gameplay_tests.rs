@@ -308,3 +308,30 @@ fn patch_can_change_shape() {
 
     assert_eq!(format_shape(&Shape::Sphere { radius: 0.5 }), "@sphere(0.5)");
 }
+
+/// Winning inputs for `examples/camaras/`: the 3D one waits at the plate while the lighthouse is
+/// shown.
+#[test]
+fn camera_examples_are_valid_and_winnable() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/camaras");
+    let play = |file: &str, script: &str| {
+        let text = std::fs::read_to_string(dir.join(file)).unwrap();
+        let mut world = parse_dsl(&text).unwrap();
+        assert_eq!(parse_dsl(&serialize_dsl(&world)).unwrap(), world);
+        let script = InputScript::parse(script).unwrap();
+        let events = simulate_with_inputs(&mut world, 600, 1.0 / 60.0, &script);
+        assert_eq!(world.status, GameStatus::Won, "{file}");
+        events
+    };
+    let events = play("escena.dsl", "0-70:right,310-600:right");
+    let cameras: Vec<&str> = events
+        .iter()
+        .filter_map(|e| match e {
+            SimEvent::CameraChanged { camera, .. } => Some(camera.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(cameras, ["faro", "principal"]);
+    assert!(events.iter().any(|e| matches!(e, SimEvent::Shake { .. })));
+    play("lateral.dsl", "0-600:right");
+}
