@@ -27,7 +27,8 @@ pub fn entity_frame(entity: &Entity, tick: u64, fps: f32, frames: u32) -> u32 {
     if frames >= 3 && !entity.physics.grounded {
         return frames - 1;
     }
-    if entity.physics.velocity.x.abs() < 0.01 {
+    let v = entity.physics.velocity;
+    if v.x.hypot(v.z) < 0.01 {
         return 0;
     }
     if frames >= 3 {
@@ -122,6 +123,10 @@ mod tests {
             .collect();
         assert!(walking.iter().all(|f| (1..=4).contains(f)));
         assert!(walking.contains(&1) && walking.contains(&4));
+        // In 3D it may walk straight away from the camera.
+        let mut away = walker(0.0, true);
+        away.physics.velocity.z = -5.0;
+        assert_ne!(entity_frame(&away, 40, 8.0, 6), 0);
         // Two frames: stand on 0, walk on both; non-walkers loop the whole strip.
         assert_eq!(entity_frame(&walker(0.0, false), 8, 8.0, 2), 0);
         assert_eq!(entity_frame(&walker(5.0, true), 8, 8.0, 2), 1);

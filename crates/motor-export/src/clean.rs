@@ -13,7 +13,8 @@ pub fn clean(name: &str, bytes: Vec<u8>) -> Vec<u8> {
     {
         Some("png") => png(&bytes),
         Some("glb") => glb(&bytes),
-        Some("wav") => wav(&bytes),
+        // Sounds are played by what they are, not by their name.
+        Some("wav" | "ogg") => wav(&bytes),
         _ => None,
     };
     cleaned.unwrap_or(bytes)
@@ -53,6 +54,17 @@ fn wav(bytes: &[u8]) -> Option<Vec<u8>> {
     let mut rest = &bytes[12..];
     loop {
         let size = u32::from_le_bytes(rest.get(4..8)?.try_into().ok()?) as usize;
+        if &rest[..4] == b"data" && rest.len() - 8 < size {
+            // A recording that was cut off: its whole frames are played.
+            let frame = u16::from_le_bytes(out.get(32..34)?.try_into().ok()?) as usize;
+            let kept = rest.len() - 8;
+            let kept = kept - kept.checked_rem(frame)?;
+            out.extend_from_slice(b"data");
+            out.extend_from_slice(&(kept as u32).to_le_bytes());
+            out.extend_from_slice(&rest[8..8 + kept]);
+            out.resize(out.len().next_multiple_of(2), 0);
+            break;
+        }
         let (chunk, next) = rest.split_at_checked(size.checked_add(8)?)?;
         let kind = &chunk[..4];
         if matches!(kind, b"fmt " | b"data") {
@@ -219,7 +231,20 @@ mod tests {
         ]);
         assert!(has_secret(&dirty));
         let only = riff(&[(b"fmt ", fmt), (b"data", samples)]);
-        assert_eq!(clean("a.WAV", dirty), only);
+        assert_eq!(clean("a.WAV", dirty.clone()), only);
+        // The engine plays it whatever its name says.
+        assert_eq!(clean("a.ogg", dirty), only);
+    }
+
+    #[test]
+    fn a_wav_that_was_cut_off_keeps_its_whole_samples() {
+        // 16 bits, one channel: frames of 2 bytes.
+        let fmt: &[u8] = b"\x01\0\x01\0\x22\x56\0\0\x44\xac\0\0\x02\0\x10\0";
+        let chunks = |samples| riff(&[(b"bext", SECRET), (b"fmt ", fmt), (b"data", samples)]);
+        let mut cut = chunks(&[1, 2, 3, 4, 5, 6, 7, 8]);
+        cut.truncate(cut.len() - 3);
+        let only = riff(&[(b"fmt ", fmt), (b"data", &[1, 2, 3, 4])]);
+        assert_eq!(clean("a.wav", cut), only);
     }
 
     #[test]

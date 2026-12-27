@@ -285,3 +285,20 @@ fn models_example_draws_every_model() {
         .unwrap();
     assert!(r.missing_assets().is_empty(), "{:?}", r.missing_assets());
 }
+
+#[test]
+fn model_blinks_while_invulnerable() {
+    let Some(mut r) = headless() else { return };
+    let dir = temp_assets("blink");
+    std::fs::write(dir.join("rojo.glb"), square_glb([1.0, 0.0, 0.0, 1.0], None)).unwrap();
+    r.set_assets_dir(Some(dir));
+    let mut w = motor_core::parse_dsl(
+        "scene s mode=2d bg=#000000\ne a @rect(2,2) at(0,0) col(#00ff00) mdl(rojo.glb) +hp(3)",
+    )
+    .unwrap();
+    // invuln = 0 -> drawn (red).
+    assert!(close(center(&mut r, &w), [255, 0, 0]));
+    // invuln = 4 -> (4 / 4) % 2 == 1 -> blink_hidden == true -> background (black).
+    w.get_entity_mut("a").unwrap().hp.as_mut().unwrap().invuln = 4;
+    assert!(close(center(&mut r, &w), [0, 0, 0]));
+}

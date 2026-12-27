@@ -261,6 +261,15 @@ mod tests {
         play.turn(&world, Vec2::new(0.0, -10.0));
         assert_eq!(play.look.y, -85.0);
 
+        // The next scene starts unturned.
+        world.logic.goto = Some(motor_core::GotoRequest {
+            scene: "b".into(),
+            at: None,
+        });
+        frame(&mut play, &mut world);
+        assert_eq!(world.config.name, "b");
+        assert_eq!(play.look, Vec2::ZERO);
+
         play = PlayLoop::default();
         play.turn(&scene(""), Vec2::new(10.0, 10.0));
         assert_eq!(play.look, Vec2::ZERO, "not an orbit camera");
