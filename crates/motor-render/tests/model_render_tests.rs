@@ -1,9 +1,12 @@
 //! 3D models (`mdl(...)`): fitting to the shape, drawing, and falling back when missing.
 
+mod common;
+
+use common::headless;
 use glam::Vec3;
 use motor_core::{ModelFit, Shape, World};
 use motor_render::models::fit_matrix;
-use motor_render::{Camera, MotorRenderer, RenderError};
+use motor_render::{Camera, MotorRenderer};
 
 fn approx(a: Vec3, b: Vec3) -> bool {
     (a - b).abs().max_element() < 1e-4
@@ -80,17 +83,6 @@ fn none_keeps_size_and_origin_and_spheres_use_their_diameter() {
 }
 
 // ---------------------------------------------------------------------------
-
-fn headless() -> Option<MotorRenderer> {
-    match MotorRenderer::new_headless() {
-        Ok(r) => Some(r),
-        Err(RenderError::NoAdapter) => {
-            eprintln!("Skipping model test: no GPU/software adapter found");
-            None
-        }
-        Err(e) => panic!("Unexpected error creating headless renderer: {e}"),
-    }
-}
 
 fn temp_assets(name: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("orbit-model-{name}-{}", std::process::id()));
