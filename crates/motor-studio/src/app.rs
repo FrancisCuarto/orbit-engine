@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
-use egui::{Key, Modifiers, Sense, Vec2 as EguiVec2};
+use egui::{Key, Modifiers, PointerButton, Sense, Vec2 as EguiVec2};
 use glam::{Vec2, Vec3};
 use motor_core::assets::missing_sounds;
 use motor_core::feedback::{assets_dir, feedback_dir, INTENT_IR_FILE, PIN_FEEDBACK_FILE};
@@ -1488,6 +1488,12 @@ impl StudioState {
                         ),
                     },
                 );
+            }
+
+            if self.playing && response.dragged_by(PointerButton::Secondary) {
+                let drag = response.drag_delta();
+                self.play
+                    .turn(self.session.world(), Vec2::new(drag.x, drag.y));
             }
 
             // The scene's own cameras decide the view while the game runs.

@@ -1,7 +1,7 @@
 use glam::{Vec2, Vec3};
 use motor_core::project::{simulate_game, MemSource};
 use motor_core::{
-    active_cam, apply_patch, format_cam, inspect_world_summary, parse_dsl, serialize_dsl,
+    active_cam, apply_patch, cam_back, format_cam, inspect_world_summary, parse_dsl, serialize_dsl,
     serialize_dsl_filtered, simulate_with_inputs, step, Cam, CamAim, CamFollow, CamLook,
     InputScript, SimEvent,
 };
@@ -441,4 +441,145 @@ on timer(2) -> camera(b), shake(0.5)";
     let e2 = simulate_with_inputs(&mut w2, 300, 1.0 / 60.0, &script);
     assert_eq!(w1, w2);
     assert_eq!(e1, e2);
+}
+
+#[test]
+fn orbit_roundtrip() {
+    let text =
+        "scene s mode=3d bg=#121218\ncam a follow=h dist=9 fov=60 orbit\ne h @box(1,1,1) at(0,0,0)";
+    let world = parse_dsl(text).unwrap();
+    assert_eq!(serialize_dsl(&world), text);
+    let bad = |mode: &str, cam: &str| {
+        parse_dsl(&format!(
+            "scene s mode={mode}\ncam a {cam}\ne h @box(1,1,1) at(0,0,0)"
+        ))
+        .unwrap_err()
+        .to_string()
+    };
+    let e = bad("3d", "at(1,2,3) orbit");
+    assert!(e.contains("'orbit' is only for 'follow' cameras"), "{e}");
+    let e = bad("2d", "follow=h orbit");
+    assert!(e.contains("orbit is for 3d scenes"), "{e}");
+}
+
+#[test]
+fn movement_follows_camera_and_orbit_look() {
+    let run = |cam_line: &str, inputs: &str| -> Vec3 {
+        let mut w = parse_dsl(&format!(
+            "scene s mode=3d\n{cam_line}\ne h @box(1,1,1) at(0,0,0) +ctrl_basic"
+        ))
+        .unwrap();
+        let script = InputScript::parse(inputs).unwrap();
+        simulate_with_inputs(&mut w, 60, 1.0 / 60.0, &script);
+        w.get_entity("h").unwrap().transform.pos
+    };
+
+    // yaw=0: fwd goes -Z, x == 0 exact.
+    let p0 = run("cam a follow=h yaw=0", "0-59:fwd");
+    assert_eq!(p0.x, 0.0);
+    assert!((p0.z - (-5.0)).abs() < 1e-3, "{p0:?}");
+
+    // yaw=90: fwd goes -X, z == 0 exact; right goes -Z.
+    let p90 = run("cam a follow=h yaw=90", "0-59:fwd");
+    assert!((p90.x - (-5.0)).abs() < 1e-3, "{p90:?}");
+    assert_eq!(p90.z, 0.0);
+
+    let r90 = run("cam a follow=h yaw=90", "0-59:right");
+    assert_eq!(r90.x, 0.0);
+    assert!((r90.z - (-5.0)).abs() < 1e-3, "{r90:?}");
+
+    // Fixed camera at (10,6,0) looking at origin: fwd goes -X.
+    let pf = run("cam a at(10,6,0) look(0,0,0)", "0-59:fwd");
+    assert!((pf.x - (-5.0)).abs() < 1e-3, "{pf:?}");
+    assert!(pf.z.abs() < 1e-3, "{pf:?}");
+
+    // Vertical fixed camera uses world axes (-Z).
+    let pv = run("cam a at(0,10,0) look(0,0,0)", "0-59:fwd");
+    assert_eq!(pv.x, 0.0);
+    assert!((pv.z - (-5.0)).abs() < 1e-3, "{pv:?}");
+
+    // Follow camera with pitch=-89 still uses yaw=90 (-X).
+    let pp = run("cam a follow=h yaw=90 pitch=-89", "0-59:fwd");
+    assert!((pp.x - (-5.0)).abs() < 1e-3, "{pp:?}");
+
+    // look(90) turns only `orbit` cameras.
+    let po = run("cam a follow=h orbit", "0-59:fwd+look(90)");
+    assert!((po.x - (-5.0)).abs() < 1e-3, "{po:?}");
+    let pno = run("cam a follow=h", "0-59:fwd+look(90)");
+    assert_eq!(pno.x, 0.0);
+    assert!((pno.z - (-5.0)).abs() < 1e-3, "{pno:?}");
+
+    // Normalization and preservation across overlapping segments.
+    let s = InputScript::parse("0-200:fwd+look(450),100:jump").unwrap();
+    assert_eq!(s.at(100).look, 90);
+    let s2 = InputScript::parse("0-10:look(-90)").unwrap();
+    assert_eq!(s2.at(5).look, 270);
+    assert!(InputScript::parse("0-10:look(x)").is_err());
+    assert!(InputScript::parse("0-10:look(1.5)").is_err());
+}
+
+#[test]
+fn cam_back_is_exact_on_quarter_turns_and_deterministic() {
+    for (yaw, want) in [
+        (0, (0.0, 1.0)),
+        (90, (1.0, 0.0)),
+        (180, (0.0, -1.0)),
+        (270, (-1.0, 0.0)),
+        (-90, (-1.0, 0.0)),
+        (360, (0.0, 1.0)),
+    ] {
+        let w = parse_dsl(&format!(
+            "scene s mode=3d\ncam a follow=h yaw={yaw}\ne h @box(1,1,1) at(0,0,0)"
+        ))
+        .unwrap();
+        let b = cam_back(&w).unwrap();
+        assert_eq!((b.x, b.y), want, "yaw={yaw}");
+    }
+
+    // Determinism across two runs with non-cardinal yaw + camera switch + look.
+    let dsl = "scene s mode=3d\ncam a follow=h yaw=37 orbit\ncam b at(5,5,5) look=h\n\
+               e h @box(1,1,1) at(0,0,0) +ctrl_basic\non timer(1) -> camera(b 1)";
+    let script = InputScript::parse("0-120:fwd+right+look(19)").unwrap();
+    let mut w1 = parse_dsl(dsl).unwrap();
+    let mut w2 = parse_dsl(dsl).unwrap();
+    simulate_with_inputs(&mut w1, 300, 1.0 / 60.0, &script);
+    simulate_with_inputs(&mut w2, 300, 1.0 / 60.0, &script);
+    assert_eq!(w1, w2);
+}
+
+#[test]
+fn controls_survive_a_lost_target() {
+    let mut w = parse_dsl(
+        "scene s mode=3d\ncam a follow=guia yaw=90\n\
+         e guia @box(1,1,1) at(0,0,0)\ne h @box(1,1,1) at(0,0,0) +ctrl_basic\n\
+         on start -> destroy(guia)",
+    )
+    .unwrap();
+    let script = InputScript::parse("0-59:fwd").unwrap();
+    simulate_with_inputs(&mut w, 60, 1.0 / 60.0, &script);
+    let p = w.get_entity("h").unwrap().transform.pos;
+    assert!((p.x - (-5.0)).abs() < 1e-3, "{p:?}");
+}
+
+#[test]
+fn no_camera_or_a_lost_view_uses_world_axes() {
+    let run = |scene: &str| {
+        let mut w = parse_dsl(scene).unwrap();
+        let script = InputScript::parse("0-59:fwd+right").unwrap();
+        simulate_with_inputs(&mut w, 60, 1.0 / 60.0, &script);
+        w.get_entity("h").unwrap().transform.pos
+    };
+    let h = "e h @box(1,1,1) at(0,0,0) +ctrl_basic";
+    let plain = run(&format!("scene s mode=3d\n{h}"));
+    // A camera that looks at an entity in its same place, and one whose entity is gone.
+    let reached =
+        format!("scene s mode=3d\ncam a at(5,0,0) look=g\n{h}\ne g @box(1,1,1) at(5,0,0)");
+    assert_eq!(run(&reached), plain);
+    let lost = format!(
+        "scene s mode=3d\ncam a at(5,0,0) look=g\n{h}\ne g @box(1,1,1) at(0,0,0)\non start -> destroy(g)"
+    );
+    // The first tick still sees it.
+    assert!(run(&lost).distance(plain) < 0.2);
+    let d2 = run("scene s mode=2d\ncam a follow=h\ne h @rect(1,1) at(0,0) +ctrl_basic");
+    assert_eq!((d2.x, d2.z), (plain.x, 0.0));
 }

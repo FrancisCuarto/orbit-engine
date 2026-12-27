@@ -149,8 +149,11 @@ Reset puts the camera back where you had it for editing.
 
 If the scene has **its own cameras**, Play and **⏭ Step** show the game from them, in 2D and in 3D:
 one can follow the player and another can stay still and show a place. A rule can **switch camera**
-(at once or over a few seconds) and **shake the camera** (in 3D, only if the scene has one). While the game runs, dragging in the view
-does not move them. For now, you ask the assistant for cameras or write them in the scene file.
+(at once or over a few seconds) and **shake the camera** (in 3D, only if the scene has one). While
+the game runs, dragging in the view does not move them, unless the camera lets the player turn it:
+then you turn it by dragging with the **right button**. In 3D the player walks according to what you
+see: forward is into the screen. For now, you ask the assistant for cameras or write them in the
+scene file.
 There are two examples in `examples/camaras/`: `escena.dsl` (3D) and `lateral.dsl` (2D). A **3D**
 scene without cameras is seen from where you left the view while editing.
 

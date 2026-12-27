@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use egui::{Align2, Color32, FontId, Sense};
+use egui::{Align2, Color32, FontId, PointerButton, Sense};
+use glam::Vec2;
 use motor_core::{
     effective_bindings, GameStatus, InputState, SaveStore, SceneMode, SimEvent, World,
 };
@@ -279,6 +280,10 @@ impl Game {
                 let size = ui.available_size();
                 let image = egui::Image::new((view, size)).sense(Sense::click_and_drag());
                 let response = ui.add(image);
+                if self.pause.is_none() && response.dragged_by(PointerButton::Secondary) {
+                    let drag = response.drag_delta();
+                    self.play.turn(&self.world, Vec2::new(drag.x, drag.y));
+                }
                 let free = self.camera.mode == SceneMode::D3 && self.world.cams.is_empty();
                 if free && self.pause.is_none() {
                     // As in Studio's Play: drag to turn the camera, wheel to get closer.

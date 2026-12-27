@@ -396,6 +396,9 @@ pub struct CamFollow {
     pub smooth: f32,
     pub bounds: Option<(Vec2, Vec2)>,
     pub deadzone: Vec2,
+    /// The player turns it (`InputState::look`).
+    #[serde(default)]
+    pub orbit: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -421,6 +424,16 @@ impl CamFollow {
             smooth: Self::DEFAULT_SMOOTH,
             bounds: None,
             deadzone: Vec2::ZERO,
+            orbit: false,
+        }
+    }
+
+    /// Its `yaw` once the player has turned it `look` degrees.
+    pub fn turned(&self, look: i32) -> i32 {
+        if self.orbit {
+            self.yaw + look
+        } else {
+            self.yaw
         }
     }
 }
@@ -454,6 +467,9 @@ impl Cam {
 pub struct InputState {
     #[serde(default)]
     pub held: BTreeSet<String>,
+    /// Degrees (0 to 359) the player has turned an `orbit` camera, added to its `yaw`.
+    #[serde(default)]
+    pub look: i32,
 }
 
 impl InputState {

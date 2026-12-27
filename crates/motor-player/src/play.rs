@@ -1,12 +1,15 @@
 //! The Play loop: fixed ticks of the game and the camera it is seen from.
 
+use glam::Vec2;
 use motor_core::project::{game_tick, SceneSource};
-use motor_core::{InputState, SaveStore, SimEvent, World};
+use motor_core::{active_cam, CamAim, InputState, SaveStore, SimEvent, World};
 use motor_render::{Camera, GameCamera};
 
 pub const FIXED_DT: f32 = 1.0 / 60.0;
 /// The longest frame that counts: after a stall the game and its camera wait instead of rushing.
 const MAX_FRAME: f32 = 0.1;
+/// How much dragging the mouse one point turns the game's camera.
+const DEGREES_PER_POINT: f32 = 0.4;
 
 /// One run of a game, from pressing Play (or opening an exported game) to its end.
 #[derive(Debug, Default)]
@@ -16,6 +19,8 @@ pub struct PlayLoop {
     camera: GameCamera,
     /// The game went from a scene with cameras to one without: their angle and zoom stay there.
     reset_view: bool,
+    /// Degrees the player has turned and tilted the camera, in this scene.
+    look: Vec2,
 }
 
 impl PlayLoop {
@@ -46,13 +51,32 @@ impl PlayLoop {
         saves: &mut dyn SaveStore,
     ) -> Vec<SimEvent> {
         let had_cams = !world.cams.is_empty();
-        let events = game_tick(world, input.clone(), FIXED_DT, src, saves);
+        let input = InputState {
+            look: (self.look.x.round() as i32).rem_euclid(360),
+            ..input.clone()
+        };
+        let events = game_tick(world, input, FIXED_DT, src, saves);
         self.camera.observe(&events);
         if events.iter().any(is_new_scene) {
             self.camera.cut();
+            self.look = Vec2::ZERO;
             self.reset_view |= had_cams && world.cams.is_empty();
         }
         events
+    }
+
+    /// Turns the game's camera with a mouse drag, in points, if the scene lets the player do it.
+    pub fn turn(&mut self, world: &World, drag: Vec2) {
+        let Some(CamAim::Follow(cam)) = active_cam(world).map(|c| &c.aim) else {
+            return;
+        };
+        if cam.orbit {
+            // To the same side as `Camera::orbit`, whose angles grow the other way.
+            let pitch = cam.pitch as f32;
+            self.look.x = (self.look.x + drag.x * DEGREES_PER_POINT).rem_euclid(360.0);
+            self.look.y =
+                (self.look.y - drag.y * DEGREES_PER_POINT).clamp(-89.0 - pitch, 89.0 - pitch);
+        }
     }
 
     /// Moves the view to the scene's active camera or, in a 2D scene without any, after the
@@ -68,6 +92,7 @@ impl PlayLoop {
         if reset {
             *camera = Camera::for_mode(world.config.mode);
         }
+        self.camera.look_pitch = self.look.y;
         self.camera.update(world, camera, aspect, dt.min(MAX_FRAME)) || reset
     }
 }
@@ -202,6 +227,43 @@ mod tests {
         let (world, camera) = seen(&a, FIXED, 10);
         assert_eq!(world.cams.len(), 1, "in scene b");
         assert_eq!(camera, motor_render::camera_of(&world, "b", 1.5).unwrap());
+    }
+
+    #[test]
+    fn dragging_turns_an_orbit_camera() {
+        let scene = |options: &str| {
+            let text = format!(
+                "scene a mode=3d\ncam a follow=h pitch=0 {options}\ne h @box(1,1,1) at(0,0,0) +ctrl_basic\n"
+            );
+            parse_dsl(&text).unwrap()
+        };
+        let input = InputState::default();
+        let mut camera = Camera::default_3d();
+        let mut frame = |play: &mut PlayLoop, world: &mut World| {
+            play.tick(world, &input, &source(), &mut MemSaves::default());
+            play.move_camera(world, &mut camera, 1.5, FIXED_DT);
+            camera
+        };
+        let mut world = scene("orbit");
+        let mut play = PlayLoop::default();
+        let mut editing = frame(&mut play, &mut world);
+        play.turn(&world, Vec2::new(10.0, 10.0));
+        assert_eq!(play.look, Vec2::new(4.0, -4.0));
+        let turned = frame(&mut play, &mut world);
+        assert_eq!(world.input.look, 4);
+        // To the same side as the editing view.
+        editing.orbit(-10.0 * 0.008, 10.0 * 0.008);
+        assert!(editing.eye.x > 0.1 && turned.eye.x > 0.1);
+        assert!(editing.eye.y > 1.1 && turned.eye.y > 1.1);
+
+        // Past the top, dragging back moves it at once.
+        play.turn(&world, Vec2::new(0.0, 9999.0));
+        play.turn(&world, Vec2::new(0.0, -10.0));
+        assert_eq!(play.look.y, -85.0);
+
+        play = PlayLoop::default();
+        play.turn(&scene(""), Vec2::new(10.0, 10.0));
+        assert_eq!(play.look, Vec2::ZERO, "not an orbit camera");
     }
 
     #[test]
