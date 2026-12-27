@@ -1,6 +1,19 @@
 //! The default sound device of each system.
 
+#[cfg(target_os = "linux")]
+use std::{os::unix::net::UnixStream, path::PathBuf};
+
 use rodio::mixer::MixerSource;
+
+/// The key PulseAudio programs share. PulseAudio makes the file itself. With PipeWire there may be no
+/// file: it takes any key, but only of this length.
+#[cfg(target_os = "linux")]
+fn cookie(path: Option<PathBuf>) -> Vec<u8> {
+    const LENGTH: usize = 256;
+    path.and_then(|p| std::fs::read(p).ok())
+        .filter(|key| key.len() == LENGTH)
+        .unwrap_or_else(|| vec![0; LENGTH])
+}
 
 /// Opens the default sound device playing `source`. What it returns keeps it open.
 ///
@@ -40,7 +53,9 @@ pub(crate) fn open(mut source: MixerSource) -> Option<impl Sized> {
         }
         buf.len()
     };
-    let client = pulseaudio::Client::from_env(c"Orbit Engine").ok()?;
+    let socket = UnixStream::connect(pulseaudio::socket_path_from_env()?).ok()?;
+    let cookie = cookie(pulseaudio::cookie_path_from_env());
+    let client = pulseaudio::Client::new_unix(c"Orbit Engine", socket, Some(cookie)).ok()?;
     let stream =
         pollster::block_on(client.create_playback_stream(params, fill.as_playback_source()))
             .ok()?;
@@ -54,4 +69,21 @@ pub(crate) fn open(source: MixerSource) -> Option<impl Sized> {
     sink.log_on_drop(false);
     sink.mixer().add(source);
     Some(sink)
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_missing_or_broken_cookie_still_has_the_length_the_server_wants() {
+        let file = std::env::temp_dir().join(format!("orbit-cookie-{}", std::process::id()));
+        assert_eq!(cookie(None), [0; 256]);
+        assert_eq!(cookie(Some(file.clone())), [0; 256]);
+        std::fs::write(&file, []).unwrap();
+        assert_eq!(cookie(Some(file.clone())), [0; 256]);
+        std::fs::write(&file, [7; 256]).unwrap();
+        assert_eq!(cookie(Some(file.clone())), [7; 256]);
+        std::fs::remove_file(file).unwrap();
+    }
 }
