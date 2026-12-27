@@ -22,8 +22,8 @@ use crate::project_panel::{library_users, FolderView};
 use crate::templates::next_free_id;
 use crate::theme;
 use crate::widgets::{
-    behavior_editor, listen_button, model_editor, shape_editor, sprite_editor, tag_list_editor,
-    Change, Listen,
+    behavior_editor, listen_button, model_editor, sfx_editor, shape_editor, sprite_editor,
+    tag_list_editor, Change, Listen, SfxFor,
 };
 
 /// What the app should do after the tab was drawn.
@@ -132,9 +132,15 @@ impl ElementsTab {
             });
         egui::CentralPanel::default().show_inside(ui, |ui| {
             egui::ScrollArea::vertical().show(ui, |ui| {
-                if let Some(a) =
-                    self.inspector(ui, session, library, status, spawn_at, (folder, current))
-                {
+                if let Some(a) = self.inspector(
+                    ui,
+                    session,
+                    library,
+                    status,
+                    spawn_at,
+                    (folder, current),
+                    listen,
+                ) {
                     action = a;
                 }
             });
@@ -384,6 +390,7 @@ impl ElementsTab {
         action
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn inspector(
         &mut self,
         ui: &mut egui::Ui,
@@ -392,6 +399,7 @@ impl ElementsTab {
         status: &mut String,
         spawn_at: Vec3,
         (folder, current): GameFolder,
+        listen: &Listen,
     ) -> Option<ElementsAction> {
         let Some(name) = self.selected.clone() else {
             ui.weak(t(
@@ -481,6 +489,18 @@ impl ElementsTab {
                         }
                     });
                     ui.end_row();
+
+                    let shown = SfxFor {
+                        jump: def.controller,
+                        land: def.is_dynamic,
+                        hurt: def.hp.is_some(),
+                    };
+                    let current = def.sfx.as_ref();
+                    let (c, sfx) =
+                        sfx_editor(ui, "element", current, shown, library.files(), listen);
+                    if c != Change::None {
+                        edits.push((c, ElementDef { sfx, ..def.clone() }));
+                    }
 
                     ui.label(t("Size", "Tamaño"));
                     let mut shape = def.shape;

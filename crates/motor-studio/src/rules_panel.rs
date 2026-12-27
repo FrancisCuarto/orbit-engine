@@ -9,11 +9,12 @@ use motor_core::{
     Selector, Sound, Target, World, DEFAULT_SLOT,
 };
 
+use crate::asset_library::AssetInfo;
 use crate::controls::action_label;
 use crate::edit::EditSession;
 use crate::i18n::{t, tf, Tr};
 use crate::patches::{rule_remove, var_line, var_remove};
-use crate::widgets::{classify, Change};
+use crate::widgets::{classify, sound_picker, volume_slider, Change, Listen};
 
 // ---------------------------------------------------------------------------------------
 // Sentences
@@ -159,7 +160,13 @@ fn action_sentence(a: &RuleAction) -> String {
             "temblar la cámara {} s",
             fmt_f32(*s)
         ),
-        RuleAction::Sound(s) => tf!("play {}", "reproducir {}", s.file),
+        RuleAction::Sound(s) if s.vol == 1.0 => tf!("play {}", "reproducir {}", s.file),
+        RuleAction::Sound(s) => tf!(
+            "play {} ({} %)",
+            "reproducir {} ({} %)",
+            s.file,
+            (s.vol * 100.0).round()
+        ),
     }
 }
 
@@ -312,18 +319,13 @@ const ACTION_KINDS: [(ActionKind, Tr); 16] = [
     ),
 ];
 
-/// The actions to choose from: Play has no cameras, shakes or sound yet, so only a rule that
-/// already has one shows it.
+/// The actions to choose from: Play has no cameras or shakes yet, so only a rule that already has
+/// one shows it.
 // #59: when Play uses the scene's cameras, offer Camera and Shake.
-// F2: offer it when Play has sound.
 fn offered(current: ActionKind) -> impl Iterator<Item = (ActionKind, Tr)> {
-    ACTION_KINDS.into_iter().filter(move |(k, _)| {
-        *k == current
-            || !matches!(
-                k,
-                ActionKind::Camera | ActionKind::Shake | ActionKind::Sound
-            )
-    })
+    ACTION_KINDS
+        .into_iter()
+        .filter(move |(k, _)| *k == current || !matches!(k, ActionKind::Camera | ActionKind::Shake))
 }
 
 #[derive(Debug, Clone)]
@@ -800,6 +802,8 @@ fn draft_editor(
     draft: &mut Draft,
     world: &World,
     scenes: &[String],
+    files: &[AssetInfo],
+    listen: &Listen,
 ) -> Option<bool> {
     let vars: Vec<String> = world.vars.iter().map(|v| v.name.clone()).collect();
     let elements: Vec<String> = world.elements.iter().map(|d| d.name.clone()).collect();
@@ -998,7 +1002,14 @@ fn draft_editor(
                         ui.label(t("seconds", "segundos"));
                     }
                     ActionKind::Sound => {
-                        ui.label(&a.sound);
+                        let current = Some(a.sound.as_str()).filter(|s| !s.is_empty());
+                        let salt = (i, "action_sound");
+                        if let Some(picked) =
+                            sound_picker(ui, true, salt, current, a.amount, files, listen)
+                        {
+                            a.sound = picked.unwrap_or_default();
+                        }
+                        volume_slider(ui, &mut a.amount);
                     }
                     ActionKind::Win | ActionKind::Lose => {}
                 }
@@ -1029,7 +1040,14 @@ fn draft_editor(
 // Panel
 
 /// The rules list, the rule editor and the variables of the scene.
-pub fn ui(ui: &mut egui::Ui, session: &mut EditSession, status: &mut String, scenes: &[String]) {
+pub fn ui(
+    ui: &mut egui::Ui,
+    session: &mut EditSession,
+    status: &mut String,
+    scenes: &[String],
+    files: &[AssetInfo],
+    listen: &Listen,
+) {
     let draft_id = egui::Id::new("rule_draft");
     let mut draft: Option<Draft> = ui.data(|d| d.get_temp(draft_id));
     let mut patches: Vec<(Change, String)> = Vec::new();
@@ -1063,7 +1081,7 @@ pub fn ui(ui: &mut egui::Ui, session: &mut EditSession, status: &mut String, sce
             draft = Some(Draft::new(world));
         }
         if let Some(d) = &mut draft {
-            match draft_editor(ui, d, world, scenes) {
+            match draft_editor(ui, d, world, scenes, files, listen) {
                 Some(true) => match d.patch() {
                     Ok(patch) => patches.push((Change::Apply, patch)),
                     Err(msg) => *status = msg,
@@ -1285,12 +1303,25 @@ mod tests {
             let draft = Draft::from_rule(&rule(line), &world);
             assert_eq!(draft.patch().unwrap(), line);
         }
-        assert!(!offered(ActionKind::Win).any(|(k, _)| k == ActionKind::Sound));
-        assert!(offered(ActionKind::Sound).any(|(k, _)| k == ActionKind::Sound));
         assert_eq!(
             sentence(&rule("on start -> sound(a.ogg)")),
             "Al empezar: reproducir a.ogg"
         );
+        assert_eq!(
+            sentence(&rule("on start -> sound(a.wav vol=0.5)")),
+            "Al empezar: reproducir a.wav (50 %)"
+        );
+    }
+
+    #[test]
+    fn sound_is_offered_in_new_rules() {
+        let world = parse_dsl(BASE).unwrap();
+        assert!(offered(ActionKind::Win).any(|(k, _)| k == ActionKind::Sound));
+        let mut action = ActionDraft::new(&world);
+        action.kind = ActionKind::Sound;
+        assert_eq!(action.to_dsl().unwrap_err(), "Elige un sonido");
+        action.sound = "a.wav".to_string();
+        assert_eq!(action.to_dsl().unwrap(), "sound(a.wav)");
     }
 
     #[test]
@@ -1397,7 +1428,12 @@ mod tests {
         for _ in 0..3 {
             let _ = egui::Context::default().run(Default::default(), |ctx| {
                 egui::CentralPanel::default().show(ctx, |ui| {
-                    draft_editor(ui, &mut draft, &world, &[]);
+                    let asked = std::cell::Cell::new(None);
+                    let listen = Listen {
+                        playing: None,
+                        asked: &asked,
+                    };
+                    draft_editor(ui, &mut draft, &world, &[], &[], &listen);
                 });
             });
         }

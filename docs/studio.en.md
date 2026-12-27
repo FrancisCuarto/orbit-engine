@@ -179,8 +179,9 @@ Everything can be undone with **Ctrl+Z**.
 3. Choose **what to do**. You can have several actions with **Add action**: win, lose, go back to the
    start, add to a variable or set it to a value, delete something, create a copy of an element, take
    or give health, change something (for example `-col`, so a door is no longer solid), **go to another
-   scene** (see [Several scenes](#several-scenes)), or **save the game** and **load the game** (see
-   [Save and load a game](#save-and-load-a-game)).
+   scene** (see [Several scenes](#several-scenes)), **save the game**, **load the game** (see
+   [Save and load a game](#save-and-load-a-game)) and **play a sound** (see
+   [Sound and music](#sound-and-music)).
 4. Press **Save rule**.
 
 In the actions, **it** is whatever triggered the rule (the one that touches, that interacts, that ran
@@ -519,6 +520,13 @@ Sounds live in `assets/`, like images.
 - **Set the music:** in the **Scene** tab, under Controls, there is **Music**. Choose a file and its volume.
   The music repeats while you are in that scene. If the next scene has the same one, it goes on without a
   cut; if it has another, it changes. *(none)* removes it.
+
+- **Sounds of an entity:** in the inspector (of the Scene or of an element), **Sounds** shows what is heard
+  without any rule: **When jumping** if the player controls it, **When landing** if it has gravity and **When
+  losing health** if it has health. They share one volume. In a copy it is its own setting: **Same as the
+  element** removes it.
+- **Everything else, with rules:** the action **play a sound** plays a file once, with its volume. For example:
+  when the hero touches a coin, destroy the coin and play `coin.wav`.
 
 For long music use `.ogg`: it is much smaller. If a sound is missing, the game goes on in silence and the
 status bar says so when you press Play.

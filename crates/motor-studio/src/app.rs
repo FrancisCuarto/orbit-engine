@@ -2833,6 +2833,9 @@ mod tests {
             "Importa un sonido .ogg o .wav en la pestaña Elementos",
             "No hay sonidos en assets/",
             "Música · ▶ Escuchar · ⏸ Parar · volumen 50 %",
+            "Sonidos · Al saltar · Al caer al suelo · Al perder vida",
+            "Al empezar: reproducir a.wav (50 %)",
+            "Elige un sonido",
         ];
 
         for with_theme in [false, true] {
@@ -2914,14 +2917,14 @@ mod tests {
         let a = dir.join("a.dsl");
         std::fs::write(
             &a,
-            "scene a mode=2d music=a.wav vol=0.5\nvar coins=0 max=3\ncam main follow=hero\ndef coin @circle(0.3)\n\
-             e hero @rect(1,1) at(0,0) +dyn +col +ctrl_basic +hp(3)\ne c1 :coin at(1,0)\n\
+            "scene a mode=2d music=a.wav vol=0.5\nvar coins=0 max=3\ncam main follow=hero\ndef coin @circle(0.3) sfx(land=a.wav vol=0.5)\n\
+             e hero @rect(1,1) at(0,0) +dyn +col +ctrl_basic +hp(3) sfx(jump=a.wav)\ne c1 :coin at(1,0)\n\
              on start -> save, load, goto(b at=door)\non touch(hero :coin) -> destroy(other), add(coins 1)\n\
              on interact(hero +npc) -> hurt(self), heal(self 2), respawn\n\
              on var(coins>=3) -> win\non timer(5) -> lose\non every(2) -> spawn(:coin at(1,1))\n\
              on dead(hero) -> set(coins 0), p(hero -col)\non goal -> win, camera(main)\n\
              on hazard -> respawn(hero), camera(main 2), shake(0.3)\n\
-             on oob -> respawn\non press(jump) -> add(coins -1)\n",
+             on oob -> respawn, sound(a.wav vol=0.5)\non press(jump) -> add(coins -1)\n",
         )
         .unwrap();
         std::fs::create_dir(dir.join("assets")).unwrap();
@@ -2941,7 +2944,7 @@ mod tests {
             "{}",
             state.scene_status
         );
-        state.selected = Some("c1".to_string());
+        state.selected = Some("hero".to_string());
         state.elements_tab.selected = Some("coin".to_string());
         state.assistant_open = true;
         let ctx = egui::Context::default();

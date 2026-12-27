@@ -185,8 +185,9 @@ borrarla. Todo se puede deshacer con **Ctrl+Z**.
    ganar, perder, volver al inicio, sumar a una variable o ponerla en un valor, borrar algo,
    crear una copia de un elemento, quitar o dar vida, cambiar algo (por ejemplo `-col`
    para que una puerta deje de ser sólida), **ir a otra escena** (mira
-   [Varias escenas](#varias-escenas)), o **guardar la partida** y **cargar la partida** (mira
-   [Guardar y cargar partida](#guardar-y-cargar-partida)).
+   [Varias escenas](#varias-escenas)), **guardar la partida**, **cargar la partida** (mira
+   [Guardar y cargar partida](#guardar-y-cargar-partida)) y **reproducir un sonido** (mira
+   [Sonido y música](#sonido-y-música)).
 4. Pulsa **Guardar regla**.
 
 En las acciones, **eso** es quien provocó la regla (el que toca, el que interactúa, el que se
@@ -543,6 +544,13 @@ Los sonidos viven en `assets/`, como las imágenes.
 - **Poner música:** en la pestaña **Escena**, debajo de Controles, está **Música**. Elige un archivo y su
   volumen. La música se repite mientras estás en esa escena. Si la escena siguiente tiene la misma,
   sigue sin cortarse; si tiene otra, cambia. *(ninguno)* la quita.
+
+- **Sonidos de una entidad:** en el inspector (de la Escena o de un elemento), **Sonidos** muestra lo
+  que suena solo, sin reglas: **Al saltar** si la controla el jugador, **Al caer al suelo** si tiene
+  gravedad y **Al perder vida** si tiene vida. El volumen es el mismo para todos. En una copia es un
+  ajuste propio: **Igual que el elemento** lo quita.
+- **Lo demás, con reglas:** la acción **reproducir un sonido** hace sonar un archivo una vez, con su
+  volumen. Por ejemplo: cuando el héroe toca una moneda, destruir la moneda y reproducir `moneda.wav`.
 
 Para una música larga usa `.ogg`: ocupa mucho menos. Si un sonido falta, el juego sigue en silencio y
 la barra de estado avisa al dar a Play.
