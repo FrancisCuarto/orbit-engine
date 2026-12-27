@@ -338,8 +338,11 @@ impl MotorRenderer {
 
     /// Creates a headless `MotorRenderer` targeting `Rgba8UnormSrgb`, trying hardware and software fallback adapters.
     pub fn new_headless() -> Result<Self, RenderError> {
-        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+        Self::new_headless_on(&wgpu::Instance::new(&wgpu::InstanceDescriptor::default()))
+    }
 
+    /// Like [`Self::new_headless`], on an instance that is already open.
+    pub fn new_headless_on(instance: &wgpu::Instance) -> Result<Self, RenderError> {
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
             compatible_surface: None,
