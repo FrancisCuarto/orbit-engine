@@ -1,8 +1,11 @@
 //! Inspector widgets shared by the Escena and Elementos tabs.
 
+use std::cell::Cell;
+use std::hash::Hash;
+
 use egui::RichText;
 use glam::{Vec2, Vec3};
-use motor_core::assets::AssetKind;
+use motor_core::assets::{validate_sound_path, AssetKind};
 use motor_core::{ModelFit, ModelRef, Shape, Sprite};
 
 use crate::asset_library::{guess_frames, AssetInfo};
@@ -211,6 +214,82 @@ pub fn model_editor(
         }
     }
     (change, result)
+}
+
+/// What the ▶ buttons need: the file being heard, and the one just asked for.
+pub struct Listen<'a> {
+    pub playing: Option<&'a str>,
+    pub asked: &'a Cell<Option<(String, f32)>>,
+}
+
+/// ▶ (or ⏸ while it plays) for one sound.
+pub fn listen_button(ui: &mut egui::Ui, file: &str, vol: f32, listen: &Listen) {
+    let playing = listen.playing == Some(file);
+    let (icon, hint) = if playing {
+        ("⏸", t("Stop", "Parar"))
+    } else {
+        ("▶", t("Listen", "Escuchar"))
+    };
+    if ui.small_button(icon).on_hover_text(hint).clicked() {
+        listen.asked.set(Some((file.to_string(), vol)));
+    }
+}
+
+/// A list with "(ninguno)" and the sounds in `assets/`, and its ▶, which works while the list is
+/// not `enabled`. `Some` when another one was picked.
+pub fn sound_picker(
+    ui: &mut egui::Ui,
+    enabled: bool,
+    salt: impl Hash,
+    current: Option<&str>,
+    vol: f32,
+    files: &[AssetInfo],
+    listen: &Listen,
+) -> Option<Option<String>> {
+    let mut picked = None;
+    ui.horizontal(|ui| {
+        let none = t("(none)", "(ninguno)");
+        let list = egui::ComboBox::from_id_salt((salt, "sound_file"))
+            .selected_text(current.unwrap_or(none));
+        ui.add_enabled_ui(enabled, |ui| {
+            list.show_ui(ui, |ui| {
+                if ui.selectable_label(current.is_none(), none).clicked() && current.is_some() {
+                    picked = Some(None);
+                }
+                let mut sounds = files
+                    .iter()
+                    .filter(|f| f.is_valid() && validate_sound_path(&f.file).is_ok())
+                    .peekable();
+                if sounds.peek().is_none() {
+                    ui.weak(t("No sounds in assets/", "No hay sonidos en assets/"));
+                }
+                for f in sounds {
+                    let is_current = current == Some(f.file.as_str());
+                    if ui.selectable_label(is_current, &f.file).clicked() && !is_current {
+                        picked = Some(Some(f.file.clone()));
+                    }
+                }
+            });
+        });
+        if let Some(file) = current {
+            listen_button(ui, file, vol, listen);
+        }
+    });
+    picked
+}
+
+/// Volume as a percentage.
+pub fn volume_slider(ui: &mut egui::Ui, vol: &mut f32) -> Change {
+    let mut percent = (*vol * 100.0).round();
+    let slider = egui::Slider::new(&mut percent, 0.0..=100.0)
+        .integer()
+        .suffix(" %")
+        .text(t("volume", "volumen"));
+    let change = classify(&ui.add(slider));
+    if change != Change::None {
+        *vol = percent / 100.0;
+    }
+    change
 }
 
 /// The four behavior checkboxes. Returns the component that changed (`static`, `dyn`,

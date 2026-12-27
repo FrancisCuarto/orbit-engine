@@ -22,7 +22,7 @@ use crate::templates::{next_free_id, EntityTemplate};
 use crate::theme;
 use crate::widgets::{
     behavior_editor, classify, model_editor, shape_editor, sprite_editor, tag_list_editor,
-    vec3_editor, Change,
+    vec3_editor, Change, Listen,
 };
 
 /// What the Escena side panel needs from the app besides the scene.
@@ -31,7 +31,7 @@ pub struct PanelEnv<'a> {
     pub pin_path: &'a Path,
     /// Where new entities appear (the point the camera looks at).
     pub spawn_at: Vec3,
-    /// The PNGs in `assets/`.
+    /// The images, models and sounds in `assets/`.
     pub files: &'a [AssetInfo],
     /// The game's folder, when the scene has a file.
     pub folder: Option<&'a FolderView>,
@@ -41,6 +41,7 @@ pub struct PanelEnv<'a> {
     pub pressed: &'a Pressed,
     /// Saved game slots currently stored for this game.
     pub saved: &'a [String],
+    pub listen: &'a Listen<'a>,
 }
 
 /// Side panel content for the Escena tab. Returns the element to show when the user asks to
@@ -70,6 +71,8 @@ pub fn ui(
             crate::rules_panel::ui(ui, session, status, scenes);
             ui.separator();
             crate::controls_panel::ui(ui, session, status, env.pressed);
+            ui.separator();
+            crate::music_panel::ui(ui, session, status, env.files, env.listen);
             ui.separator();
             *project = crate::project_panel::ui(
                 ui,

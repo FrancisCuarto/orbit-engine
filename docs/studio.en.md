@@ -405,7 +405,7 @@ In the **Elements** tab, the **Files (assets/)** list is at the bottom left:
 - On Windows, macOS and Linux with X11 you can also **drop PNG files on the window**. (On Linux with
   Wayland that does not work yet; use Import….)
 
-Only **PNG** images are accepted. If the name has spaces or symbols, Studio changes it to one the engine
+Images have to be **PNG**. If the name has spaces or symbols, Studio changes it to one the engine
 accepts (`Final Hero (1).PNG` → `Final_Hero__1_.png`). If there is already a different image with that
 name, the new one is saved as `name-2.png`. Importing is the one thing Ctrl+Z does not undo: if you make a
 mistake, delete the file from the folder.
@@ -506,6 +506,22 @@ is still its shape (box, sphere…), and that is what collides, rests on things 
 
 If a model is missing or broken, the entity is drawn with its image or color, as with images. Commit the
 `.glb` files in `assets/` to git together with the scene.
+
+## Sound and music
+
+Sounds live in `assets/`, like images.
+
+- **Bring sounds:** **Import…** accepts `.ogg` (Vorbis) and `.wav` files; you can also drop them on
+  the window, or copy them to `assets/` if their name has no spaces or parentheses. If Studio says that one cannot be used, save it in your audio
+  program as `.wav` or as `.ogg` (Vorbis). `.mp3` files are not accepted.
+- **Listen:** press **▶** next to a sound in the **Files (assets/)** list or in the scene. To stop it, press
+  **⏸** there or in the bar at the bottom. Listening does not change your scene.
+- **Set the music:** in the **Scene** tab, under Controls, there is **Music**. Choose a file and its volume.
+  The music repeats while you are in that scene. If the next scene has the same one, it goes on without a
+  cut; if it has another, it changes. *(none)* removes it.
+
+For long music use `.ogg`: it is much smaller. If a sound is missing, the game goes on in silence and the
+status bar says so when you press Play.
 
 ## AI assistant
 
