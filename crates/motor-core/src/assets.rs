@@ -2,6 +2,7 @@
 //! (`img(...)`), `.glb` 3D models (`mdl(...)`) and `.ogg`/`.wav` sounds (`music=`, `sound(...)`,
 //! `sfx(...)`).
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
@@ -9,7 +10,7 @@ use std::path::Path;
 use glam::{Mat4, Quat, Vec3};
 use serde_json::Value;
 
-use crate::dsl::{parse_sfx, strip_func};
+use crate::dsl::{parse_sfx, strip_func, tokenize_line};
 use crate::types::{RuleAction, Sfx, World};
 
 /// What kind of file an asset is.
@@ -412,7 +413,7 @@ fn sound_refs(world: &World) -> BTreeSet<String> {
         .flat_map(own)
         .collect();
     refs.extend(world.config.music.iter().map(|m| m.file.clone()));
-    for action in world.rules.iter().flat_map(|r| &r.actions) {
+    for action in world.actions() {
         match action {
             RuleAction::Sound(s) => {
                 refs.insert(s.file.clone());
@@ -481,16 +482,32 @@ pub fn validate_sound_path(file: &str) -> Result<(), String> {
 }
 
 /// Every file of `assets/` that some DSL text names: the images, models and sounds, also inside
-/// rules. Comments don't count.
+/// rules and button actions. Comments and `ui` text labels don't count.
 pub fn asset_refs(dsl: &str) -> BTreeSet<String> {
     let mut refs = BTreeSet::new();
-    for line in dsl.lines().filter(|l| !l.trim_start().starts_with('#')) {
+    for line in dsl.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let first = trimmed.split_whitespace().next();
+        let scan: Cow<'_, str> = if first == Some("ui") {
+            let Ok(tokens) = tokenize_line(trimmed) else {
+                continue;
+            };
+            let Some(arrow) = tokens.iter().position(|t| t == "->") else {
+                continue;
+            };
+            Cow::Owned(tokens[arrow + 1..].join(" "))
+        } else {
+            Cow::Borrowed(line)
+        };
         for open in ["img(", "mdl(", "sound(", "sfx("] {
-            for (at, _) in line.match_indices(open) {
-                if line[..at].ends_with(|c: char| c.is_alphanumeric() || c == '_') {
+            for (at, _) in scan.match_indices(open) {
+                if scan[..at].ends_with(|c: char| c.is_alphanumeric() || c == '_') {
                     continue; // the end of another word
                 }
-                let inside = line[at + open.len()..].split(')').next();
+                let inside = scan[at + open.len()..].split(')').next();
                 let mut words = inside.unwrap_or_default().split_whitespace();
                 if open == "sfx(" {
                     let files = words.filter_map(|w| w.split_once('='));
@@ -500,9 +517,11 @@ pub fn asset_refs(dsl: &str) -> BTreeSet<String> {
                 }
             }
         }
-        let mut words = line.split_whitespace();
-        if words.next() == Some("scene") {
-            let music = words.filter_map(|w| w.strip_prefix("music="));
+        if first == Some("scene") {
+            let music = trimmed
+                .split_whitespace()
+                .skip(1)
+                .filter_map(|w| w.strip_prefix("music="));
             refs.extend(music.filter(|f| *f != "none").map(str::to_string));
         }
     }

@@ -83,14 +83,14 @@ pub fn issue_text(i: &ProjectIssue) -> String {
         }
         ProjectIssue::MissingScene { from, to } => {
             tf!(
-                "A rule in {from} goes to scene {to}, which does not exist",
-                "Una regla de {from} va a la escena {to}, que no existe"
+                "A rule or button in {from} goes to scene {to}, which does not exist",
+                "Una regla o un botón de {from} va a la escena {to}, que no existe"
             )
         }
         ProjectIssue::MissingEntry { from, scene, at } => {
             tf!(
-                "A rule in {from} goes to {scene} at {at}, but that scene has no {at}",
-                "Una regla de {from} va a {scene} en {at}, pero esa escena no tiene {at}"
+                "A rule or button in {from} goes to {scene} at {at}, but that scene has no {at}",
+                "Una regla o un botón de {from} va a {scene} en {at}, pero esa escena no tiene {at}"
             )
         }
         ProjectIssue::UnusedKeep(k) => tf!(
@@ -425,7 +425,7 @@ mod tests {
                 from: "nivel1".into(),
                 to: "nivel3".into()
             }),
-            "Una regla de nivel1 va a la escena nivel3, que no existe"
+            "Una regla o un botón de nivel1 va a la escena nivel3, que no existe"
         );
         assert_eq!(
             issue_text(&ProjectIssue::MissingEntry {
@@ -433,7 +433,7 @@ mod tests {
                 scene: "b".into(),
                 at: "puerta".into()
             }),
-            "Una regla de a va a b en puerta, pero esa escena no tiene puerta"
+            "Una regla o un botón de a va a b en puerta, pero esa escena no tiene puerta"
         );
         assert_eq!(
             issue_text(&ProjectIssue::UnusedKeep("oro".into())),

@@ -5,6 +5,7 @@ use crate::camera::cam_back;
 use crate::dsl::strip_func;
 use crate::logic::validate_var_name;
 use crate::types::{Entity, GameStatus, InputState, SceneMode, Sfx, SimEvent, World};
+use crate::ui::button_now;
 
 const GRAVITY: f32 = -9.81;
 pub(crate) const OUT_OF_BOUNDS_Y: f32 = -50.0;
@@ -386,16 +387,20 @@ pub fn simulate(world: &mut World, ticks: u32, dt: f32) -> Vec<SimEvent> {
 /// (`left|right|fwd|back|jump|attack|interact|pause`) or the scene's own (`input` lines).
 /// `up`, `down` and `act` still mean `fwd`, `back` and `interact`.
 /// `look(90)` turns the camera of the game, if the player can turn it.
-/// Example: `"0-90:right,40:right+jump"`. See [`crate::input::check_script_actions`].
+/// `click(<button id>)` (single tick only) presses an interface button right before that tick.
+/// Example: `"0-90:right,40:right+jump,100:click(jugar)"`. See [`crate::input::check_script_actions`].
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct InputScript {
     /// First and last tick, what is held and, if the segment turns the camera, to where.
     segments: Vec<(u32, u32, InputState, Option<i32>)>,
+    /// `(tick, button id)` clicks, in script order.
+    clicks: Vec<(u32, String)>,
 }
 
 impl InputScript {
     pub fn parse(src: &str) -> Result<Self, String> {
         let mut segments = Vec::new();
+        let mut clicks = Vec::new();
         for seg in src.split(',').map(str::trim).filter(|s| !s.is_empty()) {
             let (range, keys) = seg
                 .split_once(':')
@@ -405,11 +410,11 @@ impl InputScript {
                     .parse::<u32>()
                     .map_err(|_| format!("invalid tick '{s}' in '{seg}'"))
             };
-            let (from, to) = match range.split_once('-') {
-                Some((a, b)) => (parse_tick(a)?, parse_tick(b)?),
+            let (from, to, is_range) = match range.split_once('-') {
+                Some((a, b)) => (parse_tick(a)?, parse_tick(b)?, true),
                 None => {
                     let t = parse_tick(range)?;
-                    (t, t)
+                    (t, t, false)
                 }
             };
             if to < from {
@@ -425,6 +430,21 @@ impl InputScript {
                     look = Some(degrees.rem_euclid(360));
                     continue;
                 }
+                if let Some(id) = strip_func(key, "click") {
+                    if is_range {
+                        return Err(format!(
+                            "invalid '{key}' in '{seg}': click needs a single tick, as 30:click(jugar)"
+                        ));
+                    }
+                    let id = id.trim();
+                    validate_var_name(id).map_err(|_| {
+                        format!(
+                            "invalid '{key}' in '{seg}': click needs a button id, as 30:click(jugar)"
+                        )
+                    })?;
+                    clicks.push((from, id.to_string()));
+                    continue;
+                }
                 let action = match key {
                     "up" => "fwd",
                     "down" => "back",
@@ -438,7 +458,7 @@ impl InputScript {
             }
             segments.push((from, to, state, look));
         }
-        Ok(Self { segments })
+        Ok(Self { segments, clicks })
     }
 
     /// Union of all segments active at relative tick `t`; the last `look` wins.
@@ -460,10 +480,23 @@ impl InputScript {
             .flat_map(|(_, _, k, _)| k.held.iter().cloned())
             .collect()
     }
+
+    /// Buttons pressed right before tick `t`, in the script's order.
+    pub fn clicks(&self, t: u32) -> impl Iterator<Item = &str> {
+        self.clicks
+            .iter()
+            .filter(move |(tick, _)| *tick == t)
+            .map(|(_, id)| id.as_str())
+    }
+
+    /// Whether some button is pressed at tick `t` or later.
+    pub fn clicks_from(&self, t: u32) -> bool {
+        self.clicks.iter().any(|(tick, _)| *tick >= t)
+    }
 }
 
 /// Like [`simulate`], but drives `world.input` from `script` each tick. Input is cleared
-/// afterwards. Stops early if the game ends.
+/// afterwards. Stops early if the game ends and no scripted clicks remain.
 pub fn simulate_with_inputs(
     world: &mut World,
     ticks: u32,
@@ -473,8 +506,37 @@ pub fn simulate_with_inputs(
     let start = world.clone();
     let mut all_events = Vec::new();
     for t in 0..ticks {
-        if world.status != GameStatus::Playing {
+        if world.status != GameStatus::Playing && !script.clicks_from(t) {
             break;
+        }
+        let mut quit = false;
+        for id in script.clicks(t) {
+            match button_now(world, id).cloned() {
+                Ok(button) => {
+                    crate::logic_sim::run_button(world, &button);
+                    all_events.extend(world.events.iter().cloned());
+                    let restarted = world.events.contains(&SimEvent::Restarted);
+                    quit = world.events.contains(&SimEvent::Quit);
+                    if restarted {
+                        *world = start.clone();
+                    }
+                    if quit {
+                        break;
+                    }
+                }
+                Err(msg) => {
+                    all_events.push(SimEvent::ActionFailed {
+                        rule: format!("click({id})"),
+                        msg,
+                    });
+                }
+            }
+        }
+        if quit {
+            break;
+        }
+        if world.status != GameStatus::Playing {
+            continue;
         }
         world.input = script.at(t);
         step(world, dt);

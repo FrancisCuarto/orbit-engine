@@ -78,3 +78,17 @@ Measured when sounds were added (same ~4 bytes/token estimate):
 
 Scene music is ` music=tema.ogg vol=0.6` on the `scene` line (**23 bytes**, ~6 tokens).
 A hero with the three automatic sounds adds `sfx(jump=a.wav land=b.wav hurt=c.wav)` (**41 bytes**, ~10 tokens).
+
+## 7. Interface (`ui`)
+
+Measured when the in-game interface (`ui`, `restart`, `quit`, `click`) was added (same ~4 bytes/token estimate):
+
+| What | Before | After |
+| --- | ---: | ---: |
+| Scene without `ui` | unchanged | unchanged (byte for byte) |
+| `apply_patch` tool description (sent every turn, cached) | 3,231 B (~808 tok) | 3,639 B (~910 tok) |
+| `docs/dsl-spec.md` (in the Studio assistant's system prompt, cached) | 33,598 B (~8.4k tok) | 39,018 B (~9.7k tok) |
+
+A health bar is `ui vida bar(hp) top-right` (**25 bytes**, ~6 tokens), and a Play button is
+`ui jugar button(Jugar) -> goto(nivel1)` (**38 bytes**, ~10 tokens). `inspect_world_summary`
+only adds ` ui:...` and ` buttons:...` when the current screen declares interface items.

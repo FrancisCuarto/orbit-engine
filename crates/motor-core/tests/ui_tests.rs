@@ -1,8 +1,18 @@
+use std::fs;
+use std::path::PathBuf;
+
 use glam::Vec2;
+use motor_core::assets::{asset_refs, missing_sounds};
 use motor_core::library::parse_library;
+use motor_core::project::{
+    check_project, press_button, simulate_game, simulate_game_with_saves, DirSource, MemSource,
+    ProjectIssue, SceneSource,
+};
 use motor_core::{
-    apply_patch, format_ui, parse_dsl, serialize_dsl, serialize_dsl_filtered, ui_level, ui_text,
-    validate_ui, UiItem, UiKind, UiPlace, UiScreen,
+    apply_patch, button_now, check_script_actions, format_ui, parse_dsl, save_scene_of, screen_of,
+    serialize_dsl, serialize_dsl_filtered, simulate_with_inputs, step, ui_level, ui_text,
+    validate_ui, GameStatus, GotoRequest, InputScript, MemSaves, SaveStore, SimEvent, UiItem,
+    UiKind, UiPlace, UiScreen, World, AUTOSAVE_SLOT,
 };
 
 #[test]
@@ -459,4 +469,616 @@ ui b bar(hp)",
     // A scene variable named `hp` is shadowed by player health.
     assert_eq!(ui_text(&no_hp, "{hp}/{hp.max}"), "0/0");
     assert_eq!(ui_level(&no_hp, "hp"), None);
+}
+
+const DT: f32 = 1.0 / 60.0;
+
+fn mem_source(scenes: &[(&str, &str)], keep: &[&str], autosave: bool) -> MemSource {
+    MemSource {
+        scenes: scenes
+            .iter()
+            .map(|(n, s)| (n.to_string(), s.to_string()))
+            .collect(),
+        keep: keep.iter().map(|k| k.to_string()).collect(),
+        autosave,
+    }
+}
+
+fn load_named(src: &MemSource, name: &str) -> World {
+    let mut w = src.load(name).unwrap();
+    w.logic.scene = Some(name.to_string());
+    w
+}
+
+fn temp_dir(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("orbit_ui_test_{name}_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn buttons_run_actions() {
+    let dsl = "\
+scene s mode=2d
+var a=0
+var b=1
+var muertes=0
+e suelo @rect(20,1) at(0,0) +static +col
+e heroe @rect(1,1) at(0,1) +dyn +col +ctrl_basic +hp(2)
+ui ops button(Ops) -> set(a 5), add(b 2), hurt(self)
+ui matar button(Matar) -> hurt(self 2)
+ui ganar button(Ganar) -> win
+on dead(heroe) -> add(muertes 1)";
+
+    let src = MemSource::default();
+    let mut saves = MemSaves::default();
+    let mut w = parse_dsl(dsl).unwrap();
+
+    // `set`, `add` and `hurt(self)` run and `Clicked` comes first.
+    let ops = w.ui("ops").unwrap().clone();
+    let ev = press_button(&mut w, &ops, &src, &mut saves);
+    assert_eq!(
+        ev.first(),
+        Some(&SimEvent::Clicked {
+            button: "ops".into()
+        })
+    );
+    assert_eq!(w.var("a").unwrap().value, 5.0);
+    assert_eq!(w.var("b").unwrap().value, 3.0);
+    assert_eq!(w.get_entity("heroe").unwrap().hp.unwrap().current, 1);
+    assert!(ev.contains(&SimEvent::Hurt {
+        entity: "heroe".into(),
+        hp: 1,
+        max: 2,
+    }));
+
+    // Death caused by a button fires `dead(...)` on the next tick.
+    let mut w2 = parse_dsl(dsl).unwrap();
+    let matar = w2.ui("matar").unwrap().clone();
+    let ev = press_button(&mut w2, &matar, &src, &mut saves);
+    assert_eq!(
+        ev.first(),
+        Some(&SimEvent::Clicked {
+            button: "matar".into()
+        })
+    );
+    assert_eq!(w2.get_entity("heroe").unwrap().hp.unwrap().current, 0);
+    assert!(ev.contains(&SimEvent::Dead {
+        entity: "heroe".into()
+    }));
+    assert_eq!(w2.var("muertes").unwrap().value, 0.0);
+    assert!(w2.logic.pending_dead.contains(&"heroe".to_string()));
+    step(&mut w2, DT);
+    assert_eq!(w2.var("muertes").unwrap().value, 1.0);
+
+    // `win` from a button ends the game.
+    let mut w3 = parse_dsl(dsl).unwrap();
+    let ganar = w3.ui("ganar").unwrap().clone();
+    let ev = press_button(&mut w3, &ganar, &src, &mut saves);
+    assert_eq!(w3.status, GameStatus::Won);
+    assert_eq!(
+        ev,
+        vec![
+            SimEvent::Clicked {
+                button: "ganar".into()
+            },
+            SimEvent::GameOver {
+                status: GameStatus::Won
+            },
+        ]
+    );
+
+    // `self` without a player emits `ActionFailed` with `button <id>`.
+    let mut no_player =
+        parse_dsl("scene s mode=2d\nui golpe button(Golpe) -> hurt(self)\n").unwrap();
+    let golpe = no_player.ui("golpe").unwrap().clone();
+    let ev = press_button(&mut no_player, &golpe, &src, &mut saves);
+    assert_eq!(
+        ev.first(),
+        Some(&SimEvent::Clicked {
+            button: "golpe".into()
+        })
+    );
+    assert!(
+        ev.iter()
+            .any(|e| matches!(e, SimEvent::ActionFailed { rule, .. } if rule == "button golpe")),
+        "{ev:?}"
+    );
+}
+
+#[test]
+fn a_menu_and_back() {
+    let src = mem_source(
+        &[
+            (
+                "menu",
+                "scene menu mode=2d\nui jugar button(Jugar) -> goto(nivel)\n",
+            ),
+            (
+                "nivel",
+                "scene nivel mode=2d\n\
+                 e heroe @rect(1,1) at(0,0) +ctrl_basic\n\
+                 ui volver button(Volver) screen=won -> goto(menu)\n\
+                 on timer(1) -> win\n",
+            ),
+            (
+                "nivel_regla",
+                "scene nivel_regla mode=2d\non timer(0.5) -> win, goto(menu)\n",
+            ),
+        ],
+        &[],
+        false,
+    );
+    let script = InputScript::parse("10:click(jugar),200:click(volver)").unwrap();
+
+    let mut w1 = load_named(&src, "menu");
+    let ev1 = simulate_game(&mut w1, 300, DT, &script, &src);
+
+    let mut w2 = load_named(&src, "menu");
+    let ev2 = simulate_game(&mut w2, 300, DT, &script, &src);
+
+    assert_eq!(ev1, ev2);
+    assert_eq!(w1, w2);
+    assert_eq!(w1.config.name, "menu");
+    assert_eq!(w1.status, GameStatus::Playing);
+    assert_eq!(
+        ev1,
+        vec![
+            SimEvent::Clicked {
+                button: "jugar".into()
+            },
+            SimEvent::SceneChanged {
+                scene: "nivel".into()
+            },
+            SimEvent::GameOver {
+                status: GameStatus::Won
+            },
+            SimEvent::Clicked {
+                button: "volver".into()
+            },
+            SimEvent::SceneChanged {
+                scene: "menu".into()
+            },
+        ]
+    );
+
+    // A rule with `goto` after winning still does nothing.
+    let mut w_rule = load_named(&src, "nivel_regla");
+    let ev_rule = simulate_game(&mut w_rule, 60, DT, &InputScript::default(), &src);
+    assert_eq!(w_rule.config.name, "nivel_regla");
+    assert_eq!(w_rule.status, GameStatus::Won);
+    assert!(!ev_rule
+        .iter()
+        .any(|e| matches!(e, SimEvent::SceneChanged { .. })));
+}
+
+#[test]
+fn a_menu_does_not_overwrite_the_autosave() {
+    let src = mem_source(
+        &[
+            (
+                "menu",
+                "scene menu mode=2d\n\
+                 ui jugar button(Jugar) -> goto(nivel)\n\
+                 ui continuar button(Continuar) -> load(auto)\n",
+            ),
+            (
+                "nivel",
+                "scene nivel mode=2d\n\
+                 var monedas=0\n\
+                 e heroe @rect(1,1) at(0,0) +ctrl_basic\n\
+                 ui salir button(Menu) screen=pause -> goto(menu)\n\
+                 ui a_corte button(Corte) screen=pause -> goto(corte)\n\
+                 ui a_pausa button(Pausa) screen=pause -> goto(pausa_sola)\n\
+                 on start -> add(monedas 1)\n",
+            ),
+            ("corte", "scene corte mode=2d\n"),
+            (
+                "pausa_sola",
+                "scene pausa_sola mode=2d\nui seguir button(Seguir) screen=pause\n",
+            ),
+            (
+                "nivel_regla",
+                "scene nivel_regla mode=2d\n\
+                 e heroe @rect(1,1) at(0,0) +ctrl_basic\n\
+                 on timer(0.1) -> goto(menu)\n",
+            ),
+        ],
+        &[],
+        true,
+    );
+
+    let mut saves = MemSaves::default();
+    let mut w = load_named(&src, "menu");
+
+    // menu -> nivel autosaves `nivel`.
+    let jugar = w.ui("jugar").unwrap().clone();
+    let ev = press_button(&mut w, &jugar, &src, &mut saves);
+    assert_eq!(w.config.name, "nivel");
+    assert!(ev.contains(&SimEvent::GameSaved {
+        slot: AUTOSAVE_SLOT.into()
+    }));
+
+    // nivel -> menu does NOT overwrite `auto`.
+    let salir = w.ui("salir").unwrap().clone();
+    let ev = press_button(&mut w, &salir, &src, &mut saves);
+    assert_eq!(w.config.name, "menu");
+    assert!(
+        !ev.iter().any(|e| matches!(e, SimEvent::GameSaved { .. })),
+        "{ev:?}"
+    );
+    let saved_text = saves.read(AUTOSAVE_SLOT).unwrap().unwrap();
+    assert_eq!(save_scene_of(&saved_text).unwrap(), "nivel");
+
+    // `load(auto)` from the menu returns to `nivel`.
+    let continuar = w.ui("continuar").unwrap().clone();
+    let ev = press_button(&mut w, &continuar, &src, &mut saves);
+    assert_eq!(w.config.name, "nivel");
+    assert!(ev.contains(&SimEvent::GameLoaded {
+        slot: AUTOSAVE_SLOT.into(),
+        scene: "nivel".into(),
+        skipped: 0,
+    }));
+
+    // A rule going to a menu does not overwrite `auto` either.
+    let mut w_rule = load_named(&src, "nivel_regla");
+    let ev = simulate_game_with_saves(
+        &mut w_rule,
+        20,
+        DT,
+        &InputScript::default(),
+        &src,
+        &mut saves,
+    );
+    assert_eq!(w_rule.config.name, "menu");
+    assert!(
+        !ev.iter().any(|e| matches!(e, SimEvent::GameSaved { .. })),
+        "{ev:?}"
+    );
+    let saved_text = saves.read(AUTOSAVE_SLOT).unwrap().unwrap();
+    assert_eq!(save_scene_of(&saved_text).unwrap(), "nivel");
+
+    // A playerless scene WITHOUT `ui` still autosaves.
+    let mut w_corte = load_named(&src, "nivel");
+    let a_corte = w_corte.ui("a_corte").unwrap().clone();
+    let ev = press_button(&mut w_corte, &a_corte, &src, &mut saves);
+    assert_eq!(w_corte.config.name, "corte");
+    assert!(ev.contains(&SimEvent::GameSaved {
+        slot: AUTOSAVE_SLOT.into()
+    }));
+    let saved_text = saves.read(AUTOSAVE_SLOT).unwrap().unwrap();
+    assert_eq!(save_scene_of(&saved_text).unwrap(), "corte");
+
+    // A playerless scene whose only button is `screen=pause` still autosaves.
+    let mut w_pausa = load_named(&src, "nivel");
+    let a_pausa = w_pausa.ui("a_pausa").unwrap().clone();
+    let ev = press_button(&mut w_pausa, &a_pausa, &src, &mut saves);
+    assert_eq!(w_pausa.config.name, "pausa_sola");
+    assert!(ev.contains(&SimEvent::GameSaved {
+        slot: AUTOSAVE_SLOT.into()
+    }));
+    let saved_text = saves.read(AUTOSAVE_SLOT).unwrap().unwrap();
+    assert_eq!(save_scene_of(&saved_text).unwrap(), "pausa_sola");
+}
+
+#[test]
+fn playing_again_after_dying_has_health() {
+    let src = mem_source(
+        &[
+            (
+                "menu",
+                "scene menu mode=2d\nui jugar button(Jugar) -> goto(nivel)\n",
+            ),
+            (
+                "nivel",
+                "scene nivel mode=2d\n\
+                 var monedas=0\n\
+                 e heroe @rect(1,1) at(0,0) +ctrl_basic +hp(3)\n\
+                 ui matar button(Matar) -> hurt(self 3)\n\
+                 ui herir button(Herir) -> hurt(self 1)\n\
+                 ui otra button(Otra) screen=lost -> goto(nivel)\n\
+                 ui al_menu button(Menu) screen=lost -> goto(menu)\n\
+                 ui siguiente button(Sig) -> goto(nivel2)\n\
+                 on start -> add(monedas 2)\n\
+                 on dead(heroe) -> lose\n",
+            ),
+            (
+                "nivel_sin_lose",
+                "scene nivel_sin_lose mode=2d\n\
+                 var monedas=0\n\
+                 e heroe @rect(1,1) at(0,0) +ctrl_basic +hp(3)\n\
+                 ui matar button(Matar) -> hurt(self 3)\n\
+                 on start -> add(monedas 2)\n\
+                 on dead(heroe) -> goto(menu)\n",
+            ),
+            (
+                "nivel2",
+                "scene nivel2 mode=2d\n\
+                 var monedas=0\n\
+                 e heroe @rect(1,1) at(0,0) +ctrl_basic +hp(3)\n",
+            ),
+        ],
+        &["monedas", "hp"],
+        false,
+    );
+
+    // 1. Die, press `goto(nivel)` -> full health (3), kept `monedas` passes, and can die again.
+    let mut w = load_named(&src, "nivel");
+    let script = InputScript::parse("5:click(matar),10:click(otra),15:click(matar)").unwrap();
+    let ev = simulate_game(&mut w, 25, DT, &script, &src);
+    assert_eq!(w.status, GameStatus::Lost);
+    assert_eq!(w.var("monedas").unwrap().value, 4.0);
+    assert_eq!(
+        ev.iter()
+            .filter(|e| matches!(e, SimEvent::Dead { entity } if entity == "heroe"))
+            .count(),
+        2,
+        "{ev:?}"
+    );
+
+    // Check health right after clicking `otra` (before dying a second time).
+    let mut w = load_named(&src, "nivel");
+    let script = InputScript::parse("5:click(matar),10:click(otra)").unwrap();
+    simulate_game(&mut w, 12, DT, &script, &src);
+    assert_eq!(w.status, GameStatus::Playing);
+    assert_eq!(w.get_entity("heroe").unwrap().hp.unwrap().current, 3);
+    assert_eq!(w.var("monedas").unwrap().value, 4.0);
+
+    // 2. Same passing through a playerless menu (`carried_hp` must not store 0).
+    let mut w = load_named(&src, "nivel");
+    let mut saves = MemSaves::default();
+    let script = InputScript::parse("5:click(matar),10:click(al_menu)").unwrap();
+    simulate_game_with_saves(&mut w, 12, DT, &script, &src, &mut saves);
+    assert_eq!(w.config.name, "menu");
+    assert_eq!(w.logic.carried_hp, None);
+    let jugar = w.ui("jugar").unwrap().clone();
+    press_button(&mut w, &jugar, &src, &mut saves);
+    assert_eq!(w.config.name, "nivel");
+    assert_eq!(w.get_entity("heroe").unwrap().hp.unwrap().current, 3);
+    assert_eq!(w.var("monedas").unwrap().value, 2.0);
+    // And can die again.
+    let script = InputScript::parse("1:click(matar)").unwrap();
+    simulate_game_with_saves(&mut w, 5, DT, &script, &src, &mut saves);
+    assert_eq!(w.status, GameStatus::Lost);
+
+    // 3. Same with `on dead(heroe) -> goto(menu)` without `lose`.
+    let mut w = load_named(&src, "nivel_sin_lose");
+    let script = InputScript::parse("5:click(matar),10:click(jugar)").unwrap();
+    simulate_game(&mut w, 12, DT, &script, &src);
+    assert_eq!(w.config.name, "nivel");
+    assert_eq!(w.status, GameStatus::Playing);
+    assert_eq!(w.get_entity("heroe").unwrap().hp.unwrap().current, 3);
+    assert_eq!(w.var("monedas").unwrap().value, 4.0);
+    let script = InputScript::parse("1:click(matar)").unwrap();
+    simulate_game(&mut w, 5, DT, &script, &src);
+    assert_eq!(w.status, GameStatus::Lost);
+
+    // 4. With 2 of 3 health and the game still playing, 2 IS kept.
+    let mut w = load_named(&src, "nivel");
+    let script = InputScript::parse("5:click(herir),10:click(siguiente)").unwrap();
+    simulate_game(&mut w, 12, DT, &script, &src);
+    assert_eq!(w.config.name, "nivel2");
+    assert_eq!(w.get_entity("heroe").unwrap().hp.unwrap().current, 2);
+    assert_eq!(w.var("monedas").unwrap().value, 2.0);
+}
+
+#[test]
+fn clicks_that_cannot_be() {
+    assert_eq!(screen_of(GameStatus::Playing), UiScreen::Game);
+    assert_eq!(screen_of(GameStatus::Won), UiScreen::Won);
+    assert_eq!(screen_of(GameStatus::Lost), UiScreen::Lost);
+
+    // Range with click is an error with the exact hint.
+    for bad in [
+        "30-40:click(jugar)",
+        "30-30:click(jugar)",
+        "0-5:right+click(jugar)",
+    ] {
+        let err = InputScript::parse(bad).unwrap_err();
+        assert!(
+            err.contains("click needs a single tick, as 30:click(jugar)"),
+            "{bad} -> {err}"
+        );
+    }
+
+    let mut w = parse_dsl(
+        "scene s mode=2d\n\
+         var n=0\n\
+         ui aviso text(Hola)\n\
+         ui pausa button(Pausa) screen=pause -> add(n 1)\n\
+         ui otra button(Otra) screen=lost -> add(n 10)\n\
+         ui ganar button(Ganar) -> win\n\
+         ui juego button(Juego) -> add(n 100)\n",
+    )
+    .unwrap();
+
+    assert_eq!(button_now(&w, "nada").unwrap_err(), "no button 'nada'");
+    assert_eq!(button_now(&w, "aviso").unwrap_err(), "no button 'aviso'");
+    assert_eq!(
+        button_now(&w, "otra").unwrap_err(),
+        "button 'otra' is on the lost screen"
+    );
+    assert_eq!(button_now(&w, "pausa").unwrap().id, "pausa");
+
+    // `check_script_actions` ignores clicks (the button may live in another scene).
+    let script = InputScript::parse(
+        "0:click(nada),1:click(otra),2:click(pausa)+click(ganar),3:click(juego),4:click(pausa)",
+    )
+    .unwrap();
+    check_script_actions(&w, &script).unwrap();
+    let clicks_2: Vec<&str> = script.clicks(2).collect();
+    assert_eq!(clicks_2, ["pausa", "ganar"]);
+    assert!(script.clicks_from(4));
+    assert!(!script.clicks_from(5));
+
+    let ev = simulate_with_inputs(&mut w, 10, DT, &script);
+    assert!(
+        ev.contains(&SimEvent::ActionFailed {
+            rule: "click(nada)".into(),
+            msg: "no button 'nada'".into(),
+        }),
+        "{ev:?}"
+    );
+    assert!(
+        ev.contains(&SimEvent::ActionFailed {
+            rule: "click(otra)".into(),
+            msg: "button 'otra' is on the lost screen".into(),
+        }),
+        "{ev:?}"
+    );
+    assert!(
+        ev.contains(&SimEvent::ActionFailed {
+            rule: "click(juego)".into(),
+            msg: "button 'juego' is on the game screen".into(),
+        }),
+        "{ev:?}"
+    );
+    assert_eq!(w.status, GameStatus::Won);
+    assert_eq!(w.var("n").unwrap().value, 2.0);
+}
+
+#[test]
+fn scripts_without_clicks_run_the_same() {
+    let raw = include_str!("../../../examples/logica/monedas.dsl");
+    let script = InputScript::parse("0-400:right,40-45:act").unwrap();
+    assert!(!script.clicks_from(0));
+
+    let mut w = parse_dsl(raw).unwrap();
+    let ev = simulate_with_inputs(&mut w, 600, DT, &script);
+    assert_eq!(w.status, GameStatus::Won);
+    assert_eq!(w.tick, 170, "monedas.dsl must stop on the exact same tick");
+
+    let src = mem_source(&[("monedas", raw)], &[], false);
+    let mut w_game = load_named(&src, "monedas");
+    let ev_game = simulate_game(&mut w_game, 600, DT, &script, &src);
+    assert_eq!(w_game.status, GameStatus::Won);
+    assert_eq!(w_game.tick, w.tick);
+    assert_eq!(ev_game, ev);
+}
+
+#[test]
+fn restart_and_quit_from_a_button() {
+    // With a scenes folder (`MemSource`).
+    let src = mem_source(
+        &[
+            (
+                "a",
+                "scene a mode=2d\n\
+                 var n=0\n\
+                 ui ir button(Ir) -> goto(b)\n\
+                 ui salir button(Salir) screen=pause -> quit\n\
+                 on every(0.1) -> add(n 1)\n",
+            ),
+            (
+                "b",
+                "scene b mode=2d\n\
+                 var n=0\n\
+                 ui reinicia button(Reinicia) screen=pause -> restart\n",
+            ),
+        ],
+        &["n"],
+        false,
+    );
+    let mut w = load_named(&src, "a");
+    let script = InputScript::parse("10:click(ir),15:click(reinicia),25:click(salir)").unwrap();
+    let ev = simulate_game(&mut w, 100, DT, &script, &src);
+    assert_eq!(w.config.name, "a");
+    assert_eq!(w.tick, 10);
+    assert_eq!(w.var("n").unwrap().value, 1.0);
+    assert!(ev.contains(&SimEvent::Clicked {
+        button: "reinicia".into()
+    }));
+    assert!(ev.contains(&SimEvent::Restarted));
+    assert_eq!(
+        ev.last(),
+        Some(&SimEvent::Quit),
+        "quit stops before tick 25: {ev:?}"
+    );
+
+    // Without a scenes folder (`simulate_with_inputs`).
+    let single = "scene s mode=2d\n\
+                  var n=0\n\
+                  ui reinicia button(Reinicia) screen=pause -> restart\n\
+                  ui salir button(Salir) screen=pause -> quit\n\
+                  ui ir button(Ir) -> goto(otra)\n\
+                  on every(0.1) -> add(n 1)\n";
+    let mut w = parse_dsl(single).unwrap();
+    let script = InputScript::parse("10:click(reinicia),15:click(salir)").unwrap();
+    let ev = simulate_with_inputs(&mut w, 100, DT, &script);
+    assert_eq!(w.tick, 5);
+    assert_eq!(w.var("n").unwrap().value, 0.0);
+    assert!(ev.contains(&SimEvent::Restarted));
+    assert_eq!(ev.last(), Some(&SimEvent::Quit));
+
+    // Pending `goto` from a button stays in `world.logic` when there is no scene folder.
+    let mut w = parse_dsl(single).unwrap();
+    let script = InputScript::parse("2:click(ir)").unwrap();
+    simulate_with_inputs(&mut w, 5, DT, &script);
+    assert_eq!(
+        w.logic.goto,
+        Some(GotoRequest {
+            scene: "otra".into(),
+            at: None,
+        })
+    );
+}
+
+#[test]
+fn project_checks_look_at_buttons() {
+    let dir = temp_dir("checks");
+    fs::create_dir_all(dir.join("assets")).unwrap();
+    let dsl = "scene menu mode=2d\n\
+               e h @rect(1,1) at(0,0)\n\
+               ui aviso text(Mira img(x.png) y -> sound(falso.wav))\n\
+               ui jugar button(Jugar) -> goto(falta)\n\
+               ui tono button(Tono -> img(no.png)) -> sound(clic.wav), p(h img(real.png))\n";
+    fs::write(dir.join("menu.dsl"), dsl).unwrap();
+    fs::write(dir.join("proyecto.orbit"), "game J start=menu\n").unwrap();
+
+    let src = DirSource::open(&dir).unwrap();
+    let issues = check_project(&src);
+    assert!(
+        issues.contains(&ProjectIssue::MissingScene {
+            from: "menu".into(),
+            to: "falta".into(),
+        }),
+        "{issues:?}"
+    );
+
+    let world = src.load("menu").unwrap();
+    assert_eq!(missing_sounds(&world, &dir.join("assets")), ["clic.wav"]);
+
+    let refs: Vec<String> = asset_refs(dsl).into_iter().collect();
+    assert_eq!(refs, ["clic.wav", "real.png"]);
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_button_that_destroys_and_saves_leaves_a_clean_save() {
+    let src = mem_source(
+        &[(
+            "nivel",
+            "scene nivel mode=2d\n\
+             e suelo @rect(20,1) at(0,0) +static +col\n\
+             e puerta @rect(1,1) at(0,1) +static +col\n\
+             ui abrir button(Abrir) -> destroy(puerta), save\n\
+             ui cargar button(Cargar) -> load\n",
+        )],
+        &[],
+        false,
+    );
+    let mut w = load_named(&src, "nivel");
+    let script = InputScript::parse("5:click(abrir),10:click(cargar)").unwrap();
+    let ev = simulate_game(&mut w, 15, DT, &script, &src);
+    assert!(
+        ev.contains(&SimEvent::GameLoaded {
+            slot: "1".into(),
+            scene: "nivel".into(),
+            skipped: 0,
+        }),
+        "{ev:?}"
+    );
+    assert!(w.get_entity("puerta").is_none());
 }

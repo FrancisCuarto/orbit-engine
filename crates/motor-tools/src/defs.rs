@@ -130,7 +130,7 @@ fn simulate_schema() -> Value {
             },
             "inputs": {
                 "type": "string",
-                "description": "Comma-separated '<from>-<to>:<keys>' or '<tick>:<keys>' (ticks from the start, inclusive); keys = input actions joined by '+': left|right|fwd|back|jump|attack|interact|pause or the scene's own `input` actions (act = interact), or look(<degrees>) = how far the player has turned an `orbit` camera. E.g. '0-90:right,40-42:right+jump'"
+                "description": "Comma-separated '<from>-<to>:<keys>' or '<tick>:<keys>' (ticks from the start, inclusive); keys = input actions joined by '+': left|right|fwd|back|jump|attack|interact|pause or the scene's own `input` actions (act = interact), look(<degrees>) = how far the player has turned an `orbit` camera, or click(<button id>) (single tick only, presses an interface button before that tick). E.g. '0-90:right,40-42:right+jump,100:click(jugar)'"
             },
             "tries": {
                 "type": "array",
