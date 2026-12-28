@@ -5,6 +5,7 @@ pub mod controls;
 pub mod hud;
 pub mod play;
 pub mod screen;
+pub mod ui;
 
 pub use controls::{actions_from, read_keyboard_and_mouse, Gamepads, Pressed};
 pub use motor_audio::Audio;

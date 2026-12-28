@@ -70,7 +70,7 @@ pub fn hud(world: &World) -> Hud {
 }
 
 /// The display is drawn over the game, so its colors don't follow Studio's theme.
-const PANEL: Color32 = Color32::from_rgba_premultiplied(8, 10, 20, 170);
+pub(crate) const PANEL: Color32 = Color32::from_rgba_premultiplied(8, 10, 20, 170);
 const HEART: Color32 = Color32::from_rgb(0xff, 0x4d, 0x6d);
 const HEART_EMPTY: Color32 = Color32::from_rgb(0x4a, 0x4e, 0x69);
 const TEXT: Color32 = Color32::from_rgb(0xf4, 0xf4, 0xf8);
