@@ -3,8 +3,8 @@
 //! Seeded PCG32 random numbers, bit-exact with Godot's `RandomNumberGenerator`.
 //! No `randomize()`: the simulation is deterministic, so callers always pass a seed.
 
-/// Godot's default stream (`PCG_DEFAULT_INC_64`).
-const DEFAULT_INC: u64 = 1442695040888963407;
+/// Godot's default stream (`PCG_DEFAULT_INC_64`), as `pcg32_srandom_r` stores it.
+const INC: u64 = (1442695040888963407 << 1) | 1;
 /// Godot's `CMP_EPSILON`, a double even in float code.
 const CMP_EPSILON: f64 = 0.00001;
 
@@ -12,17 +12,12 @@ const CMP_EPSILON: f64 = 0.00001;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Rng {
     state: u64,
-    inc: u64,
     seed: u64,
 }
 
 impl Rng {
     pub fn new(seed: u64) -> Self {
-        let mut rng = Rng {
-            state: 0,
-            inc: (DEFAULT_INC << 1) | 1,
-            seed,
-        };
+        let mut rng = Rng { state: 0, seed };
         rng.set_seed(seed);
         rng
     }
@@ -53,9 +48,7 @@ impl Rng {
     /// A uniform `u32` (`pcg32_random_r`, XSH RR output).
     pub fn randi(&mut self) -> u32 {
         let old = self.state;
-        self.state = old
-            .wrapping_mul(6364136223846793005)
-            .wrapping_add(self.inc | 1);
+        self.state = old.wrapping_mul(6364136223846793005).wrapping_add(INC);
         let xorshifted = (((old >> 18) ^ old) >> 27) as u32;
         xorshifted.rotate_right((old >> 59) as u32)
     }

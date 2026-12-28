@@ -1,6 +1,7 @@
 // Adapted from Godot Engine (MIT): core/math/math_funcs.h. See LICENSES/godot-LICENSE.txt
 //! Cubic (Catmull-Rom) and Bézier interpolation of scalars.
 
+use super::funcs::angle_difference;
 use glam::FloatExt;
 use std::f32::consts::TAU;
 
@@ -15,12 +16,9 @@ pub fn cubic_interpolate(from: f32, to: f32, pre: f32, post: f32, weight: f32) -
 /// Unwraps the four angles so each step goes the short way round.
 fn unwrap_angles(from: f32, to: f32, pre: f32, post: f32) -> [f32; 4] {
     let from_rot = from % TAU;
-    let pre_diff = (pre - from_rot) % TAU;
-    let pre_rot = from_rot + (2.0 * pre_diff) % TAU - pre_diff;
-    let to_diff = (to - from_rot) % TAU;
-    let to_rot = from_rot + (2.0 * to_diff) % TAU - to_diff;
-    let post_diff = (post - to_rot) % TAU;
-    let post_rot = to_rot + (2.0 * post_diff) % TAU - post_diff;
+    let to_rot = from_rot + angle_difference(from_rot, to);
+    let pre_rot = from_rot + angle_difference(from_rot, pre);
+    let post_rot = to_rot + angle_difference(to_rot, post);
     [from_rot, to_rot, pre_rot, post_rot]
 }
 
