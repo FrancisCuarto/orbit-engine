@@ -167,6 +167,8 @@ fn action_sentence(a: &RuleAction) -> String {
             s.file,
             (s.vol * 100.0).round()
         ),
+        RuleAction::Restart => t("start again", "empezar de nuevo").to_string(),
+        RuleAction::Quit => t("quit the game", "salir del juego").to_string(),
     }
 }
 
@@ -277,9 +279,11 @@ enum ActionKind {
     Camera,
     Shake,
     Sound,
+    Restart,
+    Quit,
 }
 
-const ACTION_KINDS: [(ActionKind, Tr); 16] = [
+const ACTION_KINDS: [(ActionKind, Tr); 18] = [
     (ActionKind::Win, Tr("win", "ganar")),
     (ActionKind::Lose, Tr("lose", "perder")),
     (
@@ -317,6 +321,8 @@ const ACTION_KINDS: [(ActionKind, Tr); 16] = [
         ActionKind::Sound,
         Tr("play a sound", "reproducir un sonido"),
     ),
+    (ActionKind::Restart, Tr("start again", "empezar de nuevo")),
+    (ActionKind::Quit, Tr("quit the game", "salir del juego")),
 ];
 
 #[derive(Debug, Clone)]
@@ -452,6 +458,8 @@ impl ActionDraft {
                 d.sound = s.file.clone();
                 d.amount = s.vol;
             }
+            RuleAction::Restart => d.kind = ActionKind::Restart,
+            RuleAction::Quit => d.kind = ActionKind::Quit,
         }
         d
     }
@@ -571,6 +579,8 @@ impl ActionDraft {
                     })
                 )
             }
+            ActionKind::Restart => "restart".to_string(),
+            ActionKind::Quit => "quit".to_string(),
         })
     }
 }
@@ -1007,7 +1017,10 @@ fn draft_editor(
                         }
                         volume_slider(ui, &mut a.amount);
                     }
-                    ActionKind::Win | ActionKind::Lose => {}
+                    ActionKind::Win
+                    | ActionKind::Lose
+                    | ActionKind::Restart
+                    | ActionKind::Quit => {}
                 }
                 if ui.small_button("×").on_hover_text(t("Remove this action", "Quitar esta acción")).clicked() {
                     remove = Some(i);
@@ -1482,5 +1495,49 @@ mod tests {
             sentence(&r),
             "Al empezar: dar 2 de vida a heroe1, volver al inicio a heroe1, borrar eso"
         );
+    }
+
+    #[test]
+    fn restart_and_quit_draft_roundtrip() {
+        let world = parse_dsl(BASE).unwrap();
+        assert!(ACTION_KINDS
+            .iter()
+            .any(|(k, l)| *k == ActionKind::Restart && l.get() == "empezar de nuevo"));
+        assert!(ACTION_KINDS
+            .iter()
+            .any(|(k, l)| *k == ActionKind::Quit && l.get() == "salir del juego"));
+
+        for (line, expected_sentence) in [
+            (
+                "on dead(:heroe) -> restart",
+                "Cuando un heroe se quede sin vida: empezar de nuevo",
+            ),
+            (
+                "on press(pause) -> quit",
+                "Al pulsar pausa: salir del juego",
+            ),
+        ] {
+            let r = rule(line);
+            assert_eq!(sentence(&r), expected_sentence);
+            let mut draft = Draft::from_rule(&r, &world);
+            assert_eq!(draft.patch().unwrap(), line);
+            let _ = egui::Context::default().run(Default::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let asked = std::cell::Cell::new(None);
+                    let listen = Listen {
+                        playing: None,
+                        asked: &asked,
+                    };
+                    draft_editor(ui, &mut draft, &world, &[], &[], &listen);
+                });
+            });
+            assert_eq!(draft.patch().unwrap(), line);
+        }
+
+        let mut action = ActionDraft::new(&world);
+        action.kind = ActionKind::Restart;
+        assert_eq!(action.to_dsl().unwrap(), "restart");
+        action.kind = ActionKind::Quit;
+        assert_eq!(action.to_dsl().unwrap(), "quit");
     }
 }

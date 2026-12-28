@@ -460,6 +460,12 @@ fn run_action(world: &mut World, action: &RuleAction, c: &Ctx, t: &mut Tick) -> 
                 vol: s.vol,
             });
         }
+        RuleAction::Restart => {
+            world.events.push(SimEvent::Restarted);
+        }
+        RuleAction::Quit => {
+            world.events.push(SimEvent::Quit);
+        }
     }
     Ok(())
 }

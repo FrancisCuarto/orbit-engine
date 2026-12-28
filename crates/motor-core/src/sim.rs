@@ -470,6 +470,7 @@ pub fn simulate_with_inputs(
     dt: f32,
     script: &InputScript,
 ) -> Vec<SimEvent> {
+    let start = world.clone();
     let mut all_events = Vec::new();
     for t in 0..ticks {
         if world.status != GameStatus::Playing {
@@ -478,6 +479,14 @@ pub fn simulate_with_inputs(
         world.input = script.at(t);
         step(world, dt);
         all_events.extend(world.events.iter().cloned());
+        let restarted = world.events.contains(&SimEvent::Restarted);
+        let quit = world.events.contains(&SimEvent::Quit);
+        if restarted {
+            *world = start.clone();
+        }
+        if quit {
+            break;
+        }
     }
     world.input = InputState::default();
     all_events

@@ -579,6 +579,10 @@ pub enum RuleAction {
     Shake(f32),
     /// `sound(<file> [vol=V])`: plays a sound once.
     Sound(Sound),
+    /// `restart`: the game starts again.
+    Restart,
+    /// `quit`: the game closes.
+    Quit,
 }
 
 /// `on <event> -> <action>, <action>…`. At most one rule per event.
@@ -680,6 +684,10 @@ pub enum SimEvent {
         rule: String,
         msg: String,
     },
+    /// The game starts again: whoever runs it puts back the world it started with.
+    Restarted,
+    /// The game asks to be closed.
+    Quit,
 }
 
 /// Bookkeeping of the running game's rules. Not part of the DSL.

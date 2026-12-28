@@ -253,6 +253,8 @@ fn parse_action(s: &str) -> Result<RuleAction, String> {
         "respawn" => RuleAction::Respawn(None),
         "save" => RuleAction::Save(DEFAULT_SLOT.to_string()),
         "load" => RuleAction::Load(DEFAULT_SLOT.to_string()),
+        "restart" => RuleAction::Restart,
+        "quit" => RuleAction::Quit,
         _ => {
             if let Some(inner) = strip_func(s, "respawn") {
                 RuleAction::Respawn(Some(parse_target(inner.trim())?))
@@ -295,7 +297,7 @@ fn parse_action(s: &str) -> Result<RuleAction, String> {
                 RuleAction::Patch { target, tokens }
             } else {
                 return Err(format!(
-                    "unknown rule action '{s}', expected win|lose|respawn|set|add|destroy|spawn|p|hurt|heal|goto|save|load|camera|shake|sound"
+                    "unknown rule action '{s}', expected win|lose|respawn|set|add|destroy|spawn|p|hurt|heal|goto|save|load|camera|shake|sound|restart|quit"
                 ));
             }
         }
@@ -442,6 +444,8 @@ pub fn format_action(a: &RuleAction) -> String {
         RuleAction::Camera { id, seconds } => format!("camera({id} {})", fmt_f32(*seconds)),
         RuleAction::Shake(s) => format!("shake({})", fmt_f32(*s)),
         RuleAction::Sound(s) => format!("sound({})", format_sound(s)),
+        RuleAction::Restart => "restart".to_string(),
+        RuleAction::Quit => "quit".to_string(),
     }
 }
 
@@ -509,6 +513,9 @@ pub fn validate_rules(world: &World) -> Result<(), String> {
                     if !target_ok(t) =>
                 {
                     return fail(&format!("entity '{}' does not exist", format_target(t)));
+                }
+                RuleAction::Restart if rule.event == RuleEvent::Start => {
+                    return fail("restart in 'on start' would never let the game begin");
                 }
                 _ => {}
             }

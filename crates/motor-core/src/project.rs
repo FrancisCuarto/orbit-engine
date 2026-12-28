@@ -387,7 +387,8 @@ fn load_from_slot(
 /// 3. `goto` (`change_scene`, only while `Playing`);
 /// 4. `autosave` to slot `auto` when step 3 changed scene and `src.autosave()` is true.
 ///
-/// Steps 1 and 2 run even when the game is over (`Won` or `Lost`).
+/// Steps 1 and 2 run even when the game is over (`Won` or `Lost`). If this tick emitted
+/// `Restarted`, step 1 still runs and any pending `load` and `goto` are discarded.
 pub fn after_tick(
     world: &mut World,
     src: &dyn SceneSource,
@@ -403,6 +404,12 @@ pub fn after_tick(
                 msg,
             }),
         }
+    }
+
+    if world.events.contains(&SimEvent::Restarted) {
+        world.logic.load = None;
+        world.logic.goto = None;
+        return events;
     }
 
     if let Some(slot) = world.logic.load.take() {
@@ -469,12 +476,22 @@ pub fn simulate_game_with_saves(
     src: &dyn SceneSource,
     saves: &mut dyn SaveStore,
 ) -> Vec<SimEvent> {
+    let start = world.clone();
     let mut all_events = Vec::new();
     for t in 0..ticks {
         if world.status != GameStatus::Playing {
             break;
         }
-        all_events.extend(game_tick(world, script.at(t), dt, src, saves));
+        let events = game_tick(world, script.at(t), dt, src, saves);
+        let restarted = events.contains(&SimEvent::Restarted);
+        let quit = events.contains(&SimEvent::Quit);
+        all_events.extend(events);
+        if restarted {
+            *world = start.clone();
+        }
+        if quit {
+            break;
+        }
     }
     world.input = InputState::default();
     all_events
