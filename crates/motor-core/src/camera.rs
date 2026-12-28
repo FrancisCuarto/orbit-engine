@@ -18,11 +18,11 @@ pub(crate) enum CamLine {
 /// Points closer than this could be written as the same one (the file keeps 4 decimals).
 const MIN_GAP: f32 = 1e-3;
 
-fn near(a: f32, b: f32) -> bool {
+pub(crate) fn near(a: f32, b: f32) -> bool {
     (a - b).abs() < 1e-6
 }
 
-fn parse_range_f32(name: &str, v: &str, min: f32, max: f32) -> Result<f32, String> {
+pub(crate) fn parse_range_f32(name: &str, v: &str, min: f32, max: f32) -> Result<f32, String> {
     let n = parse_f32(v)?;
     if !(min..=max).contains(&n) {
         return Err(format!("{name} must be from {min} to {max}, got '{v}'"));

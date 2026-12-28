@@ -85,11 +85,16 @@ pub fn parse_rule(tokens: &[String]) -> Result<(RuleEvent, Option<Vec<RuleAction
     if body == "none" {
         return Ok((event, None));
     }
-    let actions = split_top_level(&body)
+    let actions = parse_actions(&body)?;
+    Ok((event, Some(actions)))
+}
+
+/// Parses a comma-separated list of rule actions (`<action>[, <action>…]`).
+pub(crate) fn parse_actions(body: &str) -> Result<Vec<RuleAction>, String> {
+    split_top_level(body)
         .into_iter()
         .map(|a| parse_action(a.trim()))
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok((event, Some(actions)))
+        .collect()
 }
 
 /// Splits on commas that are not inside parentheses.
@@ -455,22 +460,39 @@ pub fn format_rule(r: &Rule) -> String {
     format!("on {} -> {}", format_event(&r.event), actions.join(", "))
 }
 
+/// Checks that every variable, element, camera and entity id an action names exists.
+pub(crate) fn check_action(world: &World, action: &RuleAction) -> Result<(), String> {
+    match action {
+        RuleAction::Set(v, _) | RuleAction::Add(v, _) if world.var(v).is_none() => {
+            Err(format!("variable '{v}' does not exist"))
+        }
+        RuleAction::Spawn { element, .. } if world.element(element).is_none() => {
+            Err(format!("element '{element}' does not exist"))
+        }
+        RuleAction::Camera { id, .. } if world.cam(id).is_none() => {
+            Err(format!("camera '{id}' does not exist"))
+        }
+        RuleAction::Respawn(Some(Target::Id(id)))
+        | RuleAction::Destroy(Target::Id(id))
+        | RuleAction::Hurt(Target::Id(id), _)
+        | RuleAction::Heal(Target::Id(id), _)
+        | RuleAction::Patch {
+            target: Target::Id(id),
+            ..
+        } if world.get_entity(id).is_none() => Err(format!("entity '{id}' does not exist")),
+        _ => Ok(()),
+    }
+}
+
 /// Checks that every variable, element and fixed id the rules use exists. The error names
 /// the rule.
 pub fn validate_rules(world: &World) -> Result<(), String> {
     for rule in &world.rules {
         let fail = |what: &str| Err(format!("rule '{}': {what}", format_rule(rule)));
-        let var_ok = |v: &str| world.var(v).is_some();
-        let element_ok = |n: &str| world.element(n).is_some();
-        let id_ok = |id: &str| world.get_entity(id).is_some();
         let selector_ok = |s: &Selector| match s {
-            Selector::Id(id) => id_ok(id),
-            Selector::Element(n) => element_ok(n),
+            Selector::Id(id) => world.get_entity(id).is_some(),
+            Selector::Element(n) => world.element(n).is_some(),
             Selector::Tag(_) => true,
-        };
-        let target_ok = |t: &Target| match t {
-            Target::Id(id) => id_ok(id),
-            _ => true,
         };
         let selectors: Vec<&Selector> = match &rule.event {
             RuleEvent::Touch(a, b) | RuleEvent::Interact(a, b) => vec![a, b],
@@ -490,34 +512,15 @@ pub fn validate_rules(world: &World) -> Result<(), String> {
             }
         }
         if let RuleEvent::Var(c) = &rule.event {
-            if !var_ok(&c.var) {
+            if world.var(&c.var).is_none() {
                 return fail(&format!("variable '{}' does not exist", c.var));
             }
         }
         for action in &rule.actions {
-            match action {
-                RuleAction::Set(v, _) | RuleAction::Add(v, _) if !var_ok(v) => {
-                    return fail(&format!("variable '{v}' does not exist"));
-                }
-                RuleAction::Spawn { element, .. } if !element_ok(element) => {
-                    return fail(&format!("element '{element}' does not exist"));
-                }
-                RuleAction::Camera { id, .. } if world.cam(id).is_none() => {
-                    return fail(&format!("camera '{id}' does not exist"));
-                }
-                RuleAction::Respawn(Some(t))
-                | RuleAction::Destroy(t)
-                | RuleAction::Hurt(t, _)
-                | RuleAction::Heal(t, _)
-                | RuleAction::Patch { target: t, .. }
-                    if !target_ok(t) =>
-                {
-                    return fail(&format!("entity '{}' does not exist", format_target(t)));
-                }
-                RuleAction::Restart if rule.event == RuleEvent::Start => {
-                    return fail("restart in 'on start' would never let the game begin");
-                }
-                _ => {}
+            check_action(world, action)
+                .map_err(|msg| format!("rule '{}': {msg}", format_rule(rule)))?;
+            if *action == RuleAction::Restart && rule.event == RuleEvent::Start {
+                return fail("restart in 'on start' would never let the game begin");
             }
         }
     }

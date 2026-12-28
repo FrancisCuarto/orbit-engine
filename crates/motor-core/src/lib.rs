@@ -18,6 +18,7 @@ pub mod project;
 pub mod save;
 pub mod sim;
 pub mod types;
+pub mod ui;
 
 pub use camera::{active_cam, cam_back, cam_is_vertical, format_cam};
 pub use dsl::{
@@ -48,3 +49,4 @@ pub use save::{
 };
 pub use sim::{simulate, simulate_with_inputs, step, InputScript};
 pub use types::*;
+pub use ui::{format_ui, ui_level, ui_text, validate_ui, UiItem, UiKind, UiPlace, UiScreen};

@@ -3,6 +3,8 @@ use std::collections::BTreeSet;
 use glam::{EulerRot, Mat3, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 
+use crate::ui::UiItem;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum SceneMode {
     D2,
@@ -751,6 +753,9 @@ pub struct World {
     /// `cam` lines (the game's cameras), in declaration order. The first is active at start.
     #[serde(default)]
     pub cams: Vec<Cam>,
+    /// `ui` lines (on-screen texts, bars and buttons), in file order.
+    #[serde(default)]
+    pub ui: Vec<UiItem>,
     pub entities: Vec<Entity>,
     pub tick: u64,
     pub events: Vec<SimEvent>,
@@ -794,6 +799,10 @@ impl World {
 
     pub fn cam(&self, id: &str) -> Option<&Cam> {
         self.cams.iter().find(|c| c.id == id)
+    }
+
+    pub fn ui(&self, id: &str) -> Option<&UiItem> {
+        self.ui.iter().find(|u| u.id == id)
     }
 
     pub fn element(&self, name: &str) -> Option<&ElementDef> {

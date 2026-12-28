@@ -280,6 +280,10 @@ fn apply_patch_description_mentions_logic() {
         "restart (from the first scene, nothing kept), quit",
         "sfx(jump=file",
         "-sfx",
+        "ui <id>",
+        "bar(",
+        "button(",
+        "screen=pause",
     ] {
         assert!(desc.contains(want), "missing {want}");
     }
