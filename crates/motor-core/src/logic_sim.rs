@@ -214,10 +214,8 @@ pub(crate) fn run_logic(world: &mut World) {
     world.logic.pending_dead = t.dead_now;
     // Remember the contacts measured after physics, not after the rules: something a rule
     // created on top of something else must still start touching it next tick.
-    world.logic.touching = touching
-        .into_iter()
-        .filter(|(a, b)| world.get_entity(a).is_some() && world.get_entity(b).is_some())
-        .collect();
+    world.logic.touching = touching;
+    forget_gone_touches(world);
     world.logic.prev_held = world.input.held.clone();
 }
 
@@ -317,6 +315,14 @@ pub(crate) fn run_button(world: &mut World, button: &UiItem) {
     let mut t = Tick::default();
     run_actions(world, &format!("button {}", button.id), actions, &c, &mut t);
     world.logic.pending_dead.extend(t.dead_now);
+    forget_gone_touches(world);
+}
+
+/// Drops the contacts of entities that no longer exist, so a save doesn't name them.
+fn forget_gone_touches(world: &mut World) {
+    let entities = &world.entities;
+    let exists = |id: &str| entities.iter().any(|e| e.id == id);
+    world.logic.touching.retain(|(a, b)| exists(a) && exists(b));
 }
 
 fn run_actions(world: &mut World, name: &str, actions: &[RuleAction], c: &Ctx, t: &mut Tick) {

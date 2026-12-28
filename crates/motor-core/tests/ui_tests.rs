@@ -1054,3 +1054,31 @@ fn project_checks_look_at_buttons() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_button_that_destroys_and_saves_leaves_a_clean_save() {
+    let src = mem_source(
+        &[(
+            "nivel",
+            "scene nivel mode=2d\n\
+             e suelo @rect(20,1) at(0,0) +static +col\n\
+             e puerta @rect(1,1) at(0,1) +static +col\n\
+             ui abrir button(Abrir) -> destroy(puerta), save\n\
+             ui cargar button(Cargar) -> load\n",
+        )],
+        &[],
+        false,
+    );
+    let mut w = load_named(&src, "nivel");
+    let script = InputScript::parse("5:click(abrir),10:click(cargar)").unwrap();
+    let ev = simulate_game(&mut w, 15, DT, &script, &src);
+    assert!(
+        ev.contains(&SimEvent::GameLoaded {
+            slot: "1".into(),
+            scene: "nivel".into(),
+            skipped: 0,
+        }),
+        "{ev:?}"
+    );
+    assert!(w.get_entity("puerta").is_none());
+}
