@@ -9,6 +9,7 @@ use crate::input::{apply_input, parse_input_tokens};
 use crate::library::DEFAULT_LIBRARY;
 use crate::logic::{parse_rule, parse_var_tokens, validate_rules, VarLine};
 use crate::types::{ElementDef, Library, Rule, World};
+use crate::ui::{apply_ui, parse_ui_tokens, validate_ui};
 
 /// Applies a single-line or multi-line patch to `world` atomically: either every line
 /// applies, or `world` is left untouched and the first error is returned.
@@ -24,6 +25,7 @@ use crate::types::{ElementDef, Library, Rule, World};
 /// - `input <action>=<key>,<key>…` / `input <action>=` (set an action's keys; with no keys,
 ///   remove a custom action or reset a built-in one)
 /// - `cam <id> ...` / `cam <id> none` (set or remove a game camera)
+/// - `ui <id> ...` / `ui <id> none` (set or remove an on-screen interface item)
 /// - `scene <name> [mode=2d|3d] [bg=#rrggbb] [music=<file>|none] [vol=V]` (update scene config)
 /// - `on <event> -> <action>[, <action>…]` / `on <event> -> none` (set/remove a rule)
 pub fn apply_patch(world: &mut World, patch: &str) -> Result<String, MotorError> {
@@ -57,6 +59,7 @@ fn apply_patch_in_place(
     let mut vars: usize = 0;
     let mut inputs: usize = 0;
     let mut cams: usize = 0;
+    let mut ui: usize = 0;
 
     for (idx, raw_line) in patch.lines().enumerate() {
         let line_num = idx + 1;
@@ -135,6 +138,18 @@ fn apply_patch_in_place(
                 })?;
                 cams += 1;
             }
+            "ui" => {
+                let line =
+                    parse_ui_tokens(&tokens[1..]).map_err(|msg| MotorError::InvalidPatch {
+                        line: line_num,
+                        msg,
+                    })?;
+                apply_ui(world, line).map_err(|msg| MotorError::InvalidPatch {
+                    line: line_num,
+                    msg,
+                })?;
+                ui += 1;
+            }
             "def" => {
                 let def =
                     parse_def_tokens(&tokens[1..]).map_err(|msg| MotorError::InvalidPatch {
@@ -211,6 +226,7 @@ fn apply_patch_in_place(
 
     validate_cams(world).map_err(MotorError::RuleError)?;
     validate_rules(world).map_err(MotorError::RuleError)?;
+    validate_ui(world).map_err(MotorError::RuleError)?;
 
     let mut summary = Vec::new();
     if added > 0 {
@@ -239,6 +255,9 @@ fn apply_patch_in_place(
     }
     if cams > 0 {
         summary.push(format!("cams:{cams}"));
+    }
+    if ui > 0 {
+        summary.push(format!("ui:{ui}"));
     }
 
     if summary.is_empty() {

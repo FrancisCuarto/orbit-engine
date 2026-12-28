@@ -6,8 +6,8 @@ Orbit Engine's DSL is an ultra-compact, line-oriented declarative format designe
 - Lines starting with `#` or empty lines are ignored.
 - Whitespace separates tokens; no JSON braces, quotes, or boilerplate are needed.
 - Default values are omitted on serialization when they match defaults (e.g. `rot(0,0,0)`).
-- Canonical line order: `scene`, `use`, `var`, `input`, `cam`, `def`, `e`, `on`. Scenes that
-  use no variables, inputs, cameras, health or new rule forms serialize exactly as before.
+- Canonical line order: `scene`, `use`, `var`, `input`, `cam`, `ui`, `def`, `e`, `on`. Scenes that
+  use no variables, inputs, cameras, interface, health or new rule forms serialize exactly as before.
 
 ## 2. Scene Header
 ```text
@@ -154,7 +154,7 @@ e <id> :<name> at(<x>,<y>[,<z>]) [rot(...)] [overrides...] [+patrol(...)]
   same look and behavior.
 
 The scene file is written in this order: `scene`, `use` (§3f), `var`, `input` (§3i), `cam`
-(§3j), `def` lines, `e` lines, `on` rules.
+(§3j), `ui` (§3l), `def` lines, `e` lines, `on` rules.
 
 ## 3d. Images (`img`)
 ```text
@@ -246,7 +246,7 @@ def moneda @circle(0.3) col(#ffd54f)
   the file. Parsing scene text without a folder fails with `use needs the scene's folder`.
 - Saving writes both files. The shared file keeps the elements other scenes put there; a
   shared element deleted with `d :<name>` is removed from it.
-- The scene file is written as `scene`, `use`, `var`, `input`, `cam`, `def`, `e`, `on`. The agents' view
+- The scene file is written as `scene`, `use`, `var`, `input`, `cam`, `ui`, `def`, `e`, `on`. The agents' view
   (`get_dsl_slice`) shows every element and names the shared ones on the `use` line:
   `use elementos.dsl moneda pinchos`. Those names are optional and checked when parsing.
 - Patch `share <name>` moves an element to the shared file (when the scene has none
@@ -446,6 +446,62 @@ on touch(:heroe :moneda) -> destroy(other), sound(moneda.wav vol=0.5)
   scene is not in `assets/` or cannot be played.
 - The simulation only says what should be heard: with or without sounds, a game plays the same.
 
+## 3l. On-Screen Interface (`ui`)
+Not drawn yet by Play.
+
+```text
+ui marcador text(Monedas: {monedas} de {monedas.max})
+ui vida bar(hp) top-right
+ui titulo text(La isla del faro) center size=64
+ui jugar button(Jugar) -> goto(nivel1)
+ui seguir button(Seguir) screen=pause
+ui otra button(Otra vez) screen=lost -> restart
+```
+
+```text
+ui <id> <kind> [<place>] [at(x,y)] [size=N] [w=N] [col(#rrggbb)] [screen=pause|won|lost] [-> <action>[, …]]
+```
+
+- **Ids** follow the variable name rules (letters, digits and `_`, not starting with a digit),
+  are independent of entity ids, and appear once per scene.
+- **Kinds:**
+  - `text(<text>)` — label. Accepts accents, `ñ`, `¿¡`, spaces and balanced parentheses;
+    leading and trailing spaces are trimmed, internal spaces are kept.
+  - `bar(<var>)` — progress bar for `hp` (always valid) or a scene variable that has `max`.
+  - `button(<text>)` — clickable button with the same text rules, followed by `-> <action>[, …]`.
+    Only `screen=pause` buttons may omit `-> …` (clicking them closes the pause screen).
+- **Placeholders:** inside `text(...)` or `button(...)`, `{var}` writes the variable's live
+  value and `{var.max}` its maximum (`max` required). `{hp}` and `{hp.max}` are the player's
+  health (as in `keep`), writing `0` when no player has `+hp`; a scene variable named `hp` is
+  shadowed by player health. Unclosed/stray braces or missing variables are errors.
+- **Place:** `top-left`, `top`, `top-right`, `left`, `center`, `right`, `bottom-left`,
+  `bottom`, `bottom-right`. Default is `top-left` for `text` and `bar` on the game screen, and
+  `center` for buttons and for everything on other screens.
+- **Layout & sizes** are in pixels of a 720-high design view (scaled with the viewport):
+  - Without `at(x,y)`, items in the same place and screen stack into a column in file order.
+    With `at(x,y)`, the item leaves the column and sits at offset `(x, y)` from `place` (`x`
+    right, `y` down).
+  - `size` (`8` to `200`): font height (default `24`) or bar thickness (default `18`).
+  - `w` (`16` to `1280`): bar width (default `200`), button minimum width (default `260`), or
+    text wrap width (no default; wraps at the viewport edge).
+  - `col(#rrggbb)`: default `#f4f4f8` for text, `#ff4d6d` for bars, `#2f5fd0` for buttons.
+- **Screens:** omit `screen=` for the game screen, or set `screen=pause|won|lost`.
+
+| Screen | When shown | Default (when the scene has no `ui` for it) |
+| --- | --- | --- |
+| game (default) | while playing | hearts and scene variables |
+| `pause` | Escape or Start | "Pause", Resume, (Full screen), Start again, Quit |
+| `won` / `lost` | after `win` / `lose` | "You won!" / "You lost", Play again, Quit |
+
+- **Actions:** the same actions as rules (§3b), with `self` as the player. Only buttons take
+  `-> …`; `other` is an error (`a button has no 'other'`).
+- **Canonical order** inside the line is the one above; options may appear in any order when
+  parsing (duplicates fail), and default values are omitted on serialization.
+- **Validation & patches:** references (variables, `max`, entities, cameras, elements) are
+  checked at the end of the file or patch. `ui <id> …` creates or replaces the item in place;
+  `ui <id> none` removes it (patches only). Filtered DSL views (`get_dsl_slice(filter)`) omit
+  `ui` lines, like `var`, `input` and `cam`.
+
 ## 4. Atomic Patches (`apply_patch`)
 AI agents modify the world using atomic one-line commands (or multi-line patch batches):
 - **Add entity:** `e <id> @<primitive>(...) at(...) ...`
@@ -466,11 +522,12 @@ AI agents modify the world using atomic one-line commands (or multi-line patch b
 - **Variable:** `var <name>=<n> [max=<n>]` (create or replace), `var <name> none` (remove)
 - **Input action:** `input <action>=<key>,<key>…` (create or replace), `input <action>=` (remove / reset; see §3i)
 - **Camera:** `cam <id> ...` (create or replace in place), `cam <id> none` (remove; see §3j)
+- **Interface:** `ui <id> ...` (create or replace in place), `ui <id> none` (remove; see §3l)
 - **Rule:** `on <event> -> <action>[, <action>…]` or `on <event> -> none` (see §3b)
 
 Patches are **atomic**: if any line fails, nothing is applied and the error names the line.
-The patch summary counts elements, variables, input actions and cameras too (`defs:N`,
-`vars:N`, `inputs:N`, `cams:N`). Camera and rule references
+The patch summary counts elements, variables, input actions, cameras and interface items too
+(`defs:N`, `vars:N`, `inputs:N`, `cams:N`, `ui:N`). Camera, rule and interface references
 are checked after all lines, so a patch may declare a camera or variable before or after what uses it.
 
 ### Assets over MCP

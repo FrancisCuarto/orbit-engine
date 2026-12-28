@@ -15,6 +15,7 @@ use crate::types::{
     BasicController, ElementDef, Entity, Health, Library, ModelFit, ModelRef, Patrol, Rule,
     SceneConfig, SceneMode, Sfx, Shape, Sound, Sprite, World,
 };
+use crate::ui::{format_ui, parse_ui_tokens, validate_ui, UiLine};
 
 /// Parses an Orbit Engine DSL v0.1 string into a `World`. A `use` line fails: reading the
 /// shared elements file needs the scene's folder (see [`parse_dsl_with`]).
@@ -119,6 +120,28 @@ pub fn parse_dsl_with(
                 }
                 world.cams.push(cam);
             }
+            "ui" => {
+                let line = parse_ui_tokens(&tokens[1..]).map_err(|msg| MotorError::ParseError {
+                    line: line_num,
+                    msg,
+                })?;
+                let item = match line {
+                    UiLine::Set(item) => item,
+                    UiLine::Remove(id) => {
+                        return Err(MotorError::ParseError {
+                            line: line_num,
+                            msg: format!("ui '{id}': 'ui <id> none' only works in patches"),
+                        });
+                    }
+                };
+                if world.ui(&item.id).is_some() {
+                    return Err(MotorError::ParseError {
+                        line: line_num,
+                        msg: format!("ui '{}': declared twice", item.id),
+                    });
+                }
+                world.ui.push(item);
+            }
             "use" => {
                 if seen_local {
                     return Err(MotorError::ParseError {
@@ -181,7 +204,7 @@ pub fn parse_dsl_with(
                 return Err(MotorError::ParseError {
                     line: line_num,
                     msg: format!(
-                        "unexpected keyword '{other}', expected 'scene', 'use', 'var', 'input', 'cam', 'def', 'e' or 'on'"
+                        "unexpected keyword '{other}', expected 'scene', 'use', 'var', 'input', 'cam', 'ui', 'def', 'e' or 'on'"
                     ),
                 });
             }
@@ -190,6 +213,7 @@ pub fn parse_dsl_with(
 
     validate_cams(&world).map_err(MotorError::RuleError)?;
     validate_rules(&world).map_err(MotorError::RuleError)?;
+    validate_ui(&world).map_err(MotorError::RuleError)?;
     Ok(world)
 }
 
@@ -270,6 +294,7 @@ fn serialize(world: &World, filter: Option<&str>, view: bool) -> String {
         lines.extend(world.vars.iter().map(format_var));
         lines.extend(world.inputs.iter().map(format_input));
         lines.extend(world.cams.iter().map(format_cam));
+        lines.extend(world.ui.iter().map(format_ui));
     }
 
     let entities: Vec<&Entity> = world
