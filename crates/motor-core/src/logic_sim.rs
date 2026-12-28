@@ -17,9 +17,10 @@ use crate::logic::format_event;
 use crate::patch::apply_entity_patch;
 use crate::sim::{broadphase_pairs, is_actor, own_sound};
 use crate::types::{
-    CmpOp, Entity, GameStatus, GotoRequest, Rule, RuleAction, RuleEvent, SceneMode, Selector,
-    SimEvent, Target, World,
+    CmpOp, Entity, GameStatus, GotoRequest, RuleAction, RuleEvent, SceneMode, Selector, SimEvent,
+    Target, World,
 };
+use crate::ui::{UiItem, UiKind};
 
 /// Distance at which two boxes count as touching.
 const TOUCH_TOLERANCE: f32 = 0.02;
@@ -95,11 +96,7 @@ pub(crate) fn run_logic(world: &mut World) {
         .cloned()
         .collect();
     // `self` of a `press(...)` rule is the player: the first entity with a controller.
-    let player = world
-        .entities
-        .iter()
-        .find(|e| e.controller.is_some())
-        .map(|e| e.id.clone());
+    let player = first_player(world);
     let legacy: Vec<(RuleEvent, Ctx)> = world
         .events
         .iter()
@@ -152,8 +149,17 @@ pub(crate) fn run_logic(world: &mut World) {
                 .collect(),
             _ => Vec::new(),
         };
+        let name = format_event(&rule.event);
         for c in matches {
-            run_actions(world, &rule, &c, &mut t);
+            if let RuleEvent::Interact(..) = rule.event {
+                if let (Some(a), Some(b)) = (&c.this, &c.other) {
+                    world.events.push(SimEvent::Interact {
+                        a: a.clone(),
+                        b: b.clone(),
+                    });
+                }
+            }
+            run_actions(world, &name, &rule.actions, &c, &mut t);
         }
     }
 
@@ -163,13 +169,14 @@ pub(crate) fn run_logic(world: &mut World) {
         let RuleEvent::Dead(sel) = &rule.event else {
             continue;
         };
+        let name = format_event(&rule.event);
         for id in &dead {
             if selects(world, id, sel) {
                 let c = Ctx {
                     this: Some(id.clone()),
                     other: None,
                 };
-                run_actions(world, &rule, &c, &mut t);
+                run_actions(world, &name, &rule.actions, &c, &mut t);
             }
         }
     }
@@ -194,13 +201,13 @@ pub(crate) fn run_logic(world: &mut World) {
         let slot = match world.logic.conds.iter().position(|(k, _)| *k == key) {
             Some(i) => i,
             None => {
-                world.logic.conds.push((key, false));
+                world.logic.conds.push((key.clone(), false));
                 world.logic.conds.len() - 1
             }
         };
         let before = std::mem::replace(&mut world.logic.conds[slot].1, now);
         if now && !before {
-            run_actions(world, &rule, &Ctx::default(), &mut t);
+            run_actions(world, &key, &rule.actions, &Ctx::default(), &mut t);
         }
     }
 
@@ -286,19 +293,37 @@ fn interactions(world: &World, sa: &Selector, sb: &Selector) -> Vec<Ctx> {
     out
 }
 
-fn run_actions(world: &mut World, rule: &Rule, c: &Ctx, t: &mut Tick) {
-    if let RuleEvent::Interact(..) = rule.event {
-        if let (Some(a), Some(b)) = (&c.this, &c.other) {
-            world.events.push(SimEvent::Interact {
-                a: a.clone(),
-                b: b.clone(),
-            });
-        }
-    }
-    for action in &rule.actions {
+fn first_player(world: &World) -> Option<String> {
+    world
+        .entities
+        .iter()
+        .find(|e| e.controller.is_some())
+        .map(|e| e.id.clone())
+}
+
+/// The actions of a button; `self` is the player.
+pub(crate) fn run_button(world: &mut World, button: &UiItem) {
+    world.events.clear();
+    world.events.push(SimEvent::Clicked {
+        button: button.id.clone(),
+    });
+    let UiKind::Button { actions, .. } = &button.kind else {
+        return;
+    };
+    let c = Ctx {
+        this: first_player(world),
+        other: None,
+    };
+    let mut t = Tick::default();
+    run_actions(world, &format!("button {}", button.id), actions, &c, &mut t);
+    world.logic.pending_dead.extend(t.dead_now);
+}
+
+fn run_actions(world: &mut World, name: &str, actions: &[RuleAction], c: &Ctx, t: &mut Tick) {
+    for action in actions {
         if let Err(msg) = run_action(world, action, c, t) {
             world.events.push(SimEvent::ActionFailed {
-                rule: format_event(&rule.event),
+                rule: name.to_string(),
                 msg,
             });
         }

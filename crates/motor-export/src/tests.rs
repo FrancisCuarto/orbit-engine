@@ -418,3 +418,41 @@ fn a_folder_without_permission_is_said() {
     let error = export(&case.request(Target::Linux)).unwrap_err();
     assert!(matches!(error, ExportError::CannotWrite { .. }), "{error}");
 }
+
+#[test]
+fn project_checks_look_at_buttons() {
+    let case = case("ui-botones");
+    case.put(
+        "menu.dsl",
+        "scene menu mode=2d\n\
+         ui aviso text(Mira img(x.png) y -> sound(falso.wav))\n\
+         ui jugar button(Jugar) -> goto(nivel)\n",
+    )
+    .put("nivel.dsl", "scene nivel mode=2d\n");
+
+    let mut request = case.request(Target::Linux);
+    request.game = case.game.join("menu.dsl");
+    request.title = None;
+    let done = export(&request).unwrap();
+    let names: Vec<_> = zip_files(&done.zip).into_iter().map(|f| f.0).collect();
+    assert!(
+        names.contains(&"menu/data/menu.dsl".to_string()),
+        "{names:?}"
+    );
+    assert!(
+        names.contains(&"menu/data/nivel.dsl".to_string()),
+        "{names:?}"
+    );
+
+    // If the scene a button goes to is missing, export fails with MissingScene.
+    fs::remove_file(case.game.join("nivel.dsl")).unwrap();
+    request.replace = true;
+    let error = export(&request).unwrap_err();
+    assert_eq!(
+        error,
+        ExportError::MissingScene {
+            from: "menu".into(),
+            to: "nivel".into(),
+        }
+    );
+}

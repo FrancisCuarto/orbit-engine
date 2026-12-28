@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use glam::{EulerRot, Mat3, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 
-use crate::ui::UiItem;
+use crate::ui::{UiItem, UiKind};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum SceneMode {
@@ -690,6 +690,10 @@ pub enum SimEvent {
     Restarted,
     /// The game asks to be closed.
     Quit,
+    /// A button of the interface was pressed. `run_button` emits it before anything else.
+    Clicked {
+        button: String,
+    },
 }
 
 /// Bookkeeping of the running game's rules. Not part of the DSL.
@@ -803,6 +807,17 @@ impl World {
 
     pub fn ui(&self, id: &str) -> Option<&UiItem> {
         self.ui.iter().find(|u| u.id == id)
+    }
+
+    /// Every action of the scene: those of its rules, then those of its buttons.
+    pub fn actions(&self) -> impl Iterator<Item = &RuleAction> {
+        self.rules
+            .iter()
+            .flat_map(|r| &r.actions)
+            .chain(self.ui.iter().flat_map(|item| match &item.kind {
+                UiKind::Button { actions, .. } => actions.as_slice(),
+                _ => &[],
+            }))
     }
 
     pub fn element(&self, name: &str) -> Option<&ElementDef> {

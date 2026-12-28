@@ -2,6 +2,7 @@ use crate::camera::active_cam;
 use crate::dsl::fmt_f32;
 use crate::sim::{aabb_overlap, broadphase_pairs, OUT_OF_BOUNDS_Y};
 use crate::types::{GameStatus, SceneMode, Shape, World};
+use crate::ui::{screen_of, UiKind};
 
 /// Short status label (`playing|won|lost`).
 pub fn status_str(status: GameStatus) -> &'static str {
@@ -79,6 +80,25 @@ pub fn inspect_world_summary(world: &World) -> String {
             })
             .collect();
         out.push_str(&format!(" cams:{}", cams.join(",")));
+    }
+    let screen = screen_of(world.status);
+    let ui_ids: Vec<&str> = world
+        .ui
+        .iter()
+        .filter(|u| u.screen == screen && !matches!(u.kind, UiKind::Button { .. }))
+        .map(|u| u.id.as_str())
+        .collect();
+    if !ui_ids.is_empty() {
+        out.push_str(&format!(" ui:{}", ui_ids.join(",")));
+    }
+    let buttons: Vec<&str> = world
+        .ui
+        .iter()
+        .filter(|u| u.screen == screen && matches!(u.kind, UiKind::Button { .. }))
+        .map(|u| u.id.as_str())
+        .collect();
+    if !buttons.is_empty() {
+        out.push_str(&format!(" buttons:{}", buttons.join(",")));
     }
     if let Some(music) = &world.config.music {
         out.push_str(&format!(" music:{}", music.file));

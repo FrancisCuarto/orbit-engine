@@ -383,6 +383,7 @@ fn summarize_events(events: &[SimEvent], overlaps: bool) -> String {
             SimEvent::Sound { file, .. } => format!("sound({file})"),
             SimEvent::Restarted => "restart".to_string(),
             SimEvent::Quit => "quit".to_string(),
+            SimEvent::Clicked { button } => format!("click({button})"),
         };
         *counts.entry(key).or_insert(0) += 1;
     }

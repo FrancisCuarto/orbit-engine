@@ -328,9 +328,12 @@ fails the load with the line number and leaves the world unchanged.
    `goto`, and emits `loaded(<slot> <scene>)` (or `loaded(<slot> <scene> skipped=<n>)` when
    `n > 0`). On failure (empty slot, broken file, missing scene), leaves the world unchanged,
    emits `failed(load...: <reason>)`, and continues to step 3.
-3. **Scene change** (`goto`), only while the game status is `playing`.
-4. **Autosave**: if step 3 changed the scene and `proyecto.orbit` enables `autosave`, saves
-   the new scene (at tick 0) to slot `auto`, emitting `saved(auto)`.
+3. **Scene change** (`goto`), only while the game status is `playing` (from a button, always: §3l).
+4. **Autosave**: if step 3 changed the scene, `proyecto.orbit` enables `autosave`, and the
+   new scene is **not a menu** (a scene with no player and at least one button on the game
+   screen), saves the new scene (at tick 0) to slot `auto`, emitting `saved(auto)`. Entering
+   a menu never overwrites `auto`, whether from a rule or a button; scenes without `ui`
+   autosave as before.
 
 Steps 1 and 2 still run when the game is `won` or `lost`. If `restart` ran this tick, step 1
 still runs, steps 2–4 are skipped, and the runner puts back the world the run started with.
@@ -493,8 +496,14 @@ ui <id> <kind> [<place>] [at(x,y)] [size=N] [w=N] [col(#rrggbb)] [screen=pause|w
 | `pause` | Escape or Start | "Pause", Resume, (Full screen), Start again, Quit |
 | `won` / `lost` | after `win` / `lose` | "You won!" / "You lost", Play again, Quit |
 
-- **Actions:** the same actions as rules (§3b), with `self` as the player. Only buttons take
-  `-> …`; `other` is an error (`a button has no 'other'`).
+- **Actions & pressing:** the same actions as rules (§3b), with `self` as the player. Only
+  buttons take `-> …`; `other` is an error (`a button has no 'other'`). Pressing a button runs
+  between ticks: it emits `click(<id>)`, runs its actions (failures report
+  `failed(button <id>: <reason>)`; deaths trigger `dead(...)` on the next tick), and settles
+  `save`, `load`, `goto` and `autosave` in the order of §3h. Unlike rules, a button's `goto`
+  also works when the game is `won` or `lost`, and a player health of `0` is not kept by
+  `keep hp` (the new scene's own health applies, while kept variables still pass). Buttons
+  on `screen=pause` can be pressed on any screen; others only on their own screen.
 - **Canonical order** inside the line is the one above; options may appear in any order when
   parsing (duplicates fail), and default values are omitted on serialization.
 - **Validation & patches:** references (variables, `max`, entities, cameras, elements) are
@@ -555,6 +564,14 @@ action the starting scene does not have is an error that lists the ones it has:
 `look(<whole degrees>)` goes with the actions and says how far the player has turned an `orbit`
 camera (§3j): `0-200:fwd+look(90)`. When several segments have one, the last wins; without any it is 0.
 
+`click(<button id>)` presses a button of the interface right before that tick:
+`10:click(jugar),200:click(volver)`. It accepts `+` and several clicks on the same tick (in
+script order), and requires a single tick (a range like `30-40:click(jugar)` is an error).
+Clicks are not checked against the starting scene (the button may live in another scene), and
+after the game ends the loop skips ticks but keeps advancing while clicks remain at or after
+the current tick. Pressing a missing button or one on another screen reports
+`failed(click(<id>): <reason>)`; `screen=pause` buttons work on any screen.
+
 Over MCP and Studio's assistant, `simulate` always plays a **copy** of the scene: the scene
 itself never changes, so testing again needs no reload, and `save`/`load` use a fresh
 in-memory store per try (without a saved scene folder, pending requests report
@@ -564,13 +581,14 @@ ends with where each `+ctrl_basic` entity stopped, e.g. `; end: player pos=(-3,0
 `motor-cli run` also uses in-memory saves by default; pass `--saves <dir>` to persist `.save`
 files across runs.
 
-Rule effects are listed compactly: `var(monedas=3)` (last value only), `destroyed(id)`,
+Rule and button effects are listed compactly: `click(<id>)`, `var(monedas=3)` (last value only), `destroyed(id)`,
 `spawned(id)`, `interact(a->b)`, `hurt(id 2/3)`, `dead(id)`, `failed(<event>: <reason>)`,
 `scene(<name>)` (moved to another scene), `saved(<slot>)`, `loaded(<slot> <scene>)` (with
 `skipped=<n>` when entries were skipped), `camera(<id>)`, `shake(<s>)`, `sound(<file>)`,
 `restart`, `quit`.
 `inspect_world_summary` adds ` vars:monedas=2,tiempo=28`, ` cams:principal*,faro` (`*`
-marks the active camera) and ` music:tema.ogg`, and `get_entity` adds ` hp=2/3` (and ` invuln` while invulnerable)
+marks the active camera), ` ui:marcador,vida` / ` buttons:jugar` (for the current screen,
+each omitted when empty) and ` music:tema.ogg`, and `get_entity` adds ` hp=2/3` (and ` invuln` while invulnerable)
 and ` sfx=jump:salto.wav,hurt:ay.wav`.
 
 ## 6. Examples

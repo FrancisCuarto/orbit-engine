@@ -49,4 +49,7 @@ pub use save::{
 };
 pub use sim::{simulate, simulate_with_inputs, step, InputScript};
 pub use types::*;
-pub use ui::{format_ui, ui_level, ui_text, validate_ui, UiItem, UiKind, UiPlace, UiScreen};
+pub use ui::{
+    button_now, format_ui, screen_of, ui_level, ui_text, validate_ui, UiItem, UiKind, UiPlace,
+    UiScreen,
+};

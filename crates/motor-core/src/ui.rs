@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::camera::{near, parse_range_f32};
 use crate::dsl::{fmt_f32, format_hex_color, parse_hex_color, parse_vec2, strip_func};
 use crate::logic::{check_action, format_action, parse_actions, validate_var_name};
-use crate::types::{Health, RuleAction, Target, World};
+use crate::types::{GameStatus, Health, RuleAction, Target, World};
 
 const USAGE: &str =
     "ui requires '<id> text(...)|bar(...)|button(...) [options…] [-> <actions>]' or '<id> none'";
@@ -540,4 +540,40 @@ pub fn ui_level(world: &World, name: &str) -> Option<(f32, f32)> {
     }
     let var = world.var(name)?;
     Some((var.value, var.max?))
+}
+
+fn screen_name(screen: UiScreen) -> &'static str {
+    match screen {
+        UiScreen::Game => "game",
+        UiScreen::Pause => "pause",
+        UiScreen::Won => "won",
+        UiScreen::Lost => "lost",
+    }
+}
+
+/// The screen of a game that is not paused.
+pub fn screen_of(status: GameStatus) -> UiScreen {
+    match status {
+        GameStatus::Playing => UiScreen::Game,
+        GameStatus::Won => UiScreen::Won,
+        GameStatus::Lost => UiScreen::Lost,
+    }
+}
+
+/// The scene's button `id`, if it can be pressed now: on the current screen or on the pause one.
+pub fn button_now<'a>(world: &'a World, id: &str) -> Result<&'a UiItem, String> {
+    let Some(item) = world.ui(id) else {
+        return Err(format!("no button '{id}'"));
+    };
+    if !matches!(item.kind, UiKind::Button { .. }) {
+        return Err(format!("no button '{id}'"));
+    }
+    if item.screen == screen_of(world.status) || item.screen == UiScreen::Pause {
+        Ok(item)
+    } else {
+        Err(format!(
+            "button '{id}' is on the {} screen",
+            screen_name(item.screen)
+        ))
+    }
 }

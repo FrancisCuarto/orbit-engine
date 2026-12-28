@@ -28,9 +28,7 @@ pub fn cams_using(world: &World, entity: &str) -> Vec<String> {
 
 fn used_by_rule(world: &World, id: &str) -> bool {
     world
-        .rules
-        .iter()
-        .flat_map(|r| &r.actions)
+        .actions()
         .any(|a| matches!(a, RuleAction::Camera { id: used, .. } if used == id))
 }
 
@@ -293,8 +291,8 @@ pub fn ui(
                         if ui
                             .add_enabled(!used_by_rule(world, &cam.id), delete)
                             .on_disabled_hover_text(t(
-                                "A rule uses this camera",
-                                "Una regla usa esta cámara",
+                                "A rule or button uses this camera",
+                                "Una regla o un botón usa esta cámara",
                             ))
                             .clicked()
                         {
@@ -408,6 +406,17 @@ mod tests {
         assert_eq!(ids(&session), ["b", "a"]);
         assert!(session.undo());
         assert_eq!(ids(&session), ["a", "b"]);
+    }
+
+    #[test]
+    fn camera_used_by_button_cannot_be_deleted() {
+        let w = parse_dsl(
+            "scene s mode=3d\ncam a follow=h\ncam b at(5,5,5) look=h\n\
+             ui ver button(Ver) -> camera(b)\ne h @box(1,1,1) at(0,0,0)",
+        )
+        .unwrap();
+        assert!(!used_by_rule(&w, "a"));
+        assert!(used_by_rule(&w, "b"));
     }
 
     /// Drawing the section, without touching anything, changes nothing, whatever the values.

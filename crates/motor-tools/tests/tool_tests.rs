@@ -563,3 +563,108 @@ fn simulate_lists_restart_and_quit() {
     assert!(report.text.contains("quit"), "{}", report.text);
     assert!(report.text.contains("tick=6"), "{}", report.text);
 }
+
+#[test]
+fn summary_lists_the_interface() {
+    let mut world = parse_dsl(
+        "scene menu mode=2d music=tema.ogg\n\
+         var monedas=0 max=5\n\
+         cam principal follow=h\n\
+         ui marcador text(Monedas: {monedas})\n\
+         ui vida bar(hp)\n\
+         ui jugar button(Jugar) -> goto(nivel)\n\
+         ui pausa button(Seguir) screen=pause\n\
+         ui cartel text(Ganaste) screen=won\n\
+         ui volver button(Volver) screen=won -> goto(menu)\n\
+         e h @rect(1,1) at(0,0) +ctrl_basic\n",
+    )
+    .unwrap();
+
+    let playing = motor_core::inspect_world_summary(&world);
+    assert!(
+        playing.contains(" cams:principal* ui:marcador,vida buttons:jugar music:tema.ogg"),
+        "{playing}"
+    );
+    assert!(!playing.contains("pausa"), "{playing}");
+    assert!(!playing.contains("volver"), "{playing}");
+
+    world.status = GameStatus::Won;
+    let won = motor_core::inspect_world_summary(&world);
+    assert!(
+        won.contains(" cams:principal* ui:cartel buttons:volver music:tema.ogg status:won"),
+        "{won}"
+    );
+
+    world.status = GameStatus::Lost;
+    let lost = motor_core::inspect_world_summary(&world);
+    assert!(!lost.contains(" ui:"), "{lost}");
+    assert!(!lost.contains(" buttons:"), "{lost}");
+
+    let only_text = parse_dsl("scene t mode=2d\nui a text(Hola)\n").unwrap();
+    let s = motor_core::inspect_world_summary(&only_text);
+    assert!(s.contains(" ui:a"), "{s}");
+    assert!(!s.contains(" buttons:"), "{s}");
+
+    let only_btn = parse_dsl("scene t mode=2d\nui a button(Ir) -> restart\n").unwrap();
+    let s = motor_core::inspect_world_summary(&only_btn);
+    assert!(!s.contains(" ui:"), "{s}");
+    assert!(s.contains(" buttons:a"), "{s}");
+
+    // `simulate` lists `click(jugar)` before `scene(nivel)` and allows clicks on buttons from
+    // another scene.
+    let src = MemSource {
+        scenes: vec![
+            (
+                "menu".into(),
+                "scene menu mode=2d\nui jugar button(Jugar) -> goto(nivel)\n".into(),
+            ),
+            (
+                "nivel".into(),
+                "scene nivel mode=2d\nui volver button(Volver) screen=won -> goto(menu)\non timer(0.1) -> win\n".into(),
+            ),
+        ],
+        keep: vec![],
+        autosave: false,
+    };
+    let menu = parse_dsl(&src.scenes[0].1).unwrap();
+    let report = simulate(
+        &menu,
+        &json!({"ticks": 30, "inputs": "5:click(jugar),20:click(volver)"}),
+        Some(&src),
+        Some("menu"),
+    )
+    .unwrap();
+    let click_pos = report
+        .text
+        .find("click(jugar)")
+        .unwrap_or_else(|| panic!("missing click(jugar) in:\n{}", report.text));
+    let scene_pos = report
+        .text
+        .find("scene(nivel)")
+        .unwrap_or_else(|| panic!("missing scene(nivel) in:\n{}", report.text));
+    assert!(click_pos < scene_pos, "{}", report.text);
+
+    // Without a folder, a button's `goto` stays pending and is reported as not followed.
+    let report = simulate(
+        &menu,
+        &json!({"ticks": 10, "inputs": "2:click(jugar)"}),
+        None,
+        None,
+    )
+    .unwrap();
+    assert!(report.text.contains("click(jugar)"), "{}", report.text);
+    assert!(
+        report.text.contains("goto(nivel) not followed"),
+        "{}",
+        report.text
+    );
+
+    // `simulate` schema documents `click(<button id>)`.
+    let schema = tool_defs(ToolSet::Mcp)
+        .iter()
+        .find(|d| d.name == "simulate")
+        .unwrap()
+        .input_schema
+        .to_string();
+    assert!(schema.contains("click(<button id>)"), "{schema}");
+}

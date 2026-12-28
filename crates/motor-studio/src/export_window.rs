@@ -355,8 +355,8 @@ fn error_text(error: &ExportError) -> String {
             "La escena {scene} tiene un error. Ábrela y corrígelo. ({msg})"
         ),
         MissingScene { from, to } => tf!(
-            "A rule of the scene {from} goes to the scene {to}, which does not exist. Change that rule.",
-            "Una regla de la escena {from} va a la escena {to}, que no existe. Cambia esa regla."
+            "A rule or button in scene {from} goes to scene {to}, which does not exist. Change it.",
+            "Una regla o un botón de la escena {from} va a la escena {to}, que no existe. Cámbialo."
         ),
         MissingFile { file, used_in } => tf!(
             "{file} is missing: {used_in} uses it. Put it back in the assets folder or choose another one.",
@@ -423,5 +423,31 @@ fn error_text(error: &ExportError) -> String {
             "No se puede reemplazar {}. Cierra el juego si está abierto y prueba otra vez. ({msg})",
             path.display()
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::i18n::{set_lang, Lang};
+
+    #[test]
+    fn missing_scene_error_mentions_rule_or_button() {
+        let err = ExportError::MissingScene {
+            from: "menu".into(),
+            to: "nivel1".into(),
+        };
+        set_lang(Lang::Es);
+        assert_eq!(
+            error_text(&err),
+            "Una regla o un botón de la escena menu va a la escena nivel1, que no existe. Cámbialo."
+        );
+        set_lang(Lang::En);
+        assert!(
+            error_text(&err).contains("rule or button"),
+            "{}",
+            error_text(&err)
+        );
+        set_lang(Lang::Es);
     }
 }

@@ -14,6 +14,7 @@ use crate::save::{
 };
 use crate::sim::{step, InputScript};
 use crate::types::{Entity, GameStatus, GotoRequest, InputState, RuleAction, SimEvent, World};
+use crate::ui::{button_now, UiItem, UiKind, UiScreen};
 
 /// Name of the project file, in the folder of the game's scenes.
 pub const PROJECT_FILE: &str = "proyecto.orbit";
@@ -267,20 +268,36 @@ fn is_player(e: &Entity) -> bool {
     e.controller.is_some()
 }
 
+fn is_menu(world: &World) -> bool {
+    !world.entities.iter().any(is_player)
+        && world
+            .ui
+            .iter()
+            .any(|u| u.screen == UiScreen::Game && matches!(u.kind, UiKind::Button { .. }))
+}
+
 /// Does the scene change a `goto` asked for this tick, if any. On success the world becomes
 /// the new scene (with the kept variables and health) and the result is `SceneChanged`; on
 /// failure the world stays as it was and the result is `ActionFailed`. A finished game
 /// (won or lost) ignores the request.
 pub fn change_scene(world: &mut World, src: &dyn SceneSource) -> Option<SimEvent> {
+    change_scene_with(world, src, false)
+}
+
+fn change_scene_with(
+    world: &mut World,
+    src: &dyn SceneSource,
+    from_button: bool,
+) -> Option<SimEvent> {
     let req = world.logic.goto.take()?;
-    if world.status != GameStatus::Playing {
+    if !from_button && world.status != GameStatus::Playing {
         return None;
     }
     let rule = format_action(&RuleAction::Goto {
         scene: req.scene.clone(),
         at: req.at.clone(),
     });
-    match next_world(world, &req, src) {
+    match next_world(world, &req, src, from_button) {
         Ok(mut next) => {
             next.logic.scene = Some(req.scene.clone());
             *world = next;
@@ -290,7 +307,12 @@ pub fn change_scene(world: &mut World, src: &dyn SceneSource) -> Option<SimEvent
     }
 }
 
-fn next_world(world: &World, req: &GotoRequest, src: &dyn SceneSource) -> Result<World, String> {
+fn next_world(
+    world: &World,
+    req: &GotoRequest,
+    src: &dyn SceneSource,
+    from_button: bool,
+) -> Result<World, String> {
     let mut next = src.load(&req.scene)?;
     let entry = match &req.at {
         Some(id) => Some(
@@ -310,7 +332,8 @@ fn next_world(world: &World, req: &GotoRequest, src: &dyn SceneSource) -> Result
                 .find(|e| is_player(e) && e.hp.is_some())
                 .and_then(|e| e.hp)
                 .map(|h| h.current)
-                .or(world.logic.carried_hp);
+                .or(world.logic.carried_hp)
+                .filter(|&hp| !from_button || hp > 0);
             let Some(hp) = hp else { continue };
             let mut applied = false;
             for e in next.entities.iter_mut().filter(|e| is_player(e)) {
@@ -384,8 +407,9 @@ fn load_from_slot(
 /// Handles pending between-tick requests in fixed order:
 /// 1. `save` (current scene, without any pending `goto`);
 /// 2. `load` (replaces the world and discards any pending `goto` on success);
-/// 3. `goto` (`change_scene`, only while `Playing`);
-/// 4. `autosave` to slot `auto` when step 3 changed scene and `src.autosave()` is true.
+/// 3. `goto` (`change_scene`, only while `Playing`; from [`press_button`], always);
+/// 4. `autosave` to slot `auto` when step 3 changed scene, `src.autosave()` is true, and the new
+///    scene is not a menu (no player and at least one button on the game screen).
 ///
 /// Steps 1 and 2 run even when the game is over (`Won` or `Lost`). If this tick emitted
 /// `Restarted`, step 1 still runs and any pending `load` and `goto` are discarded.
@@ -393,6 +417,29 @@ pub fn after_tick(
     world: &mut World,
     src: &dyn SceneSource,
     saves: &mut dyn SaveStore,
+) -> Vec<SimEvent> {
+    settle(world, src, saves, false)
+}
+
+/// Presses a button between two ticks: runs its actions and then the saves, loads and scene changes they ask for.
+/// Also when the game is over or paused.
+pub fn press_button(
+    world: &mut World,
+    button: &UiItem,
+    src: &dyn SceneSource,
+    saves: &mut dyn SaveStore,
+) -> Vec<SimEvent> {
+    crate::logic_sim::run_button(world, button);
+    let mut events = world.events.clone();
+    events.extend(settle(world, src, saves, true));
+    events
+}
+
+fn settle(
+    world: &mut World,
+    src: &dyn SceneSource,
+    saves: &mut dyn SaveStore,
+    from_button: bool,
 ) -> Vec<SimEvent> {
     let mut events = Vec::new();
 
@@ -431,12 +478,12 @@ pub fn after_tick(
     }
 
     let mut changed = false;
-    if let Some(ev) = change_scene(world, src) {
+    if let Some(ev) = change_scene_with(world, src, from_button) {
         changed = matches!(ev, SimEvent::SceneChanged { .. });
         events.push(ev);
     }
 
-    if changed && src.autosave() {
+    if changed && src.autosave() && !is_menu(world) {
         let slot = AUTOSAVE_SLOT.to_string();
         match save_to_slot(world, &slot, src, saves) {
             Ok(()) => events.push(SimEvent::GameSaved { slot }),
@@ -479,8 +526,33 @@ pub fn simulate_game_with_saves(
     let start = world.clone();
     let mut all_events = Vec::new();
     for t in 0..ticks {
-        if world.status != GameStatus::Playing {
+        if world.status != GameStatus::Playing && !script.clicks_from(t) {
             break;
+        }
+        let mut quit = false;
+        for id in script.clicks(t) {
+            let events = match button_now(world, id).cloned() {
+                Ok(button) => press_button(world, &button, src, saves),
+                Err(msg) => vec![SimEvent::ActionFailed {
+                    rule: format!("click({id})"),
+                    msg,
+                }],
+            };
+            let restarted = events.contains(&SimEvent::Restarted);
+            quit = events.contains(&SimEvent::Quit);
+            all_events.extend(events);
+            if restarted {
+                *world = start.clone();
+            }
+            if quit {
+                break;
+            }
+        }
+        if quit {
+            break;
+        }
+        if world.status != GameStatus::Playing {
+            continue;
         }
         let events = game_tick(world, script.at(t), dt, src, saves);
         let restarted = events.contains(&SimEvent::Restarted);
@@ -516,9 +588,9 @@ pub enum ProjectIssue {
     MissingStart(String),
     /// A scene file does not parse.
     BrokenScene { scene: String, msg: String },
-    /// A rule in `from` goes to a scene that does not exist.
+    /// A rule or button in `from` goes to a scene that does not exist.
     MissingScene { from: String, to: String },
-    /// A rule in `from` goes to `scene` at an entity it does not have.
+    /// A rule or button in `from` goes to `scene` at an entity it does not have.
     MissingEntry {
         from: String,
         scene: String,
@@ -557,7 +629,7 @@ pub fn check_project(src: &DirSource) -> Vec<ProjectIssue> {
                 continue;
             }
         };
-        for action in w.rules.iter().flat_map(|r| &r.actions) {
+        for action in w.actions() {
             let RuleAction::Goto { scene, at } = action else {
                 continue;
             };

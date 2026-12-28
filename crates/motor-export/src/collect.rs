@@ -157,15 +157,14 @@ fn load(source: &DirSource, scene: &str) -> Result<World, ExportError> {
 }
 
 fn gotos(world: &World) -> impl Iterator<Item = &String> {
-    let actions = world.rules.iter().flat_map(|rule| &rule.actions);
-    actions.filter_map(|action| match action {
+    world.actions().filter_map(|action| match action {
         RuleAction::Goto { scene, .. } => Some(scene),
         _ => None,
     })
 }
 
-/// Without a project file, the game is the scene and the ones its rules lead to: the folder may
-/// hold scenes of other games.
+/// Without a project file, the game is the scene and the ones its rules or buttons lead to: the
+/// folder may hold scenes of other games.
 fn reachable(
     source: &DirSource,
     names: &BTreeSet<String>,
